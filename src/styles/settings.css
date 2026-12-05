@@ -43,6 +43,7 @@
 .ap-scrim.closing {
   opacity: 0;
   transition: opacity 160ms ease;
+  pointer-events: none;
 }
 
 .appearance-panel {
