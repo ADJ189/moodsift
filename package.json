@@ -31,7 +31,7 @@
     "@types/node": "26.6.10",
     "oxlint": "^1.95.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.1",
     "wrangler": "4.168.0"
   },
   "overrides": {
