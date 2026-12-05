@@ -78,10 +78,11 @@ Rules:
   and interactive affordances, not decoration.
 - Shadows are soft and directional. Neon-style glow belongs only to the
   `neon-noir` design style, which is opt-in.
-- Glass surfaces must become opaque under Reduced transparency.
+- Glass surfaces (`.spatial-sidebar`, `.mobile-dock`, `glass` style cards) use `--glass-bg` / `--glass-blur` and must become solid opaque (`var(--bg-1)` / `var(--surface)`, `backdrop-filter: none`) under Reduced transparency.
 
 ## 5. Layout and density
 
+- Spatial navigation shell: collapsible Zen-style Liquid Glass sidebar on desktop (`>= 861px`; `236px` expanded, `72px` compact rail, auto-collapsing between `861px` and `1180px`) and a floating Liquid Glass capsule dock on mobile (`<= 860px`; bottom padding lives on `.app-shell-main`, never `.screen`, so narrow viewport padding overrides stay exact).
 - Content width: 920 / 1120 / 1320 px (`compact` / `comfortable` / `wide`).
 - Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 / 48 px. Avoid one-off values.
 - Radius: 8 / 14 / 20 px plus pills. Sharp and rounded shape presets remap the
@@ -101,7 +102,9 @@ Rules:
 
 ## 7. Components
 
-- **Title card:** artwork → title/year → match badge or meter → reason →
+- **Top Shelf hero (`TopShelfHero.svelte`):** Apple TV–inspired landing stage with translucent floating controls, active artwork ambient glow, pointer-drag carousel, and explicit `Pause`/reduced-motion support.
+- **Poster shelf (`PosterShelf.svelte`):** horizontal snap-scroll shelf of `TitleCard` items for grouped/search exploration while keeping `Spotlight` and `Compact list` result layouts distinct.
+- **Title card (`TitleCard.svelte`):** artwork → title/year → match badge or meter → reason →
   actions on hover/focus (always visible on touch). Rating and watchlist are
   available without opening details.
 - **Chips:** metadata only, not navigation. Keep them few and low-contrast.

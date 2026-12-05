@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, loadEnv } from 'vite';
 import { modelProxyPlugin } from './worker/dev-proxy.ts';
 
@@ -15,6 +16,7 @@ export default defineConfig(({ command, mode }) => {
     // calls worker/model-proxy.ts (the production handler), so the browser never
     // receives a Hugging Face redirect to follow directly.
     plugins: [
+      svelte(),
       modelProxyPlugin(),
       ...(command === 'build' && sentryAuthToken
         ? [

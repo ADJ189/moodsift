@@ -31,9 +31,10 @@
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.65.1",
     "@sentry/bundler-plugins": "^11.17.0",
-    "@types/node": "^26.6.10",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "26.6.10",
     "oxlint": "^1.95.0",
+    "svelte": "^5.60.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "wrangler": "4.168.0"
