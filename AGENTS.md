@@ -4,10 +4,10 @@ Instructions for AI coding agents (Claude, Copilot, Cursor, Codex, Gemini, etc.)
 
 ## What this is
 
-Moodsift (v1.14.2) is a framework-free movie/TV recommendation web app. A 7-question quiz plus a few ratings feeds a **deterministic client-side scoring engine** over live TMDB data. Optional on-device AI rewords the explanation text only. No accounts, no analytics, no server-side user data.
+Moodsift (v1.14.2) is a Svelte 5 + TypeScript movie/TV recommendation web app with a spatial Liquid Glass shell. A 7-question quiz plus a few ratings feeds a **deterministic client-side scoring engine** over live TMDB data. Optional on-device AI rewords the explanation text only. No accounts, no analytics, no server-side user data.
 
 - **Live:** https://moodsift.adj189.workers.dev/
-- **Stack:** TypeScript (`strict`) + Vite 8, no UI framework. Cloudflare Worker (Workers Static Assets). Tests: Playwright + axe, plus native Deno tests. Lint: oxlint. Canonical runtime is Node 26 for GitHub Actions CI, build pipelines, and Cloudflare Worker development/deployment via Wrangler. Deno 2.9+ is supported as an optional user/developer preference for running local tasks and native pure-logic tests (`tests/deno/`).
+- **Stack:** Svelte 5 (runes, `@sveltejs/vite-plugin-svelte`) + TypeScript (`strict`) + Vite 8. Cloudflare Worker (Workers Static Assets). Tests: Playwright + axe, plus native Deno tests. Lint: oxlint. Canonical runtime is Node 26 for GitHub Actions CI, build pipelines, and Cloudflare Worker development/deployment via Wrangler. Deno 2.9+ is supported as an optional user/developer preference for running local tasks and native pure-logic tests (`tests/deno/`).
 - **Deploy target:** a real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`), *not* Pages; built and deployed using Node/Wrangler.
 
 ## Commands
@@ -40,9 +40,9 @@ that bypass the config.
 
 ## Hard constraints (do not violate)
 
-1. **No framework, no new UI dependency.** New UI is built with `el()` from `src/lib/dom.ts`. No React/Svelte/Vue/Lit/templating compilers, no state libraries. State is the pub-sub store in `src/lib/store.ts`.
+1. **Svelte 5 view layer with thin state bridges.** UI components live in `src/components/` using Svelte 5 runes (`$state`, `$derived`, `$effect`, `$props`). Framework-agnostic domain state stays in `src/lib/` (`store.ts`, `appearance.ts`, `profile.ts`) and is bridged to Svelte components via `src/state/*.svelte.ts` (`app`, `appearance`, `compare`, `profile`, `ui`). Do not introduce external UI/component kits or heavyweight state libraries, and keep `src/lib/` pure TS without Svelte imports so Deno/Node unit tests continue to run without a bundler.
 2. **Strict TypeScript, no `any`** (two isolated worker-boundary casts already exist; don't add a third). `noUnusedLocals` / `noUnusedParameters` are on.
-3. **Shared markup goes in a shared module.** If more than one screen uses it, put it in `src/lib/*-ui.ts` (see `providers-ui.ts`, `credits-ui.ts`, `rating-ui.ts`, `card-ui.ts`, `taste-memory-ui.ts`).
+3. **Shared markup goes in a shared component.** If more than one screen uses it, put it in `src/components/ui/`, `src/components/cards/`, or `src/components/modals/` (e.g. `WatchProviders.svelte`, `CreditsRail.svelte`, `StarRating.svelte`, `WatchlistButton.svelte`, `TitleCard.svelte`, `PosterShelf.svelte`).
 4. **Privacy: nothing leaves the browser except TMDB/OMDb calls** (plus optional model/runtime downloads for on-device AI). No analytics, telemetry, or new third-party requests. If a change genuinely needs one, flag it prominently and update `PRIVACY.md`.
 5. **Ranking is deterministic and client-side** (`engine.ts`). AI must never choose or reorder titles.
 6. **Honest UX copy.** Describe limitations accurately (e.g. compression is "storage optimisation, not encryption"; model sizes are "approximate weight-file sizes"). Don't overclaim.
@@ -53,11 +53,22 @@ that bypass the config.
 
 ```
 src/
-  main.ts               entry
-  screens/              landing (eager) · quiz · rating · results · search (lazy chunks)
-  components/           landing-carousel.ts (Pointer Events + CSS transforms)
+  main.ts               entry (initializes theme, mounts App.svelte)
+  App.svelte            root shell: spatial sidebar (>= 861px) / mobile dock (<= 860px), lazy screens & modals
+  state/                Svelte 5 rune bridges (`app`, `appearance`, `compare`, `profile`, `ui`)
+  components/
+    shell/              SpatialSidebar, MobileNavBar, ProfilePopover
+    landing/            LandingScreen (eager), TopShelfHero, SampleCard
+    quiz/               QuizScreen (lazy chunk)
+    rating/             RatingScreen (lazy chunk)
+    results/            ResultsScreen (lazy chunk)
+    search/             SearchScreen (lazy chunk)
+    cards/              TitleCard, PosterShelf (horizontal snap rails)
+    modals/             TitleDetailModal, CompareTray, CompareDialog, CommandPalette, ShortcutHelpModal
+    settings/           SettingsDrawer, SettingsPreviews, AiDiagnosticsCard, TasteMemoryCard
+    ui/                 Icon, PosterImage, StarRating, WatchlistButton, MatchMeter, CreditsRail, WatchProviders, ToastHost
   data/                 quiz-questions.ts, rating-seeds.ts, ai-manifest.json
-  styles/               tokens, primitives, per-screen CSS, palettes, effects
+  styles/               tokens, primitives, liquid-glass, per-screen CSS, palettes, effects
   lib/
     tmdb.ts             live catalog (/discover, search/multi, /recommendations, /similar, /watch/providers); cached + in-flight de-dupe
     engine.ts           scoring: quiz + ratings → matchPct + reasons; era is a HARD filter
@@ -66,14 +77,16 @@ src/
     letterboxd.ts, imdb.ts   ratings CSV importers (provider auto-detected from header)
     profile.ts, profile-codec.ts, storage.ts   local profile + compressed storage
     media-key.ts        `movie:123` / `tv:123` identity (ids collide across types!)
-    store.ts            pub-sub store — the whole "framework"
-    appearance.ts, settings-panel.ts, settings-previews.ts, theme.ts, fonts.ts   Settings / Theme Studio
+    store.ts            pub-sub store for domain flow & profile sync
+    appearance.ts, theme.ts, fonts.ts   Settings / Theme Studio state & persistence
+    card-format.ts      pure formatting helpers for title cards & metadata
+    toast.ts            pure pub-sub notification queue (rendered by ToastHost.svelte)
     llm.ts              main-thread wrapper for on-device AI (timeouts, cache, status)
     ai-worker.ts        thin wiring for the Web Worker
     ai-engine.ts        unit-tested decisions: candidates, staging, failures
     ai-policy.ts        SOURCE OF TRUTH for model catalogue, pins, eligibility, output checks
     ai-integrity.ts, sha256.ts   streaming SHA-256 + size verification
-    ai-diagnostics.ts, ai-diagnostics-ui.ts   "Test on this device"
+    ai-diagnostics.ts   "Test on this device" pure classification & report logic
     ai-settings.ts      AI mode (own storage key)
 worker/index.ts         serves dist/ via ASSETS; COOP/COEP; CSP; optional POST /api/recommend
 scripts/generate-ai-manifest.mjs
@@ -89,8 +102,8 @@ When you add, move, or change the purpose of a file listed in the README's Archi
 ## Domain rules that are easy to break
 
 - **Movie/TV id collisions.** TMDB movie and TV ids overlap. Always key ratings, watchlist, caches and imports by `media-key.ts` (`movie:123` / `tv:123`), never by bare id. Test fixtures deliberately reuse ids to catch this.
-- **Search is not the quiz engine.** `search.ts` uses TMDB's own similarity/credits data (`getSimilarTitles`, `getPersonBestWork`), not `engine.ts`. Don't route search through the scorer.
-- **Never a dead end.** `ensureBatch()` in `results.ts` escalates (retry ignoring "shown" → later TMDB page → drop Precise floor → labeled repeat). Preserve that fallback chain.
+- **Search is not the quiz engine.** `SearchScreen.svelte` uses TMDB's own similarity/credits data (`getSimilarTitles`, `getPersonBestWork`), not `engine.ts`. Don't route search through the scorer.
+- **Never a dead end.** `ensureBatch()` in `ResultsScreen.svelte` escalates (retry ignoring "shown" → later TMDB page → drop Precise floor → labeled repeat). Preserve that fallback chain.
 - **Rating debounce** on result cards is ~1.6 s; rated titles leave the scoring pool but recent ones stay visible with stars filled.
 - **TMDB rating shows only when TMDB has votes.** Unavailable fields say so rather than guess.
 - **Imports:** Letterboxd/IMDb re-import replaces only that provider's earlier import; in-app ratings are never touched. IMDb 1–10 → 0.5–5 stars, original rating/scale/provider preserved; episodes/games/invalid rows skipped and counted.

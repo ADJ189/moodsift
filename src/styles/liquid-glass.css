@@ -1,0 +1,424 @@
+/* src/styles/liquid-glass.css — Spatial Apple TV + Zen Browser + LiMusic
+   shell and Liquid Glass material tokens. Built strictly on Moodsift's
+   semantic palette tokens so all 8 palettes, light/dark modes, High Contrast,
+   Reduced Transparency, and Motion: Off overrides apply automatically. */
+
+:root {
+  --sidebar-width: 236px;
+  --sidebar-rail-width: 72px;
+  --glass-bg: color-mix(in srgb, var(--bg-1) 68%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) 78%, transparent);
+  --glass-border: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --glass-rim: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  --glass-blur: blur(20px) saturate(160%);
+  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme='light'] {
+  --glass-bg: color-mix(in srgb, var(--bg-1) 76%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) 84%, transparent);
+  --glass-border: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --glass-rim: color-mix(in srgb, #ffffff 55%, transparent);
+  --glass-shadow: 0 10px 28px rgba(17, 13, 24, 0.10);
+}
+
+/* Reduced Transparency always wins: Liquid Glass turns solid opaque. */
+:root[data-transparency='reduced'] {
+  --glass-bg: var(--bg-1);
+  --glass-bg-strong: var(--surface);
+  --glass-border: var(--border-strong);
+  --glass-blur: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg: var(--bg-1);
+    --glass-bg-strong: var(--surface);
+    --glass-border: var(--border-strong);
+    --glass-blur: none;
+  }
+}
+
+/* ── App Spatial Shell ─────────────────────────────────────────────── */
+
+.app-shell {
+  display: flex;
+  min-height: 100dvh;
+  width: 100%;
+  position: relative;
+}
+
+.app-shell-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell-main .screen {
+  min-height: 100dvh;
+}
+
+/* ── Zen + Apple TV Desktop Spatial Sidebar ────────────────────────── */
+
+.spatial-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  width: var(--sidebar-width);
+  flex: 0 0 var(--sidebar-width);
+  z-index: var(--z-header);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-3);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--glass-rim) 35%, transparent);
+  transition: width var(--dur-med) var(--ease-smooth), flex-basis var(--dur-med) var(--ease-smooth), padding var(--dur-med) var(--ease-smooth);
+}
+
+.spatial-sidebar.collapsed {
+  width: var(--sidebar-rail-width);
+  flex-basis: var(--sidebar-rail-width);
+  padding: var(--space-4) var(--space-2);
+}
+
+.spatial-sidebar.compact {
+  position: fixed;
+  left: var(--space-3);
+  top: var(--space-3);
+  bottom: var(--space-3);
+  height: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 40px;
+  flex-shrink: 0;
+}
+
+.spatial-sidebar .app-brand {
+  flex: 0 0 auto;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.spatial-sidebar.collapsed .sidebar-top {
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sidebar-collapse-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+}
+
+.sidebar-collapse-btn:hover {
+  color: var(--text-primary);
+  background: var(--state-hover);
+  border-color: var(--glass-border);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sidebar-group-label {
+  padding: 0 var(--space-3);
+  margin-bottom: var(--space-1);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.spatial-sidebar.collapsed .sidebar-group-label,
+.spatial-sidebar.collapsed .sidebar-item-label,
+.spatial-sidebar.collapsed .sidebar-kbd,
+.spatial-sidebar.collapsed .sidebar-badge,
+.spatial-sidebar.collapsed .app-brand span {
+  display: none;
+}
+
+.sidebar-item {
+  width: 100%;
+  min-height: 40px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-smooth);
+}
+
+.spatial-sidebar.collapsed .sidebar-item {
+  justify-content: center;
+  padding: 8px;
+}
+
+.sidebar-item:hover {
+  color: var(--text-primary);
+  background: var(--state-hover);
+  border-color: var(--glass-border);
+}
+
+.sidebar-item.active {
+  color: var(--text-primary);
+  background: var(--state-selected);
+  border-color: color-mix(in srgb, var(--violet) 42%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-rim) 45%, transparent);
+}
+
+.sidebar-item-label {
+  flex: 1 1 auto;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-badge {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--violet) 16%, transparent);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-kbd {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--glass-border);
+  color: var(--text-muted);
+}
+
+.sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--glass-border);
+  flex-shrink: 0;
+}
+
+@media (max-height: 540px) {
+  .spatial-sidebar {
+    overflow-y: auto;
+    overflow-x: hidden;
+    gap: var(--space-2);
+  }
+  .sidebar-nav {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+}
+
+.sidebar-profile-wrap {
+  position: relative;
+}
+
+/* Position profile popover anchored to the sidebar rather than top-right */
+.spatial-sidebar .profile-popover {
+  top: auto;
+  bottom: 0;
+  left: calc(100% + 12px);
+  right: auto;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-border);
+}
+
+/* ── Mobile Header + Floating Liquid Glass Bottom Capsule ──────────── */
+
+.mobile-top-bar,
+.mobile-glass-dock {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .spatial-sidebar {
+    display: none;
+  }
+
+  .mobile-top-bar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-header);
+    height: 54px;
+    padding: 0 var(--space-4);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid var(--glass-border);
+  }
+
+  .mobile-top-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mobile-glass-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: var(--z-header);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    max-width: calc(100vw - 24px);
+    border-radius: var(--radius-pill);
+    background: var(--glass-bg-strong);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim);
+  }
+
+  .mobile-dock-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    transition: background var(--dur-fast), color var(--dur-fast);
+  }
+
+  .mobile-dock-btn.active {
+    background: var(--state-selected);
+    color: var(--text-primary);
+    border: 1px solid color-mix(in srgb, var(--violet) 40%, transparent);
+  }
+
+  .mobile-dock-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .app-shell-main {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell-main .screen {
+    min-height: calc(100dvh - 54px - 76px);
+  }
+
+  .rating-footer {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Lift toast above the floating mobile dock */
+  .toast-host {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 420px) {
+  .mobile-dock-label {
+    display: none;
+  }
+  .mobile-dock-btn {
+    padding: 6px 10px;
+  }
+}
+
+/* ── Apple TV Liquid Glass Surfaces & Specular Accents ─────────────── */
+
+.glass-pill {
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-rim) 40%, transparent);
+}
+
+.landing .welcome-back,
+.landing .vibe-card {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-border);
+}
+
+.modal-card,
+.cmd-dialog,
+.appearance-panel {
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, var(--glass-rim) 35%, transparent);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  :root:not([data-transparency='reduced']) .modal-card,
+  :root:not([data-transparency='reduced']) .cmd-dialog {
+    background: var(--glass-bg-strong);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+  }
+}
+
+/* Motion: Off always wins */
+:root[data-motion='off'] .spatial-sidebar,
+:root[data-motion='off'] .sidebar-item,
+:root[data-motion='off'] .mobile-dock-btn {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spatial-sidebar,
+  .sidebar-item,
+  .mobile-dock-btn {
+    transition: none !important;
+  }
+}

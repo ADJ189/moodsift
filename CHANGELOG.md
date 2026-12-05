@@ -2,6 +2,38 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Spatial Liquid Glass UI upgrade in Svelte 5**:
+  - Migrated the entire UI layer from imperative DOM builders (`src/lib/dom.ts`, `src/screens/*.ts`, and `src/lib/*-ui.ts`) to **Svelte 5** (`svelte`, `@sveltejs/vite-plugin-svelte`) with thin rune bridges (`src/state/*.svelte.ts`) over the existing framework-agnostic domain engine (`src/lib/`).
+  - **Zen-style spatial desktop sidebar & mobile floating capsule**: `SpatialSidebar.svelte` (`>= 861px`, collapsible between expanded and `72px` compact rail, auto-collapsing smoothly between `861px` and `1180px`) and `MobileNavBar.svelte` (`<= 860px` bottom Liquid Glass dock), unified by `src/styles/liquid-glass.css`.
+  - **Apple TV–inspired Top Shelf hero & horizontal poster shelves**: `TopShelfHero.svelte` on Landing (translucent floating controls, active artwork ambient glow, pointer-drag carousel) and `PosterShelf.svelte` snap-scroll rails on Results & Search (desktop grouped shelves and horizontal scrollable rails while preserving `Spotlight` and `Compact list` modes).
+  - **Centralized modal/drawer/toast orchestration**: `ToastHost.svelte`, `CommandPalette.svelte`, `ShortcutHelpModal.svelte`, `CompareTray.svelte`, `CompareDialog.svelte`, `TitleDetailModal.svelte`, and lazy `SettingsDrawer.svelte` wired through `src/state/ui.svelte.ts`.
+
+### Removed
+
+- Legacy imperative DOM builders and vanilla screen modules (`src/lib/dom.ts`, `src/lib/header.ts`, `src/lib/card-ui.ts`, `src/lib/credits-ui.ts`, `src/lib/providers-ui.ts`, `src/lib/match-ui.ts`, `src/lib/rating-ui.ts`, `src/lib/compare.ts`, `src/lib/command-palette.ts`, `src/lib/settings-panel.ts`, `src/lib/settings-previews.ts`, `src/lib/ai-diagnostics-ui.ts`, `src/lib/taste-memory-ui.ts`, `src/screens/*.ts`, and `src/components/landing-carousel.ts`).
+
+### Fixed
+
+- **`src/lib/toast.ts`**: increased default auto-dismiss duration for action toasts (e.g. Undo) from `5200` ms to `8000` ms and paused dismissal while hovering or focusing the toast, preventing `webkit-desktop` CI runs of `tests/regressions.spec.ts` ("toast undo clears a custom accent chosen after a preset") from auto-dismissing the toast before `Undo` is clicked.
+
+- **Sentry error, trace, log, and Session Replay monitoring** across both the Vite browser frontend (`src/lib/sentry.ts`, `src/lib/sentry-privacy.ts`, `@sentry/browser`) and the Cloudflare Worker (`worker/index.ts`, `@sentry/cloudflare`), configured via `VITE_SENTRY_DSN` and `SENTRY_DSN` with `dataCollection: { userInfo: false, urlQueryParams: false }`, DOM/fetch/XHR breadcrumbs disabled, Replay `ui.*` breadcrumbs dropped, third-party API query strings scrubbed, and same-origin `tracePropagationTargets`.
+- **Source map upload support** in `vite.config.ts` (`@sentry/bundler-plugins/vite`, enabled when `SENTRY_AUTH_TOKEN` is set during production builds), `scripts/sentry-worker-sourcemaps.mjs` (`worker:sourcemaps` / `worker:sourcemaps:check` / `deploy` scripts in `package.json`), and `wrangler.jsonc` (`upload_source_maps: true`, `nodejs_compat`, `CF_VERSION_METADATA` binding).
+
+### Fixed
+
+- **`src/lib/toast.ts`**: increased default auto-dismiss duration for action toasts (e.g. Undo) from `5200` ms to `8000` ms and paused dismissal while hovering or focusing the toast, preventing `webkit-desktop` CI runs of `tests/regressions.spec.ts` ("toast undo clears a custom accent chosen after a preset") from auto-dismissing the toast before `Undo` is clicked.
+
+### Changed
+
+- **`worker/index.ts`**: allowed `https://*.ingest.us.sentry.io` and `https://*.ingest.sentry.io` in `CSP_REPORT_ONLY` `connect-src`, and set `dataCollection.urlQueryParams: false`.
+- **`playwright.config.ts`**: explicitly clears `VITE_SENTRY_DSN` in test server builds so Playwright runs never emit events to Sentry.
+- **Playwright & CI performance**: enabled `reducedMotion: 'reduce'` in non-motion flow/a11y/regression/result-card tests, removed redundant quiz/results setups in `tests/flows.spec.ts` and `tests/design-options.spec.ts`, toggled light/dark inside a single drawer session in `tests/a11y.spec.ts`, and split `.github/workflows/ci.yml` E2E matrix jobs per project (keeping `workers: 3`).
+- **`PRIVACY.md` & `README.md`**: documented optional Sentry error/trace telemetry and environment variables.
+
 ## [1.14.2] — Code audit fixes and dependency updates
 
 ### Added

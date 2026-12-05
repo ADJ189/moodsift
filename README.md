@@ -12,7 +12,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 [![Build](https://img.shields.io/badge/build-Vite%208-7c5cf0?style=flat-square)](https://vitejs.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square)](https://www.typescriptlang.org)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](./LICENSE)
-[![No framework](https://img.shields.io/badge/framework-none-22d3ee?style=flat-square)](#tech-stack)
+[![Svelte 5](https://img.shields.io/badge/UI-Svelte%205-ff3e00?style=flat-square)](#tech-stack)
 [![Deploy](https://img.shields.io/badge/deploy-Cloudflare%20Workers-f38020?style=flat-square)](#deployment)
 
 </div>
@@ -103,10 +103,11 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ## Tech stack
 
-Vanilla TypeScript + Vite. No framework. The UI is a handful of screens and a small pub-sub store (`src/lib/store.ts`) — not enough surface area to justify a compiler-driven framework, and it keeps the bundle small (the on-device AI worker and the hero particle canvas are separate, lazily-loaded chunks that most page loads never touch).
+Svelte 5 (runes + `@sveltejs/vite-plugin-svelte`) + TypeScript + Vite 8. Domain logic (`src/lib/`), deterministic scoring (`engine.ts`), and persistence remain framework-agnostic TypeScript modules bridged into Svelte via thin rune stores in `src/state/`. Non-landing screens, the Settings Studio, command palette, and modals are lazily loaded chunks, while the on-device AI worker and hero particle canvas load only on demand.
 
 | | |
 |---|---|
+| **UI** | Svelte 5 (`$state`, `$derived`, `$effect`, `@sveltejs/vite-plugin-svelte`) |
 | **Language** | TypeScript, `strict: true` |
 | **Build** | Vite 8 |
 | **Lint** | oxlint |
@@ -135,10 +136,10 @@ npm run dev        # local Vite dev server
 | `npm run lint` | oxlint |
 | `npm run build` | Typecheck, then production build to `dist/` |
 | `npm run worker:dev` | Run the actual Cloudflare Worker locally via wrangler, serving `dist/` |
-| `npm test` | Fast Playwright gate: Chromium desktop + mobile |
-| `npm run test:devices` | Tablet, 320 px, landscape and mobile form factors |
-| `npm run test:engines` | WebKit and Firefox desktop + mobile |
-| `npm run test:matrix` | Every project in one run (all specs, all engines/devices) |
+| `npm test` | Fast Playwright gate: unit + Chromium desktop + mobile |
+| `npm run test:devices` | Tablet, 320 px, landscape and WebKit mobile form factors |
+| `npm run test:engines` | WebKit (desktop + mobile) and Firefox desktop |
+| `npm run test:matrix` | Every project in one run (unit + all 8 browser/device projects) |
 | `npm run test:deno` | Native Deno tests for the pure modules |
 | `deno task dev` | Vite dev server through Deno instead of Node |
 
@@ -167,22 +168,21 @@ Fill in `.env`:
 ## Testing
 
 ```bash
-npm run test:install   # once: downloads Chromium for the fast gate
-npx playwright install chromium firefox webkit   # full engine/device matrix
-npm test               # fast gate: Chromium desktop + mobile
-npm run test:devices   # tablet, 320 px, landscape, WebKit/Firefox mobile
-npm run test:engines   # WebKit + Firefox desktop/mobile
-npm run test:matrix    # every project (slow; the release check)
+npm run test:install   # once: downloads Chromium, Firefox and WebKit
+npm test               # fast gate: unit + Chromium desktop + mobile
+npm run test:devices   # tablet, 320 px, landscape, WebKit mobile
+npm run test:engines   # WebKit desktop/mobile + Firefox desktop
+npm run test:matrix    # every project (all specs, all engines/devices)
 npm run test:deno      # native Deno tests (no browser)
 npm run test:visual    # opt-in screenshot comparisons
 ```
 
 Every Playwright command pins `workers: 3`. Each project drives a real
 multi-screen flow against one shared preview server, so more workers test the
-host rather than the app. Projects are: `chromium-desktop`,
-`chromium-mobile`, `chromium-tablet`, `chromium-small` (320 × 640),
-`chromium-landscape`, `webkit-desktop`, `webkit-mobile`, `firefox-desktop`
-and `firefox-mobile`. Firefox cannot emulate `isMobile`, and touch-gesture
+host rather than the app. Projects are: `unit` (pure Node/JS specs, run once),
+`chromium-desktop`, `chromium-mobile`, `chromium-tablet`, `chromium-small`
+(320 × 640), `chromium-landscape`, `webkit-desktop`, `webkit-mobile`, and
+`firefox-desktop`. Firefox cannot emulate `isMobile`, and touch-gesture
 synthesis uses the Chrome DevTools Protocol, so those few tests are skipped
 (rather than silently passed) on engines that cannot run them.
 
@@ -218,7 +218,7 @@ npm run deploy   # builds, then runs `wrangler deploy` via Node/npm
 
 Moodsift deploys as a genuine Cloudflare Worker (`wrangler.jsonc` declares `main: worker/index.ts`), built and deployed with Node/npm and Wrangler (Node 26). Deno is not used in production deployment or CI workflows. The Worker serves the built `dist/` folder via Workers Static Assets and handles `/models/` plus the optional `/api/recommend`. `run_worker_first: true` keeps the Worker in front of static assets so `/models/` cannot be shadowed by a file in `dist/` and the COOP/COEP/CSP headers are actually applied to HTML and asset responses. Live at **https://moodsift.adj189.workers.dev/**.
 
-Set `VITE_TMDB_TOKEN` (and optionally `VITE_OMDB_KEY`) as **project variables** in the Cloudflare dashboard so they're present when `npm run build` runs; `.env` is gitignored and never committed.
+Set `VITE_TMDB_TOKEN` (and optionally `VITE_OMDB_KEY`, `VITE_SENTRY_DSN`) as **project variables** in the Cloudflare dashboard so they're present when `npm run build` runs (and `SENTRY_AUTH_TOKEN` for source map uploads); set `SENTRY_DSN` as a Worker variable/secret for server-side error and trace capture. `.env` and `.dev.vars` are gitignored and never committed.
 
 The Worker's `name` in `wrangler.jsonc` (`moodsift`) is also the `workers.dev` subdomain, and `wrangler deploy` matches on it — renaming it later creates a brand-new, unconfigured Worker instead of updating the one that already has your variables.
 
@@ -228,6 +228,20 @@ The Worker's `name` in `wrangler.jsonc` (`moodsift`) is also the `workers.dev` s
 
 ```
 src/
+  App.svelte         root spatial shell (collapsible Zen-style sidebar on desktop, floating dock on mobile) + lazy screen/modal host
+  main.ts            entry point (theme init + Svelte mount)
+  state/             Svelte 5 rune state bridges (`app.svelte.ts`, `appearance.svelte.ts`, `compare.svelte.ts`, `profile.svelte.ts`, `ui.svelte.ts`)
+  components/
+    shell/           `SpatialSidebar`, `MobileNavBar`, `ProfilePopover`
+    landing/         `LandingScreen` (eager), `TopShelfHero` (Apple TV Top Shelf carousel, Pointer Events + transforms), `SampleCard`
+    quiz/            `QuizScreen` (lazy)
+    rating/          `RatingScreen` (lazy)
+    results/         `ResultsScreen` (lazy)
+    search/          `SearchScreen` (lazy)
+    cards/           `TitleCard`, `PosterShelf` (horizontal snap-scroll shelves)
+    modals/          `TitleDetailModal`, `CompareTray`, `CompareDialog`, `CommandPalette`, `ShortcutHelpModal`
+    settings/        `SettingsDrawer`, `SettingsPreviews`, `AiDiagnosticsCard`, `TasteMemoryCard`
+    ui/              `Icon`, `PosterImage`, `StarRating`, `WatchlistButton`, `MatchMeter`, `CreditsRail`, `WatchProviders`, `ToastHost`
   lib/
     tmdb.ts          live catalog — /discover/movie + /discover/tv, genre-mapped, era-classified,
                       paginated on demand; also search/multi, /recommendations + /similar, and
@@ -241,7 +255,7 @@ src/
     profile.ts       local profile — identity, avatar, rating history, watchlist, taste-memory controls
     profile-codec.ts versioned `MOODPROFILE|2|lz-utf16|…` compressed storage format (not encryption)
     storage.ts       safe localStorage wrappers (storage can be blocked or full)
-    taste-memory-ui.ts Settings → Taste memory: status, pause, backup export/import, erase
+    taste-memory-ui.ts` (moved to `TasteMemoryCard.svelte`)
     media-key.ts     `movie:123` / `tv:123` identity used for ratings, watchlist, caches
     store.ts         small pub-sub store — the entire "framework"
     dom.ts           tiny element-builder helper
@@ -263,10 +277,14 @@ src/
     sha256.ts        small streaming SHA-256
     ai-diagnostics.ts, ai-diagnostics-ui.ts   "Test on this device" — pure report/classification logic, and its UI
     app-version.ts   app version string for diagnostic reports (must match package.json)
+    sentry.ts        optional browser-side Sentry SDK init (inactive when VITE_SENTRY_DSN is unset)
+    sentry-privacy.ts  pure Sentry breadcrumb, replay, and error URL scrubbers
   screens/           landing, quiz, rating, results, search — one module each, lazily loaded except landing
   components/        landing-carousel.ts — the landing page's popular-titles gallery (Pointer Events + CSS transforms)
   data/              quiz questions, taste-calibration seed titles, ai-manifest.json (pinned model files + checksums)
-scripts/             generate-ai-manifest.mjs — regenerates/checks the AI model manifest
+scripts/
+  generate-ai-manifest.mjs         regenerates/checks the AI model manifest
+  sentry-worker-sourcemaps.mjs     bundles the Worker and verifies/uploads Sentry source maps
 worker/
   index.ts           Cloudflare Worker entry — serves dist/ via the ASSETS binding, routes
                       /models/ to the model relay, handles POST /api/recommend (optional, off
@@ -289,14 +307,14 @@ AGENTS.md            instructions for AI coding agents
 
 ### Search vs. the quiz engine
 
-`search.ts` is deliberately not "results.ts with a search box." The quiz flow scores candidates against *this user's* stated preferences — right for "recommend me something", wrong for "what's actually similar to this title" or "what's this person's best work", since neither depends on who's asking. So similarity comes from TMDB's own data: `getSimilarTitles()` merges `/recommendations` with `/similar`, and `getPersonBestWork()` ranks a person's combined filmography by rating with a vote-count floor. None of this runs through `engine.ts`. Cast & crew (`getCredits()`) ties the two together; from the results modal, clicking a person closes the modal and opens the search screen already loaded on them (`store.openInSearch()`).
+`SearchScreen.svelte` is deliberately not "`ResultsScreen.svelte` with a search box." The quiz flow scores candidates against *this user's* stated preferences — right for "recommend me something", wrong for "what's actually similar to this title" or "what's this person's best work", since neither depends on who's asking. So similarity comes from TMDB's own data: `getSimilarTitles()` merges `/recommendations` with `/similar`, and `getPersonBestWork()` ranks a person's combined filmography by rating with a vote-count floor. None of this runs through `engine.ts`. Cast & crew (`CreditsRail.svelte`) ties the two together; from the results modal, clicking a person closes the modal and opens the search screen already loaded on them (`appState.openInSearch()`).
 
 ### How recommendations stay fresh
 
 1. The quiz and calibration ratings seed an initial TMDB query (up to 3 pages × 2 media types), hard-filtered by era if one was picked.
 2. `engine.ts` scores every candidate and returns the top batch, excluding anything already shown.
 3. Rating a result card feeds that title's own genre/vibe tags straight back into the engine, and the grid re-scores after a short debounce. Rated titles leave the scoring pool (they already got a verdict) but the most recent few stay on screen with their stars filled.
-4. If a re-score comes back empty, `ensureBatch()` in `results.ts` escalates: retry ignoring the "already shown" set, pull a later TMDB page window, drop Precise mode's match floor, and only as a last resort show the pool's best titles again — with a small note whenever it had to compromise.
+4. If a re-score comes back empty, `ensureBatch()` in `ResultsScreen.svelte` escalates: retry ignoring the "already shown" set, pull a later TMDB page window, drop Precise mode's match floor, and only as a last resort show the pool's best titles again — with a small note whenever it had to compromise.
 
 ### On-device AI
 
@@ -335,7 +353,7 @@ npm run test:deno   # native Deno tests
 npm run test:devices  # form-factor matrix (add test:engines/matrix for a release)
 ```
 
-Keep the "no framework" constraint in mind — new UI goes through `src/lib/dom.ts`'s `el()` helper, not a new dependency. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full workflow and scope, and the [Code of Conduct](./CODE_OF_CONDUCT.md).
+Keep the UI/domain separation in mind — view components live in `src/components/` using Svelte 5 runes, while pure scoring, storage, and AI policy stay framework-agnostic in `src/lib/`. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full workflow and scope, and the [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Privacy
 
