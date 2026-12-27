@@ -31,7 +31,8 @@ test('landing has no serious/critical axe violations in default dark and light',
     await page.goto('/');
     // Wait for the live gallery (.lc.is-ready) or static fallback (.hero-visual)
     // before settling animations so axe doesn't scan the loading skeleton.
-    await page.locator('.lc.is-ready, .hero-visual').waitFor({ timeout: 15_000 });
+    // Use `state: 'attached'` because `.hero-visual` is `display: none` on phones (<=520px).
+    await page.locator('.lc.is-ready, .hero-visual').waitFor({ state: 'attached', timeout: 15_000 });
     await waitForAnimations(page); // hero reveal animations must finish before sampling colours
     const r = await scan(page);
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'), `${mode}: ${JSON.stringify(r.violations.map((v) => v.id))}`).toEqual([]);
