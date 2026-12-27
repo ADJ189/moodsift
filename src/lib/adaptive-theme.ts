@@ -22,7 +22,7 @@ function isValidHex(v: unknown): v is string {
 function luminance(hex: string): number {
   const h = hex.slice(1);
   const ch = [0, 2, 4].map((i) => {
-    const c = parseInt(h.slice(i, i + 2), 16) / 255;
+    const c = Number.parseInt(h.slice(i, i + 2), 16) / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;

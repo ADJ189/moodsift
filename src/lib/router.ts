@@ -18,8 +18,15 @@ export type AppRoute =
 
 const SAFE_SECTION_RE = /^[a-z-]{1,32}$/;
 
+function stripTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) end--;
+  return end === path.length ? path : path.slice(0, end);
+}
+
 export function parseRoute(pathname: string, search = ''): AppRoute {
-  const cleanPath = (pathname || '/').split('?')[0]!.split('#')[0]!.replace(/\/+$/, '') || '/';
+  const basePath = (pathname || '/').split('?')[0]!.split('#')[0]!;
+  const cleanPath = stripTrailingSlashes(basePath) || '/';
   const params = new URLSearchParams(search.startsWith('?') ? search : search ? `?${search}` : '');
 
   if (cleanPath === '/' || cleanPath === '/home') return { name: 'landing' };
