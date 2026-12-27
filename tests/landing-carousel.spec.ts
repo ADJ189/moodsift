@@ -520,6 +520,27 @@ test.describe('landing gallery — autoplay and cleanup', () => {
     await page.locator('.lc-slide').first().waitFor();
     // On phones the gallery starts below the fold, where autoplay (rightly) doesn't run.
     await page.locator('.lc').scrollIntoViewIfNeeded();
+    // IntersectionObserver reports on a rendered frame, not synchronously, so
+    // wait for a second observer on the same element (notified after the
+    // gallery's own observer in the same batch) to report it is in view before
+    // advancing the fake clock.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const lc = document.querySelector('.lc') as HTMLElement;
+          const probe = new IntersectionObserver(
+            (entries) => {
+              const entry = entries[entries.length - 1];
+              if (entry && entry.isIntersecting && entry.intersectionRatio >= 0.35) {
+                probe.disconnect();
+                resolve();
+              }
+            },
+            { threshold: [0, 0.35, 0.6] }
+          );
+          probe.observe(lc);
+        })
+    );
     await page.clock.runFor(100); // flush the first-frame rAF
     await expect(page.locator('.lc.is-ready')).toBeVisible();
   });

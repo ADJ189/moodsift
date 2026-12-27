@@ -166,6 +166,7 @@ test.describe('rating a result', () => {
 test.describe('settings toast undo & person credits', () => {
   test('toast undo clears a custom accent chosen after a preset', async ({ page, mock }) => {
     void mock;
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
     await page.locator('.ap-preset').nth(1).click();
