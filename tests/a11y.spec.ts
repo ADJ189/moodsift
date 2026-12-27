@@ -8,15 +8,19 @@ const scan = (page: import('@playwright/test').Page) => new AxeBuilder({ page })
 // Wait for finite CSS animations/transitions to settle instead of using fixed
 // wall-clock sleeps — under slow software rendering (e.g. WebKit CI), timeouts
 // can expire mid-fade and cause axe to report transient low-contrast colours.
+// Loops until no new finite animations appear across two frames (handles
+// staggered or chained entrances) while ignoring infinite ambient loops.
 async function waitForAnimations(page: import('@playwright/test').Page): Promise<void> {
   await page.evaluate(async () => {
-    // Two frames ensure newly mounted animations are registered before querying.
-    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-    const anims = document.getAnimations().filter((a) => {
-      const iterations = a.effect?.getComputedTiming().iterations;
-      return typeof iterations === 'number' && Number.isFinite(iterations);
-    });
-    await Promise.all(anims.map((a) => a.finished.catch(() => undefined)));
+    for (let pass = 0; pass < 5; pass++) {
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      const anims = document.getAnimations().filter((a) => {
+        const iterations = a.effect?.getComputedTiming().iterations;
+        return typeof iterations === 'number' && Number.isFinite(iterations) && a.playState !== 'finished';
+      });
+      if (anims.length === 0) return;
+      await Promise.all(anims.map((a) => a.finished.catch(() => undefined)));
+    }
   });
 }
 
@@ -25,6 +29,9 @@ test('landing has no serious/critical axe violations in default dark and light',
   for (const mode of ['dark', 'light'] as const) {
     await page.addInitScript((m) => localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, mode: m })), mode);
     await page.goto('/');
+    // Wait for the live gallery (.lc.is-ready) or static fallback (.hero-visual)
+    // before settling animations so axe doesn't scan the loading skeleton.
+    await page.locator('.lc.is-ready, .hero-visual').waitFor({ timeout: 15_000 });
     await waitForAnimations(page); // hero reveal animations must finish before sampling colours
     const r = await scan(page);
     expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'), `${mode}: ${JSON.stringify(r.violations.map((v) => v.id))}`).toEqual([]);
@@ -35,6 +42,7 @@ test('appearance drawer and results have no serious/critical violations', async 
   void mock;
   await page.goto('/');
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
+  await page.locator('.appearance-panel').waitFor();
   await waitForAnimations(page); // let the entrance animation finish — axe samples mid-fade colours otherwise
   const drawer = await new AxeBuilder({ page }).include('.appearance-panel').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(drawer.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'), JSON.stringify(drawer.violations.map((v) => v.id))).toEqual([]);
