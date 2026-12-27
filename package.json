@@ -16,9 +16,7 @@
     "lint:fix": "oxlint --fix",
     "lhci": "npx --yes @lhci/cli autorun",
     "worker:dev": "wrangler dev",
-    "worker:sourcemaps": "node scripts/sentry-worker-sourcemaps.mjs",
-    "worker:sourcemaps:check": "node scripts/sentry-worker-sourcemaps.mjs --check",
-    "deploy": "npm run build && node scripts/sentry-worker-sourcemaps.mjs --deploy",
+    "deploy": "npm run build && wrangler deploy",
     "test": "playwright test --project=chromium-desktop --project=chromium-mobile",
     "test:unit": "node --test tests/unit/*.test.ts",
     "test:unit:bun": "bun test tests/unit",
@@ -60,7 +58,6 @@
     "@fontsource-variable/space-grotesk": "6.0.1",
     "@fontsource/ibm-plex-mono": "6.0.1",
     "@fontsource/ibm-plex-sans": "6.0.1",
-    "@sentry/cloudflare": "^11.29.0",
     "@sentry/svelte": "^11.29.0",
     "lz-string": "1.5.0",
     "svelte": "^5.63.0"

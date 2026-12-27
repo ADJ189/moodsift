@@ -97,8 +97,9 @@ rather than pretending otherwise.
   **Payload vs. transport IP disclosure:** the JSON event payload contains no
   IP address; however, as with any HTTPS request, the TCP/IP socket reaching
   Sentry's ingest endpoint (`*.ingest.us.sentry.io`) carries transient client
-  IP metadata to complete the connection. The Cloudflare Worker also disables
-  PII, query params, and breadcrumbs when `SENTRY_DSN` is set.
+  IP metadata to complete the connection. The Cloudflare Worker itself does
+  not bundle a Sentry SDK; Worker-level errors stay in Cloudflare's native
+  observability logs.
 - **Hosting** — the app itself is served by Cloudflare Workers; loading
   any page necessarily exposes your IP address to Cloudflare's edge
   network, the same as any website. The former unused `/api/recommend` Workers
