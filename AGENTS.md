@@ -83,15 +83,17 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 4. `bun test tests/unit` and/or `npm run test:unit` — all pure-logic unit tests pass. Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax (e.g., constructor parameter properties) so Node 26's native strip-only runner works with zero flags.
 5. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 
-What CI actually runs (`.github/workflows/ci.yml` + `.github/workflows/codeql.yml`):
+What CI actually runs (independent workflows mirroring CompressZ):
 
-- Primary `build` job (Node 26): `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, `npm audit --audit-level=high`, `typecheck`, `oxlint`, `test:unit`, and single-pass builds for `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` uploaded as artifacts.
-- Parallel fan-out reusing those artifacts (`PLAYWRIGHT_SKIP_BUILD=1`):
-  - `lighthouse` (`treosh/lighthouse-ci-action` v13, SHA-pinned, `./lighthouserc.json`).
-  - 5 Playwright engine jobs: `chromium-desktop`, `chromium-mobile`, `firefox-desktop`, `webkit-desktop`, `webkit-mobile` (`workers: 3` each, per-browser cache via `actions/cache@v6`). `firefox-mobile` runs locally via `test:engines` / `test:devices` / `test:matrix`.
-  - Use direct `./node_modules/.bin/*` invocations in workflows (no `npx`) and keep `--ignore-scripts` on CI `npm ci` calls.
-- `codeql.yml`: scans `javascript-typescript` and `actions` (`build-mode: none`) on pushes/PRs to `main` and weekly.
-- `lighthouse.yml`: manual `workflow_dispatch` only (push/PR Lighthouse runs live in `ci.yml`).
+- `ci.yml` (`CI`): three parallel jobs (Node 26, `persist-credentials: false`):
+  - `lint-and-typecheck` (`Lint, typecheck & build`): `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, runs `typecheck`, `oxlint`, and `node --test --test-reporter=tap tests/unit/*.test.ts` (`>= 80` passing) **in parallel** so every check reports even if another fails, then builds `dist/`.
+  - `rust-wasm` (`Rust WASM tests & clippy`): PR path-filtered for `crates/`, `scripts/build-wasm.mjs`, `public/wasm/`, `src/lib/wasm/`, `package.json`, and `ci.yml`; SHA-pinned `dtolnay/rust-toolchain`, `actions/cache@v6`, runs `npm run test:rust` and `node --test tests/unit/taste-v2.test.ts`.
+  - `dependency-audit` (`Dependency advisory gate`): `npm audit --audit-level=high`.
+- `e2e.yml` (`E2E`): independent of `ci.yml` (runs even if unit tests fail).
+  - `build` (`Build dist bundle`): builds `dist-e2e/` (`VITE_TMDB_KEY=test-fixture-key`) and `dist-e2e-nokey/` once and uploads `e2e-dist`.
+  - `playwright` (`Playwright (${{ matrix.name }})`): 5 matrix jobs (`chromium-desktop`, `chromium-mobile`, `webkit-desktop`, `webkit-mobile`, `firefox-desktop`) reusing `e2e-dist` (`PLAYWRIGHT_SKIP_BUILD=1`, `--workers=3`, per-browser cache via `actions/cache@v6`, direct `./node_modules/.bin/*` invocations with no `npx`). `firefox-mobile` runs locally via `test:engines` / `test:devices` / `test:matrix`.
+- `lighthouse.yml` (`Lighthouse CI`): independent of `ci.yml`; builds `dist/` and runs SHA-pinned `treosh/lighthouse-ci-action` v13 against `./lighthouserc.json`.
+- `codeql.yml` (`CodeQL`): scans `javascript-typescript`, `actions`, and `rust` (`build-mode: none`, `queries: security-extended`) on pushes/PRs to `main`, weekly, and `workflow_dispatch`.
 - Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
 
 **PowerShell / Windows notes:** Do not use `&&` / `||` chaining or POSIX flags in PowerShell 5.1; use `;` with `$LASTEXITCODE` checks. Set env vars via `$env:VAR='value'` (e.g., `$env:VITE_TMDB_KEY='test-fixture-key'; npm run build:e2e`, `$env:PLAYWRIGHT_SKIP_BUILD='1'`). Playwright's `webServer` `env` block handles cross-platform vars automatically.
