@@ -21,7 +21,7 @@ with a dummy TMDB key and mocked TMDB responses; no live API is called.
 | `webkit-desktop` | WebKit 27.2 | Desktop Safari, 1280 × 800 | `test:engines` / `test:matrix`, CI |
 | `webkit-mobile` | WebKit 27.2 | iPhone 15 | `test:engines` / `test:devices`, CI |
 | `firefox-desktop` | Firefox 162 | Desktop Firefox, 1440 × 900 | `test:engines`, CI |
-| `firefox-mobile` | Firefox 162 | 390 × 844, touch, **no `isMobile`** | `test:engines` / `test:devices`, CI |
+| `firefox-mobile` | Firefox 162 | 390 × 844, touch, **no `isMobile`** | `test:engines` / `test:devices` (local) |
 
 All runs use `workers: 3`. The config and the npm scripts both pin it;
 raising it makes the shared preview server and host CPU the measured thing.
