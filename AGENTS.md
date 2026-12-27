@@ -86,7 +86,7 @@ What CI actually runs (`.github/workflows/ci.yml` + `.github/workflows/codeql.ym
 - Parallel fan-out reusing those artifacts (`PLAYWRIGHT_SKIP_BUILD=1`):
   - `lighthouse` (`treosh/lighthouse-ci-action` v13, SHA-pinned, `./lighthouserc.json`).
   - 5 Playwright engine jobs: `chromium-desktop`, `chromium-mobile`, `firefox-desktop`, `webkit-desktop`, `webkit-mobile` (`workers: 3` each, per-browser cache via `actions/cache@v6`). `firefox-mobile` runs locally via `test:engines` / `test:devices` / `test:matrix`.
-  - Use direct `./node_modules/.bin/*` invocations in workflows (no `npx`) and keep `--ignore-scripts` on CI `npm ci` calls (enforced by SonarCloud rules).
+  - Use direct `./node_modules/.bin/*` invocations in workflows (no `npx`) and keep `--ignore-scripts` on CI `npm ci` calls.
 - `codeql.yml`: scans `javascript-typescript` and `actions` (`build-mode: none`) on pushes/PRs to `main` and weekly.
 - `lighthouse.yml`: manual `workflow_dispatch` only (push/PR Lighthouse runs live in `ci.yml`).
 - Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
@@ -103,7 +103,6 @@ playwright.config.ts            9-project matrix (workers: 3, PLAYWRIGHT_SKIP_BU
 tsconfig.json                   strict TS 7, allowImportingTsExtensions, noEmit, includes tests/
 .oxlintrc.json                  oxlint plugins: typescript, unicorn, oxc, import
 lighthouserc.json               Lighthouse CI assertions
-sonar-project.properties        SonarCloud config
 worker/
   index.ts                      Worker entry: ASSETS + COOP/COEP + CSP + /models/ + optional /api/recommend
   model-proxy.ts                strict same-origin Hugging Face relay (allow-listed repos + 40-char SHAs)
@@ -260,7 +259,7 @@ Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-En
 
 - **`run_worker_first: true`** in `wrangler.jsonc` so the Worker always stamps COOP/COEP (`credentialless`) and CSP headers on assets and prevents any future `dist/models/` file from shadowing the `/models/` relay.
 - **Null-body responses** (`101`, `204`, `205`, `304`): pass `null` body when cloning/wrapping `ASSETS.fetch` responses in `worker/index.ts`.
-- **`/api/recommend` is OFF by default.** `ai` and `RECOMMEND_LIMITER` bindings are commented out in `wrangler.jsonc`, the frontend never calls it, the route returns 503 without `env.AI`, fails closed without `RECOMMEND_LIMITER`, rejects foreign `Origin` headers, and rejects >40 candidates instead of truncating. Keep provider errors redacted.
+- **`/api/recommend` is OFF by default.** `ai` and `RECOMMEND_LIMITER` bindings are commented out in `wrangler.jsonc`, the frontend never calls it, the route returns 503 without `env.AI`, rejects foreign `Origin` headers, and rejects >40 candidates instead of truncating. Without `RECOMMEND_LIMITER`, it returns 503 unless `ALLOW_UNSHARED_LIMIT === 'true'`, which opts into a per-isolate in-memory fallback limiter (`fallbackAllow`: 10 req/60 s per client key, max 500 keys, resets on eviction — **not** a shared quota across isolates; leave unset in production). Keep provider errors redacted.
 - **CSP:** `frame-ancestors 'self'` is enforced; the full CSP ships as **Report-Only** until validated in a real browser. Do not promote/tighten without checking live console violations.
 - **COOP/COEP (`credentialless`):** keep on all asset responses for `SharedArrayBuffer` / multi-threaded WASM while allowing cross-origin TMDB poster loads.
 
@@ -272,7 +271,7 @@ Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-En
 - **Keep `PLAYWRIGHT_SKIP_BUILD=1` working** so parallel CI jobs reuse shared build artifacts.
 - **Never use fixed sleeps for async mounts or CSS animations.**
   - `toResults()` waits for `.results-body .result-card:not(.skeleton-card)` (NOT bare `.result-card`, which matches loading skeletons!).
-  - On landing, wait for `.lc.is-ready, .hero-visual` before settling animations or scanning with axe.
+  - On landing, wait for `.lc.is-ready, .hero-visual` with `{ state: 'attached' }` (`.hero-visual` is `display: none` at `<=520px`) before settling animations or scanning with axe.
   - In `tests/a11y.spec.ts`, use `waitForAnimations(page)` (waits for finite Web Animations to settle across repeated rAF passes) instead of `waitForTimeout()`, so slow software-rendered WebKit CI never scans mid-fade opacity.
   - For Toast Undo tests, avoid burning the `5200ms` auto-dismiss window on lazy tab builds or entrance animations (`motion: 'off'`, pre-warm tabs, assert `.toast-action` visibility right after the trigger).
 - **Engine quirks:** CDP input synthesis (`newCDPSession`) is Chromium-only (explicitly skip on other engines with a reason). Firefox does not support `isMobile` contexts.
