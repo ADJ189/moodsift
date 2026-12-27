@@ -32,7 +32,7 @@ import {
   type ChatMessage,
   type ExplainInput,
   type ResourceSnapshot,
-} from './ai-policy';
+} from './ai-policy.ts';
 import type { AiMode } from './ai-settings';
 import {
   classifyFailure,
@@ -45,8 +45,8 @@ import {
   type AttemptRecord,
   type DiagnosticResult,
   type FailureStage,
-} from './ai-diagnostics';
-import { cacheStore, createIntegrityTracker, manifestFor, sanitizeUrl, type FetchFn, type IntegrityReport, type ManifestFileShape } from './ai-integrity';
+} from './ai-diagnostics.ts';
+import { cacheStore, createIntegrityTracker, manifestFor, sanitizeUrl, type FetchFn, type IntegrityReport, type ManifestFileShape } from './ai-integrity.ts';
 
 export type Stage = 'detecting' | 'runtime' | 'downloading' | 'integrity' | 'initializing' | 'verifying' | 'quality';
 
@@ -117,12 +117,15 @@ export interface EngineDeps {
 }
 
 export class RuntimeImportError extends Error {
+  readonly failures: { url: string; message: string }[];
+
   constructor(
     message: string,
-    readonly failures: { url: string; message: string }[]
+    failures: { url: string; message: string }[]
   ) {
     super(message);
     this.name = 'RuntimeImportError';
+    this.failures = failures;
   }
 }
 

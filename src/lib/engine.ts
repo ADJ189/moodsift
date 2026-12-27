@@ -10,7 +10,7 @@
 //   3. Weighting rating-derived taste signal higher than one-off quiz picks,
 //      since it's a stronger preference signal.
 
-import { keyOf, mediaKey } from './media-key';
+import { keyOf, mediaKey } from './media-key.ts';
 import type {
   CatalogItem,
   Company,

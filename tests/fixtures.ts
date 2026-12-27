@@ -69,7 +69,8 @@ export async function rateCards(page: Page, n: number): Promise<void> {
 export async function toResults(page: Page): Promise<void> {
   await rateCards(page, 4);
   await page.locator('.rating-footer .btn-primary').click();
-  await page.locator('.result-card').first().waitFor({ timeout: 15_000 });
+  // drawLoading() uses `.result-card.skeleton-card`; wait for real results instead.
+  await page.locator('.results-body .result-card:not(.skeleton-card)').first().waitFor({ timeout: 15_000 });
 }
 
 export const test = base.extend<{ mock: Mock }>({

@@ -4,7 +4,7 @@
 // classification, the auto-recommendation, and the privacy-safe report.
 // No DOM, no worker globals, no network — unit-tested in Node.
 
-import { buildCandidates, MODELS, type Backend, type Candidate, type ModelFamily, type ResourceSnapshot } from './ai-policy';
+import { buildCandidates, MODELS, type Backend, type Candidate, type ModelFamily, type ResourceSnapshot } from './ai-policy.ts';
 import type { AiMode } from './ai-settings';
 import type { IntegrityReport } from './ai-integrity';
 

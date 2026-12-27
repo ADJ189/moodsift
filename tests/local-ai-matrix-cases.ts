@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createEngine, type EngineDeps, type InMsg, type OutMsg } from '../src/lib/ai-engine';
-import { buildCandidates, MODELS } from '../src/lib/ai-policy';
-import { detectDevice, type DeviceNavigator } from '../src/lib/ai-worker';
-import type { ManifestFileShape } from '../src/lib/ai-integrity';
+import { createEngine, type EngineDeps, type InMsg, type OutMsg } from '../src/lib/ai-engine.ts';
+import { buildCandidates, MODELS } from '../src/lib/ai-policy.ts';
+import { detectDevice, type DeviceNavigator } from '../src/lib/ai-worker.ts';
+import type { ManifestFileShape } from '../src/lib/ai-integrity.ts';
 
 // Shared brute-force matrix cases for the decision code: 3 model families ×
 // 2 backends × 4 modes × 7 device profiles. Environment dependencies are

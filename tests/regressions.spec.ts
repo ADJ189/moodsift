@@ -164,13 +164,20 @@ test.describe('rating a result', () => {
 test.describe('settings toast undo & person credits', () => {
   test('toast undo clears a custom accent chosen after a preset', async ({ page, mock }) => {
     void mock;
+    // Disable entrance animations and pre-build the lazy Theme pane so slow CI
+    // WebKit runs don't burn through the toast's 5.2 s auto-dismiss timer.
+    await page.addInitScript(() => localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, motion: 'off', particles: 'off' })));
     await page.goto('/');
     await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Theme' }).click();
+    await page.getByRole('tab', { name: 'Overview' }).click();
     await page.locator('.ap-preset').nth(1).click();
+    const undo = page.locator('.toast-action', { hasText: 'Undo' });
+    await expect(undo).toBeVisible();
     await page.getByRole('tab', { name: 'Theme' }).click();
     await page.locator('.accent-dot').first().click();
     await expect(page.locator('.accent-dot.active')).toHaveCount(1);
-    await page.locator('.toast-action', { hasText: 'Undo' }).click();
+    await undo.click();
     await expect(page.locator('.accent-dot.active')).toHaveCount(0);
   });
 

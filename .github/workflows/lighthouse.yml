@@ -1,17 +1,22 @@
-name: Lighthouse CI
+# Manual on-demand Lighthouse run. Push and PR runs are consolidated into the
+# `lighthouse` job in ci.yml so `dist/` is built once instead of twice.
+name: Lighthouse CI (manual)
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: lighthouse-manual-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lighthouse:
     name: Lighthouse CI
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -20,13 +25,13 @@ jobs:
           node-version: 26
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Build
         run: npm run build
 
       - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@v12
+        uses: treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008 # v13
         with:
           configPath: ./lighthouserc.json
           uploadArtifacts: true

@@ -1,7 +1,8 @@
-/// <reference lib="deno.ns" />
-// Native Deno test: the scoring engine stays deterministic, era is a hard
-// filter, de-duplication uses media keys, and AI-style text never reorders.
-import { assertEquals } from 'jsr:@std/assert@1';
+// Unit test (Node `node --test` / Bun `bun test`): the scoring engine stays
+// deterministic, era is a hard filter, de-duplication uses media keys, and
+// AI-style text never reorders.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { calibratedMatch, RecommendationEngine } from '../../src/lib/engine.ts';
 import type { CatalogItem, ScoredItem } from '../../src/lib/types.ts';
 
@@ -26,24 +27,24 @@ const item = (over: Partial<CatalogItem> & { id: number }): CatalogItem => ({
 
 const ids = (list: ScoredItem[]) => list.map((i) => `${i.tmdbType}:${i.id}`);
 
-Deno.test('calibratedMatch is monotonic, clamped and deterministic', () => {
-  assertEquals(calibratedMatch(0), calibratedMatch(0));
+test('calibratedMatch is monotonic, clamped and deterministic', () => {
+  assert.equal(calibratedMatch(0), calibratedMatch(0));
   const samples = [-100, -5, 0, 5, 20, 60, 200].map(calibratedMatch);
-  for (let i = 1; i < samples.length; i++) assertEquals(samples[i]! >= samples[i - 1]!, true, `sample ${i}`);
-  for (const v of samples) assertEquals(v >= 1 && v <= 99, true, String(v));
+  for (let i = 1; i < samples.length; i++) assert.equal(samples[i]! >= samples[i - 1]!, true, `sample ${i}`);
+  for (const v of samples) assert.equal(v >= 1 && v <= 99, true, String(v));
 });
 
-Deno.test('era is a hard filter, not a scoring nudge', () => {
+test('era is a hard filter, not a scoring nudge', () => {
   const engine = new RecommendationEngine();
   engine.processQuiz({ mood: 'thriller', era: 'recent' });
   const out = engine.getResults(
     [item({ id: 1, era: 'recent' }), item({ id: 2, era: 'classic', genres: ['thriller'], voteAverage: 9.9 })],
     {}
   );
-  assertEquals(ids(out), ['movie:1']);
+  assert.deepEqual(ids(out), ['movie:1']);
 });
 
-Deno.test('colliding movie/TV ids are both kept; duplicate keys are dropped', () => {
+test('colliding movie/TV ids are both kept; duplicate keys are dropped', () => {
   const engine = new RecommendationEngine();
   engine.processQuiz({ era: 'any' });
   const out = engine.getResults(
@@ -54,20 +55,20 @@ Deno.test('colliding movie/TV ids are both kept; duplicate keys are dropped', ()
     ],
     {}
   );
-  assertEquals(ids(out).sort(), ['movie:7', 'tv:7']);
+  assert.deepEqual(ids(out).sort(), ['movie:7', 'tv:7']);
 });
 
-Deno.test('identical input yields identical ranking (no randomness)', () => {
+test('identical input yields identical ranking (no randomness)', () => {
   const candidates = Array.from({ length: 12 }, (_, i) => item({ id: i + 1, voteAverage: 6 + (i % 4), popularity: 20 + i }));
   const run = () => {
     const engine = new RecommendationEngine();
     engine.processQuiz({ mood: 'thriller', vibe: 'dark', language: 'english' });
     return engine.getResults(candidates, {});
   };
-  assertEquals(ids(run()), ids(run()));
+  assert.deepEqual(ids(run()), ids(run()));
 });
 
-Deno.test('language preference penalises the mismatch without hiding it', () => {
+test('language preference penalises the mismatch without hiding it', () => {
   const engine = new RecommendationEngine();
   engine.processQuiz({ era: 'any', language: 'english' });
   const results = engine.getResults(
@@ -75,21 +76,21 @@ Deno.test('language preference penalises the mismatch without hiding it', () => 
     {}
   );
   const [en, foreign] = results;
-  assertEquals(results[0]!.id, 1);
-  assertEquals(en!.score > foreign!.score, true);
-  assertEquals(engine.getResults([item({ id: 2, language: 'fr' })], {}).length, 1);
+  assert.equal(results[0]!.id, 1);
+  assert.equal(en!.score > foreign!.score, true);
+  assert.equal(engine.getResults([item({ id: 2, language: 'fr' })], {}).length, 1);
 });
 
-Deno.test('reasons explain the match and never exceed three', () => {
+test('reasons explain the match and never exceed three', () => {
   const engine = new RecommendationEngine();
   engine.processQuiz({ mood: 'thriller', vibe: 'dark', contentType: 'live_action' });
   const out = engine.getResults([item({ id: 1, voteAverage: 8.7, genres: ['thriller'], vibe: ['dark'] })], {});
-  assertEquals(out[0]!.reasons.length <= 3, true);
-  assertEquals(out[0]!.reasons.length > 0, true);
-  assertEquals(out[0]!.reasons.some((r) => r.includes('thriller')), true);
+  assert.equal(out[0]!.reasons.length <= 3, true);
+  assert.equal(out[0]!.reasons.length > 0, true);
+  assert.equal(out[0]!.reasons.some((r) => r.includes('thriller')), true);
 });
 
-Deno.test('rated titles nudge affinity in the expected direction', () => {
+test('rated titles nudge affinity in the expected direction', () => {
   const engine = new RecommendationEngine();
   engine.processQuiz({ era: 'any' });
   engine.processResultRating(item({ id: 99, genres: ['comedy'], vibe: ['feelgood'] }), 5);
@@ -98,7 +99,7 @@ Deno.test('rated titles nudge affinity in the expected direction', () => {
     {}
   );
   const [liked, other] = results;
-  assertEquals(results[0]!.id, 1);
-  assertEquals(liked!.score > other!.score, true);
-  assertEquals(liked!.matchedTags.includes('comedy'), true);
+  assert.equal(results[0]!.id, 1);
+  assert.equal(liked!.score > other!.score, true);
+  assert.equal(liked!.matchedTags.includes('comedy'), true);
 });

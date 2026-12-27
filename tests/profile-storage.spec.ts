@@ -71,7 +71,7 @@ const item = (id: number, tmdbType: 'movie' | 'tv' = 'movie') => ({ id, title: `
 let storage: FakeStorage;
 async function fresh(setup: (s: FakeStorage) => void = () => undefined) {
   storage = new FakeStorage();
-  // defineProperty rather than assignment: some runners (e.g. Deno) expose a
+  // defineProperty rather than assignment: some runtimes expose a
   // read-only global localStorage accessor, where assignment silently fails.
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: storage });
   setup(storage);
