@@ -107,18 +107,18 @@ Vanilla TypeScript + Vite. No framework. The UI is a handful of screens and a sm
 
 | | |
 |---|---|
-| **Language** | TypeScript, `strict: true` |
-| **Build** | Vite 8 |
-| **Lint** | oxlint |
+| **Language** | TypeScript 7, `strict: true` |
+| **Build** | Vite 8 (Rolldown / Oxc, Rust) |
+| **Lint** | oxlint (Rust, incl. `import` plugin) |
 | **Data** | [TMDB](https://www.themoviedb.org/documentation/api) (required), [OMDb](https://www.omdbapi.com/) (optional) |
 | **On-device AI** | [`@huggingface/transformers`](https://huggingface.co/docs/transformers.js) v4, model files via the same-origin `/models/` relay, Web Worker, WebGPU with a WASM fallback |
-| **Tests** | Playwright + axe across Chromium, WebKit and Firefox, desktop and mobile; native Deno tests for pure logic |
-| **Runtime** | Node 26 (canonical runtime for CI, Worker build/deploy, and Playwright matrix); Deno 2.9+ (optional developer preference for tasks and native pure-logic tests); at most 3 browser workers everywhere |
+| **Tests** | Playwright + axe across Chromium, WebKit and Firefox, desktop and mobile; Node/Bun unit tests (`tests/unit/`) for pure logic |
+| **Runtime** | Node 26 (canonical runtime for CI, Worker build/deploy, and Playwright matrix); Bun recommended locally for fast scripts and unit tests; at most 3 browser workers everywhere |
 | **Deploy target** | Cloudflare Workers (static assets + a small API Worker; built and deployed via Node/npm and Wrangler) |
 
 ## Getting started
 
-Node.js (v26) is the official runtime used by the project, GitHub Actions CI, and Cloudflare Worker tooling. Deno support is available as an optional developer preference for running tasks and native pure-logic tests.
+Node.js (v26) is the official runtime used by the project, GitHub Actions CI, and Cloudflare Worker tooling. Locally, you can also use Bun (`bun run lint`, `bun test tests/unit`) for faster execution.
 
 The live deployment already has `VITE_TMDB_TOKEN` set as a Cloudflare **project variable**, so production builds need nothing from you — this section is for running the app locally.
 
@@ -139,8 +139,8 @@ npm run dev        # local Vite dev server
 | `npm run test:devices` | Tablet, 320 px, landscape and mobile form factors |
 | `npm run test:engines` | WebKit and Firefox desktop + mobile |
 | `npm run test:matrix` | Every project in one run (all specs, all engines/devices) |
-| `npm run test:deno` | Native Deno tests for the pure modules |
-| `deno task dev` | Vite dev server through Deno instead of Node |
+| `npm run test:unit` | Pure-logic unit tests via Node 26 (`node --test`) |
+| `bun test tests/unit` | Same unit tests via Bun (faster locally) |
 
 ## Configuration
 
@@ -173,7 +173,8 @@ npm test               # fast gate: Chromium desktop + mobile
 npm run test:devices   # tablet, 320 px, landscape, WebKit/Firefox mobile
 npm run test:engines   # WebKit + Firefox desktop/mobile
 npm run test:matrix    # every project (slow; the release check)
-npm run test:deno      # native Deno tests (no browser)
+npm run test:unit      # pure-logic unit tests (Node 26, no browser)
+bun test tests/unit    # same unit tests (faster locally with Bun)
 npm run test:visual    # opt-in screenshot comparisons
 ```
 
@@ -197,18 +198,20 @@ Range/HEAD, traversal rejection), viewport/zoom/forced-colors/reduced-motion
 behaviour, blocked and unreadable storage, and axe accessibility scans across
 every palette, card type, design style and search type.
 
-The native Deno suite covers the pure modules that do not need a DOM: media
-keys, the scoring engine's determinism and hard filters, the profile codec,
-SHA-256, the IMDb/Letterboxd importers, AI candidate policy and the relay's
-path/redirect rules. `deno task check|lint|build|test` mirror the npm
-commands; `tsconfig.json` excludes `tests/deno` because Deno owns those
-modules and their `jsr:`/explicit-`.ts` imports.
+The pure-logic unit suite (`tests/unit/`) uses `node:test` + `node:assert/strict`
+and covers the modules that do not need a DOM: media keys, the scoring
+engine's determinism and hard filters, the profile codec, SHA-256, the
+IMDb/Letterboxd importers, AI candidate policy and the relay's path/redirect
+rules. It runs natively under both Node 26 (`npm run test:unit`) and Bun
+(`bun test tests/unit`) and is type-checked by `tsc --noEmit`.
 
 Real model downloads and real-device inference are not exercised by either
 suite. Visual baselines are intentionally **not committed** (rendering
 differs between machines): generate them where they'll be compared with
-`npm run test:visual -- --update-snapshots`. CI also runs typecheck, lint,
-build, dependency audit and Lighthouse on Node 26.
+`npm run test:visual -- --update-snapshots`. CI builds `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` once after audit,
+typecheck, oxlint, and unit tests, then fans out to Lighthouse CI (`v13`) and
+four sharded Playwright runners in parallel (with browser caching and at most
+3 workers per runner). CodeQL scans `javascript-typescript` and `actions`.
 
 ## Deployment
 
@@ -281,7 +284,7 @@ design.md            portable design system and anti-slop rules
 docs/                Local-AI policy, Taste Memory, visual redesign spec, design audit,
                      UI-framework evaluation, device/engine test matrix
 tests/               Playwright specs + fixtures.ts (mocked TMDB)
-tests/deno/          native Deno tests for pure modules (no browser)
+tests/unit/          Node/Bun unit tests for pure modules (no browser)
 AGENTS.md            instructions for AI coding agents
 ```
 
@@ -331,7 +334,7 @@ npm run typecheck   # must be clean — strict mode, covers src/, worker/ and te
 npm run lint        # must be clean
 npm run build       # must succeed
 npm test            # Chromium desktop + mobile
-npm run test:deno   # native Deno tests
+npm run test:unit   # Node/Bun pure-logic unit tests (or `bun test tests/unit`)
 npm run test:devices  # form-factor matrix (add test:engines/matrix for a release)
 ```
 

@@ -2,11 +2,13 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased] — Dependency updates and CodeQL workflow
+## [Unreleased] — Dependency updates, Node/Bun unit tests, CI optimization, and CodeQL
 
 ### Added
 
-- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript` and `actions` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule.
+- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript` and `actions` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule, with PR concurrency cancellation.
+- **Node/Bun pure-logic unit suite** (`tests/unit/*.test.ts`): migrated all 8 files (47 tests) from `tests/deno/` to `node:test` + `node:assert/strict`, running natively on both Bun (`bun test tests/unit`) and Node 26 (`npm run test:unit`).
+- **E2E build scripts** (`package.json`): `build:e2e` and `build:e2e:nokey`.
 
 ### Changed
 
@@ -19,17 +21,23 @@ All notable changes to this project are documented here.
   - `wrangler` `4.168.0` → `4.177.0`
   - Fontsource v6: `@fontsource-variable/bricolage-grotesque`, `fraunces`, `inter`, `plus-jakarta-sans`, `sora`, `space-grotesk`, `@fontsource/ibm-plex-mono`, `ibm-plex-sans` → `6.0.1`; `@fontsource-variable/dm-sans`, `manrope` → `6.0.0` (`.woff2` only; matches existing CSS imports).
   - Overrides: `undici` `7.30.2` → `8.14.1` (Wrangler `4.177.0` / Miniflare `5.20261217.1` / `@cloudflare/workers-utils` `0.67.1` now require `undici` `8.13.1`, so `7.30.5` would downgrade Wrangler's own major version) and `sharp` `0.35.5` → `0.35.6`.
-  - `.github/workflows/lighthouse.yml`: `treosh/lighthouse-ci-action@v12` → `v13` (`lighthouserc.json` asserts only category scores, so it is unaffected by removed individual Lighthouse 12 audits).
-- **Docs**: updated `AGENTS.md` (`@types/node` `26.6.12`, `@playwright/test` `1.66.1` browser revisions) and `SECURITY.md` (CodeQL and monthly GitHub Actions Dependabot checks).
+- **Linting** (`.oxlintrc.json`): enabled `oxlint`'s Rust `import` plugin alongside `typescript`, `unicorn`, and `oxc` (96 rules, 0 warnings/errors) and ignored `dist-e2e/**` and `dist-e2e-nokey/**`.
+- **TypeScript / Node 26 native strip-only compatibility**: removed the `tests/deno` exclusion from `tsconfig.json` (so `tests/unit/` is type-checked), added explicit `.ts` extensions to relative runtime imports in pure modules, and replaced constructor parameter properties with erasable class fields in `RuntimeImportError` (`src/lib/ai-engine.ts`), `IntegrityError` (`src/lib/ai-integrity.ts`), and `ModelProxyError` (`worker/model-proxy.ts`).
+- **CI workflows** (`.github/workflows/ci.yml`, `.github/workflows/lighthouse.yml`):
+  - Primary `build` job runs `npm ci --prefer-offline --no-audit --no-fund`, `npm audit`, `typecheck`, `oxlint`, `test:unit`, and builds `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` once.
+  - Downstream `lighthouse` (`treosh/lighthouse-ci-action@v13`, no `npm ci` needed) and a 4-runner Playwright matrix (`chromium-desktop`/`chromium-mobile` × shards `1/2`, `2/2`, `workers: 3` per runner, Playwright browser cache via `actions/cache@v6`, `PLAYWRIGHT_SKIP_BUILD=1`) fan out in parallel from the shared artifacts.
+  - Consolidated duplicate push/PR Lighthouse runs into `ci.yml`; `lighthouse.yml` is now `workflow_dispatch` only. Added `concurrency` cancellation and `timeout-minutes` across workflows.
+- **Removed** `tests/deno/` (replaced by `tests/unit/`) and updated `deno.json`'s `test` task to `node --test tests/unit/*.test.ts`.
+- **Docs**: updated `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, and `SECURITY.md` for Node/Bun unit tests, Bun local preference, Rust/native toolchain (`oxlint`, Vite 8/Rolldown, TS 7), optimized CI, and CodeQL.
 
 ### Fixed
 
-- **`playwright.config.ts`**: passed `--bypass-lock` to both `vite preview` commands so the keyed (`4321`) and key-less (`4322`) preview servers can run concurrently under Vite 8.4's new `vite:command-lock` plugin.
+- **`playwright.config.ts`**: passed `--bypass-lock` to both `vite preview` commands so the keyed (`4321`) and key-less (`4322`) preview servers can run concurrently under Vite 8.4's new `vite:command-lock` plugin, updated `testIgnore` to `[/unit/]`, and added `PLAYWRIGHT_SKIP_BUILD=1` support.
 
 ### Verification
 
-- Run with Node `26.15.1`, npm `12.2.2`, Bun `1.5.0`, Deno `2.9.10`: `npm audit --audit-level=high` (0 vulnerabilities), `bun run typecheck`, `bun run lint` (0 warnings, 0 errors across 90 files), `bun run build`, `bun run test:deno` (47/47 passed), and `bun run test` (461 passed, 10 skipped, 0 failed across `chromium-desktop` and `chromium-mobile`, 3 workers). `bunx wrangler --version` reports `4.177.0`.
-- **Not run**: `test:devices`, `test:engines`, `test:matrix` (WebKit/Firefox/tablet/320px/landscape), Lighthouse CI (`v13`), `codeql.yml` on GitHub Actions, `worker:dev` runtime probe, or production deploy.
+- Run with Node `26.15.1`, npm `12.2.2`, Bun `1.5.0`: `npm audit --audit-level=high` (0 vulnerabilities), `bun run typecheck` (includes `tests/unit/`), `bun run lint` (`oxlint`, 96 rules, 0 warnings/errors), `bun run build` (~805 ms), `bun run test:unit:bun` (`47 pass, 0 fail` in 146 ms), `npm run test:unit` (`47 pass, 0 fail` in 449 ms), and `PLAYWRIGHT_SKIP_BUILD=1 bunx playwright test --workers=3 --project=chromium-desktop tests/landing-carousel.spec.ts` (`30 passed, 2 skipped, 0 failed` in 23.1 s). Earlier in the same session, full `bun run test` passed `461 passed, 10 skipped, 0 failed` (4.8 m) across `chromium-desktop` and `chromium-mobile`.
+- **Not run**: full 471-test Playwright suite after the 3 class-field edits in `ai-engine.ts` / `ai-integrity.ts` / `model-proxy.ts` (unit tests and `landing-carousel.spec.ts` were re-run), `test:devices`, `test:engines`, `test:matrix`, GitHub Actions execution of `ci.yml` / `lighthouse.yml` / `codeql.yml`, `worker:dev`, or production deploy.
 
 ## [1.14.2] — Code audit fixes and dependency updates
 

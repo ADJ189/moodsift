@@ -7,7 +7,7 @@ Instructions for AI coding agents (Claude, Copilot, Cursor, Codex, Gemini, etc.)
 Moodsift (v1.14.2) is a framework-free movie/TV recommendation web app. A 7-question quiz plus a few ratings feeds a **deterministic client-side scoring engine** over live TMDB data. Optional on-device AI rewords the explanation text only. No accounts, no analytics, no server-side user data.
 
 - **Live:** https://moodsift.adj189.workers.dev/
-- **Stack:** TypeScript (`strict`) + Vite 8, no UI framework. Cloudflare Worker (Workers Static Assets). Tests: Playwright + axe, plus native Deno tests. Lint: oxlint. Canonical runtime is Node 26 for GitHub Actions CI, build pipelines, and Cloudflare Worker development/deployment via Wrangler. Deno 2.9+ is supported as an optional user/developer preference for running local tasks and native pure-logic tests (`tests/deno/`).
+- **Stack:** TypeScript (`strict`, native TS 7 compiler) + Vite 8 (Rolldown/Oxc, Rust), no UI framework. Cloudflare Worker (Workers Static Assets). Tests: Playwright + axe, plus Node/Bun pure-logic unit tests (`tests/unit/`). Lint: oxlint (Rust, with `typescript`, `unicorn`, `oxc`, `import` plugins). Canonical runtime is Node 26 for GitHub Actions CI, build pipelines, and Cloudflare Worker development/deployment via Wrangler. Locally, prefer **Bun** (`bun run lint`, `bun run typecheck`, `bun run build`, `bun test tests/unit`) for faster execution; `deno.json` remains optional for task aliases.
 - **Deploy target:** a real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`), *not* Pages; built and deployed using Node/Wrangler.
 
 ## Commands
@@ -15,28 +15,32 @@ Moodsift (v1.14.2) is a framework-free movie/TV recommendation web app. A 7-ques
 ```bash
 npm install
 cp .env.example .env     # VITE_TMDB_TOKEN (or VITE_TMDB_KEY) required for live data; VITE_OMDB_KEY optional
-npm run dev              # Vite dev server (port 5173)
-npm run typecheck        # tsc --noEmit — covers src/, worker/, tests/, configs
-npm run lint             # oxlint
-npm run build            # tsc --noEmit && vite build
+bun run dev              # Vite dev server (port 5173) — or `npm run dev`
+bun run typecheck        # tsc --noEmit (TS 7 native) — covers src/, worker/, tests/, configs
+bun run lint             # oxlint (Rust, 96 rules incl. import plugin)
+bun run build            # tsc --noEmit && vite build (Rolldown/Oxc)
+bun test tests/unit      # preferred fast local unit runner (Bun native, ~150 ms)
+npm run test:unit        # Node 26 native strip-only unit runner (`node --test`, used in CI)
 npm test                 # Playwright fast gate, chromium-desktop + chromium-mobile (mocked TMDB)
 npm run test:devices     # tablet, 320px, landscape, WebKit/Firefox mobile
 npm run test:engines     # WebKit + Firefox desktop/mobile
 npm run test:matrix      # every Playwright project (slow; release check)
-npm run test:deno        # native Deno tests for pure modules
 npm run test:visual      # opt-in screenshot specs (baselines are NOT committed)
+npm run build:e2e        # builds dist-e2e (set VITE_TMDB_KEY=test-fixture-key)
+npm run build:e2e:nokey  # builds dist-e2e-nokey (empty VITE_TMDB_KEY/TOKEN)
 npm run ai:manifest      # regenerate src/data/ai-manifest.json (needs huggingface.co access)
 npm run ai:manifest:check  # release gate: committed manifest must match upstream
 npm run worker:dev       # run the real Worker locally against dist/
-deno task check|lint|build|test   # same gates through Deno
 ```
+
+Prefer `bun` locally (`bun run lint`, `bun run typecheck`, `bun run build`, `bun test tests/unit`) for speed; keep `npm ci` / `package-lock.json` and Node 26 canonical for CI, Wrangler, and production builds. Keep runtime relative imports using explicit `.ts` extensions and avoid non-erasable TypeScript syntax (like constructor parameter properties) in pure modules so Node 26's native strip-only `node --test` runs with zero flags.
 
 Every Playwright command must keep `workers: 3` or lower. Do not raise it: each
 test drives a real multi-screen flow and more workers make the shared preview
 server and host CPU the thing being measured. Do not add `workers` overrides
 that bypass the config.
 
-**Definition of done for any change:** `npm run typecheck`, `npm run lint` and `npm run build` pass clean. Run `npm test` when you touch UI, storage, AI, or the Worker. CI also runs `npm audit --audit-level=high` and Lighthouse. If you could not run something, say so explicitly — never claim it passed.
+**Definition of done for any change:** `typecheck`, `lint`, `build`, and unit tests (`bun test tests/unit` and/or `npm run test:unit`) pass clean. Run `npm test` (or `bun run test`) when you touch UI, storage, AI, or the Worker. CI runs `npm audit --audit-level=high`, `typecheck`, `lint`, `test:unit`, single-pass builds (`dist`, `dist-e2e`, `dist-e2e-nokey`), then parallel Lighthouse CI (`v13`) and 4 sharded Playwright runners (plus CodeQL on `javascript-typescript` and `actions`). If you could not run something, say so explicitly — never claim it passed.
 
 ## Hard constraints (do not violate)
 
@@ -78,7 +82,7 @@ src/
 worker/index.ts         serves dist/ via ASSETS; COOP/COEP; CSP; optional POST /api/recommend
 scripts/generate-ai-manifest.mjs
 tests/                  Playwright specs + fixtures.ts (mocked TMDB)
-tests/deno/             native Deno tests (pure logic; run with `npm run test:deno`)
+tests/unit/             Node/Bun unit tests (pure logic; `node:test` + `node:assert/strict`)
 docs/                   Local-AI policy, Taste Memory, visual redesign spec, design audit,
                         UI-framework evaluation, device/engine test matrix
 design.md               portable design system and anti-slop rules
@@ -142,7 +146,9 @@ Full policy: `docs/Moodsift-Local-AI-Engine-Policy.md`. Key invariants:
 - New UI needs: a flow/regression test where behaviour changes, and an axe scan for new Settings sections / card types / design styles / search types.
 - Playwright projects: `chromium-desktop`, `chromium-mobile`, `chromium-tablet`, `chromium-small`, `chromium-landscape`, `webkit-desktop`, `webkit-mobile`, `firefox-desktop`, `firefox-mobile`. `npm test` runs only the two Chromium projects; use `test:devices`, `test:engines` or `test:matrix` for the rest.
 - Input synthesis that needs CDP (`newCDPSession`) is Chromium-only. Skip it explicitly on other engines with a reason; do not let it pass silently. Firefox does not support `isMobile` contexts.
-- Native Deno tests live in `tests/deno/` and use `Deno.test` + `jsr:@std/assert`. That directory is excluded from `tsconfig.json`; `deno task test` type-checks it. Add a Deno test for new pure logic (codec, policy, parser, scoring) instead of a browser test that only needs Node.
+- Pure-logic unit tests live in `tests/unit/*.test.ts` and use `node:test` + `node:assert/strict`. They are type-checked by `tsc --noEmit`, ignored by Playwright (`testMatch: '**/*.spec.ts'`, `testIgnore: [/unit/]`), and run identically under `bun test tests/unit` (preferred locally) and `npm run test:unit` (`node --test`, CI). Add a unit test under `tests/unit/` for new pure logic (codec, policy, parser, scoring) instead of a browser test that needs no DOM.
+- Keep `PLAYWRIGHT_SKIP_BUILD=1` working in `playwright.config.ts`: CI's primary `build` job builds `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` once and uploads them so parallel Lighthouse and sharded Playwright runners skip rebuilding.
+- **Rust/native toolchain preference:** `oxlint` (Rust) for linting, Vite 8 / Rolldown / Oxc (Rust) for bundling, TypeScript 7 (Go native compiler) for type-checking, and `bun` locally for fast script/unit-test execution. Do not introduce heavy JS linters/formatters or test frameworks when these native tools already cover the job.
 - All test runners are pinned to at most 3 workers. Do not raise it.
 - `APP_VERSION` in `src/lib/app-version.ts` must equal `package.json` `version` (a test fails on drift). Bump both together.
 - Visual snapshots are intentionally not committed (`tests/**/*-snapshots/` is gitignored).
