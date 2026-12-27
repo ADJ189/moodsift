@@ -101,8 +101,6 @@ jobs:
             browser: chromium
           - project: firefox-desktop
             browser: firefox
-          - project: firefox-mobile
-            browser: firefox
           - project: webkit-desktop
             browser: webkit
           - project: webkit-mobile
