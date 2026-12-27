@@ -25,13 +25,13 @@ jobs:
           node-version: 26
           cache: npm
 
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Build
         run: npm run build
 
       - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@v13
+        uses: treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008 # v13
         with:
           configPath: ./lighthouserc.json
           uploadArtifacts: true
