@@ -79,9 +79,12 @@ export type ModelPathResult =
 export type ModelProxyFailure = 'blocked-upstream' | 'blocked-redirect' | 'bad-redirect' | 'redirect-loop' | 'too-many-redirects';
 
 export class ModelProxyError extends Error {
-  constructor(readonly code: ModelProxyFailure) {
+  readonly code: ModelProxyFailure;
+
+  constructor(code: ModelProxyFailure) {
     super(code);
     this.name = 'ModelProxyError';
+    this.code = code;
   }
 }
 
