@@ -594,3 +594,70 @@ body {
     transition: none !important;
   }
 }
+
+/* ── Phase 2–4 UI Controls (parsed search cues, spaces, settings search) ─ */
+
+.parsed-query-bar,
+.workspace-filter-bar,
+.ap-search-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.workspace-filter-bar {
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  margin-top: 12px;
+}
+
+.workspace-filter-bar .chip-row {
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.parsed-query-bar .parsed-chip {
+  font-size: 0.78rem;
+}
+
+.workspace-filter-bar .chip-btn.active {
+  background: var(--state-selected);
+  border-color: color-mix(in srgb, var(--violet) 48%, transparent);
+  color: var(--text-primary);
+}
+
+.ap-search-input {
+  margin-left: auto;
+  min-width: 150px;
+  max-width: 220px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+}
+
+.ap-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.ap-search-results {
+  padding: 0 24px 10px;
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  .ap-search-input {
+    margin-left: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .ap-search-results {
+    padding: 0 16px 8px;
+  }
+}
