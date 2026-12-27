@@ -11,6 +11,12 @@
 // src/lib/theme.ts is a thin facade over this module, so there is exactly
 // one place that touches `data-theme`.
 
+import {
+  applyBrowserProfileDom,
+  BROWSER_PROFILE_IDS,
+  resolveBrowserProfile,
+  type BrowserProfileSetting,
+} from './browser-profile';
 import { ensureFontLoaded, FONT_PRESETS, getFontPreset, type FontPresetId } from './fonts';
 import { safeGet, safeSet } from './storage';
 
@@ -34,6 +40,8 @@ export type CardType = 'interactive' | 'poster' | 'editorial' | 'compact';
 export type DesignStyle = 'cinematic' | 'minimal' | 'film-journal' | 'glass' | 'neon-noir';
 /** How live search suggestions are presented. Never changes what is searched. */
 export type SearchType = 'grouped' | 'compact' | 'expanded' | 'full-page';
+/** Desktop shell navigation layout. Top bar is the default. */
+export type NavLayout = 'topbar' | 'sidebar' | 'dock';
 
 export interface AppearancePreferences {
   version: 1;
@@ -55,6 +63,9 @@ export interface AppearancePreferences {
   cardType: CardType;
   designStyle: DesignStyle;
   searchType: SearchType;
+  // Shell navigation & browser-engine optimization preset
+  navLayout: NavLayout;
+  browserEngine: BrowserProfileSetting;
   // Layout extras
   resultLayout: 'grid' | 'list' | 'spotlight';
   shadows: 'minimal' | 'standard' | 'expressive';
@@ -111,6 +122,8 @@ export const DEFAULT_PREFERENCES: AppearancePreferences = {
   cardType: 'interactive',
   designStyle: 'cinematic',
   searchType: 'grouped',
+  navLayout: 'topbar',
+  browserEngine: 'auto',
   resultLayout: 'grid',
   shadows: 'standard',
   grain: 'subtle',
@@ -162,6 +175,8 @@ const FIELD_OPTIONS = {
   cardType: ['interactive', 'poster', 'editorial', 'compact'],
   designStyle: ['cinematic', 'minimal', 'film-journal', 'glass', 'neon-noir'],
   searchType: ['grouped', 'compact', 'expanded', 'full-page'],
+  navLayout: ['topbar', 'sidebar', 'dock'],
+  browserEngine: ['auto', ...BROWSER_PROFILE_IDS],
   resultLayout: ['grid', 'list', 'spotlight'],
   shadows: ['minimal', 'standard', 'expressive'],
   grain: ['off', 'subtle'],
@@ -415,6 +430,8 @@ export function applyPreferences(p: AppearancePreferences = prefs): void {
   root.setAttribute('data-card-type', p.cardType);
   root.setAttribute('data-design-style', p.designStyle);
   root.setAttribute('data-search-type', p.searchType);
+  root.setAttribute('data-nav-layout', p.navLayout);
+  applyBrowserProfileDom(resolveBrowserProfile(p.browserEngine));
   root.setAttribute('data-shadows', p.shadows);
   root.setAttribute('data-grain', p.grain);
   root.setAttribute('data-labels', p.posterLabels);
