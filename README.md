@@ -210,9 +210,10 @@ suite. Visual baselines are intentionally **not committed** (rendering
 differs between machines): generate them where they'll be compared with
 `npm run test:visual -- --update-snapshots`. CI builds `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` once after audit,
 typecheck, oxlint, and unit tests, then fans out to Lighthouse CI (`v13`) and
-six parallel Playwright runners (`chromium`, `firefox`, and `webkit`, desktop
-and mobile, with per-engine browser caching and at most 3 workers per runner).
-CodeQL scans `javascript-typescript` and `actions`.
+five parallel Playwright runners (`chromium-desktop`, `chromium-mobile`,
+`firefox-desktop`, `webkit-desktop`, and `webkit-mobile`, with per-engine
+browser caching and at most 3 workers per runner). CodeQL scans
+`javascript-typescript` and `actions`.
 
 ## Deployment
 

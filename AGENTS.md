@@ -40,7 +40,7 @@ test drives a real multi-screen flow and more workers make the shared preview
 server and host CPU the thing being measured. Do not add `workers` overrides
 that bypass the config.
 
-**Definition of done for any change:** `typecheck`, `lint`, `build`, and unit tests (`bun test tests/unit` and/or `npm run test:unit`) pass clean. Run `npm test` (or `bun run test`) when you touch UI, storage, AI, or the Worker. CI runs `npm audit --audit-level=high`, `typecheck`, `lint`, `test:unit`, single-pass builds (`dist`, `dist-e2e`, `dist-e2e-nokey`), then parallel Lighthouse CI (`v13`) and 6 Playwright engine jobs (`chromium`, `firefox`, `webkit` × desktop & mobile, `workers: 3` each), plus CodeQL on `javascript-typescript` and `actions`. If you could not run something, say so explicitly — never claim it passed.
+**Definition of done for any change:** `typecheck`, `lint`, `build`, and unit tests (`bun test tests/unit` and/or `npm run test:unit`) pass clean. Run `npm test` (or `bun run test`) when you touch UI, storage, AI, or the Worker. CI runs `npm audit --audit-level=high`, `typecheck`, `lint`, `test:unit`, single-pass builds (`dist`, `dist-e2e`, `dist-e2e-nokey`), then parallel Lighthouse CI (`v13`) and 5 Playwright engine jobs (`chromium-desktop`, `chromium-mobile`, `firefox-desktop`, `webkit-desktop`, `webkit-mobile`, `workers: 3` each), plus CodeQL on `javascript-typescript` and `actions`. If you could not run something, say so explicitly — never claim it passed.
 
 ## Hard constraints (do not violate)
 

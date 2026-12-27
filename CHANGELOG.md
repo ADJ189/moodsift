@@ -25,7 +25,7 @@ All notable changes to this project are documented here.
 - **TypeScript / Node 26 native strip-only compatibility**: removed the old test directory exclusion from `tsconfig.json` (so `tests/unit/` is type-checked), added explicit `.ts` extensions to relative runtime imports in pure modules, and replaced constructor parameter properties with erasable class fields in `RuntimeImportError` (`src/lib/ai-engine.ts`), `IntegrityError` (`src/lib/ai-integrity.ts`), and `ModelProxyError` (`worker/model-proxy.ts`).
 - **CI workflows** (`.github/workflows/ci.yml`, `.github/workflows/lighthouse.yml`):
   - Primary `build` job runs `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, `npm audit --audit-level=high`, `typecheck`, `oxlint`, `test:unit`, and builds `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` once.
-  - Downstream `lighthouse` (`treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008` / `v13`, no `npm ci` needed) and 6 parallel Playwright jobs (`chromium-desktop`, `chromium-mobile`, `firefox-desktop`, `firefox-mobile`, `webkit-desktop`, `webkit-mobile`, `workers: 3` per runner, per-engine browser cache via `actions/cache@v6`, `PLAYWRIGHT_SKIP_BUILD=1`) fan out from the shared artifacts.
+  - Downstream `lighthouse` (`treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008` / `v13`, no `npm ci` needed) and 5 parallel Playwright jobs (`chromium-desktop`, `chromium-mobile`, `firefox-desktop`, `webkit-desktop`, `webkit-mobile`, `workers: 3` per runner, per-engine browser cache via `actions/cache@v6`, `PLAYWRIGHT_SKIP_BUILD=1`) fan out from the shared artifacts (`firefox-mobile` stays local in `test:engines` / `test:devices`).
   - Fixed all 7 SonarCloud findings on `ci.yml` and `lighthouse.yml`: pinned `treosh/lighthouse-ci-action` to its full commit SHA, added `--ignore-scripts` to every `npm ci`, and replaced every `npx` call with direct `./node_modules/.bin/*` invocations.
   - Consolidated duplicate push/PR Lighthouse runs into `ci.yml`; `lighthouse.yml` is now `workflow_dispatch` only. Added `concurrency` cancellation and `timeout-minutes` across workflows.
 - **Removed Deno files and references**: deleted `deno.json`, `deno.lock`, and `tests/deno/`, and cleaned references from `.gitignore`, `.oxlintrc.json`, `sonar-project.properties`, `tests/`, `docs/`, `AGENTS.md`, `README.md`, and `CONTRIBUTING.md`.
@@ -35,10 +35,16 @@ All notable changes to this project are documented here.
 
 - **`playwright.config.ts`**: passed `--bypass-lock` to both `vite preview` commands so the keyed (`4321`) and key-less (`4322`) preview servers can run concurrently under Vite 8.4's new `vite:command-lock` plugin, updated `testIgnore` to `[/unit/]`, and added `PLAYWRIGHT_SKIP_BUILD=1` support.
 
+- **`tests/landing-carousel.spec.ts`**: in the autoplay `beforeEach`, waited for a probe `IntersectionObserver` (matching `{ threshold: [0, 0.35, 0.6] }`) to confirm `.lc` is intersecting before running the fake clock, eliminating a race that caused `advances after ~7s when idle, and not before` to fail on `chromium-small` and `firefox-mobile`.
+
 ### Verification
 
-- Run with Node `26.15.1`, npm `12.2.2`, Bun `1.5.0`: `npm audit --audit-level=high` (0 vulnerabilities), `bun run typecheck` (includes `tests/unit/`), `bun run lint` (`oxlint`, 96 rules, 0 warnings/errors), `bun run build`, `npm run build:e2e:nokey` (verified with temporary `.env` containing dummy credentials — not baked into bundle), `bun run test:unit:bun` (`47 pass, 0 fail`), `npm run test:unit` (`47 pass, 0 fail`), and `PLAYWRIGHT_SKIP_BUILD=1 bunx playwright test --workers=3 --project=chromium-desktop tests/landing-carousel.spec.ts` (`30 passed, 2 skipped, 0 failed`).
-- **Not run**: full Playwright suite across all 6 desktop/mobile engine jobs, GitHub Actions execution of `ci.yml` / `lighthouse.yml` / `codeql.yml`, `worker:dev`, or production deploy.
+- Run with Node `26.15.1`, npm `12.2.2`, Bun `1.5.0`: `npm audit --audit-level=high` (0 vulnerabilities), `bun run typecheck` (includes `tests/unit/`), `bun run lint` (`oxlint`, 96 rules, 0 warnings/errors), `bun run build`, `npm run build:e2e:nokey` (verified with temporary `.env` containing dummy credentials — not baked into bundle), `bun run test:unit:bun` (`47 pass, 0 fail`), and `npm run test:unit` (`47 pass, 0 fail`).
+- Full 9-project Playwright matrix (`PLAYWRIGHT_SKIP_BUILD=1`, `workers: 3`, unsandboxed):
+  - 5 CI projects (`firefox-desktop`, `webkit-desktop`, `webkit-mobile`, `chromium-desktop`, `chromium-mobile`): **`1,147 passed, 23 skipped, 0 failed` (15.9 m)**.
+  - Remaining 4 device projects (`chromium-tablet`, `chromium-small`, `chromium-landscape`, `firefox-mobile`): **`913 passed, 17 skipped, 2 failed` (10.7 m)** — both failures were the `landing-carousel.spec.ts` autoplay `IntersectionObserver` race above.
+  - After the fix: `bunx playwright test --workers=3 -g "landing gallery — autoplay and cleanup"` across all 9 projects: **`36 passed, 0 failed` (57.1 s)**.
+- **Not run**: GitHub Actions execution of `ci.yml` / `lighthouse.yml` / `codeql.yml`, `worker:dev`, or production deploy.
 
 ## [1.14.2] — Code audit fixes and dependency updates
 
