@@ -4,8 +4,8 @@ Ratings and the watchlist live **only in this browser**. Nothing is uploaded, an
 
 The storage format and controls described here are unchanged in v1.14.0. The
 profile codec (encode → decode round-trip, corruption, and the "set aside,
-never delete" rule) is now also covered by native Deno tests in
-`tests/deno/profile-codec.test.ts`, alongside the browser storage tests.
+never delete" rule) is now also covered by Node/Bun unit tests in
+`tests/unit/profile-codec.test.ts`, alongside the browser storage tests.
 
 ## Storage format
 

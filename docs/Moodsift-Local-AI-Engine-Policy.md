@@ -146,9 +146,9 @@ that had been asserted but not exercised as a matrix:
   `shader-f16`, and adapter errors), constrained-device limits, and that a generation
   after a successful load never re-downloads a model. No model is downloaded and no
   real inference runs.
-- `tests/deno/ai-policy.test.ts` — the same policy decisions as pure logic,
-  native to Deno, with no browser.
-- `tests/model-proxy.spec.ts` and `tests/deno/model-proxy.test.ts` — the relay
+- `tests/unit/ai-policy.test.ts` — the same policy decisions as pure logic,
+  running on Node/Bun with no browser.
+- `tests/model-proxy.spec.ts` and `tests/unit/model-proxy.test.ts` — the relay
   still rejects `main`, branches, tags, shortened SHAs, non-allow-listed
   repos, traversal and non-GET/HEAD/Range methods.
 
@@ -169,12 +169,12 @@ v1.13.5 adds: `src/lib/ai-engine.ts` (decision logic with injected environment),
 ## Verification status
 
 See the v1.14.0 entry in `CHANGELOG.md` for exactly what was run and what was
-not. In short: the relay is covered by deterministic Deno and Playwright
+not. In short: the relay is covered by deterministic unit and Playwright
 tests, a local Wrangler Worker (`wrangler 4.160.1`) returned a real pinned
 `config.json` through `/models/` (200), rejected `main` (404) and `POST`
 (405), honoured `Range` with `206` and a one-year immutable cache, and
-`/api/recommend` returned `503` without the AI binding. Deno tests in
-`tests/deno/` cover the policy, engine and relay rules natively; the browser
+`/api/recommend` returned `503` without the AI binding. Unit tests in
+`tests/unit/` cover the policy, engine and relay rules on Node/Bun; the browser
 AI matrix runs 3 families × 2 backends × 4 modes × 7 device profiles with
 fakes.
 
