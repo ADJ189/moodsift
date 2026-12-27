@@ -8,10 +8,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  lint-and-build:
-    name: Lint, typecheck, build
+  build:
+    name: Audit, lint, typecheck, unit tests & build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -20,7 +25,7 @@ jobs:
           node-version: 26
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Dependency audit
         run: npm audit --audit-level=high
@@ -28,11 +33,24 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Lint
+      - name: Lint (oxlint)
         run: npm run lint
 
-      - name: Build
-        run: npm run build
+      - name: Unit tests
+        run: npm run test:unit
+
+      # Build all three static bundles once and share them across parallel
+      # Lighthouse and cross-engine Playwright jobs.
+      - name: Build production dist
+        run: ./node_modules/.bin/vite build
+
+      - name: Build E2E dist (mocked key)
+        run: npm run build:e2e
+        env:
+          VITE_TMDB_KEY: test-fixture-key
+
+      - name: Build E2E dist (no key)
+        run: npm run build:e2e:nokey
 
       - uses: actions/upload-artifact@v7
         with:
@@ -40,19 +58,21 @@ jobs:
           path: dist
           retention-days: 1
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-e2e
+          path: |
+            dist-e2e
+            dist-e2e-nokey
+          retention-days: 1
+
   lighthouse:
     name: Lighthouse CI
-    needs: lint-and-build
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-
-      - run: npm ci
 
       - uses: actions/download-artifact@v8
         with:
@@ -60,12 +80,31 @@ jobs:
           path: dist
 
       - name: Run Lighthouse CI
-        run: npx lhci autorun
+        uses: treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008 # v13
+        with:
+          configPath: ./lighthouserc.json
+          uploadArtifacts: true
+          temporaryPublicStorage: true
 
   e2e:
-    name: End-to-end & accessibility tests
-    needs: lint-and-build
+    name: E2E (${{ matrix.project }})
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium-desktop
+            browser: chromium
+          - project: chromium-mobile
+            browser: chromium
+          - project: firefox-desktop
+            browser: firefox
+          - project: webkit-desktop
+            browser: webkit
+          - project: webkit-mobile
+            browser: webkit
     steps:
       - uses: actions/checkout@v7
 
@@ -74,20 +113,48 @@ jobs:
           node-version: 26
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
-      # Builds with a dummy TMDB key and mocks every TMDB response, so the
-      # suite is deterministic and never calls the live API.
-      - name: Run Playwright tests
-        run: npm test
+      - name: Cache Playwright browser
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ matrix.browser }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright browser
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        env:
+          PW_BROWSER: ${{ matrix.browser }}
+        run: ./node_modules/.bin/playwright install --with-deps "$PW_BROWSER"
+
+      - name: Install Playwright OS deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        env:
+          PW_BROWSER: ${{ matrix.browser }}
+        run: ./node_modules/.bin/playwright install-deps "$PW_BROWSER"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-e2e
+          path: .
+
+      # Reuses the prebuilt dist-e2e and dist-e2e-nokey artifacts from `build`
+      # and keeps workers capped at 3 per runner.
+      - name: Run Playwright project
+        env:
+          PLAYWRIGHT_SKIP_BUILD: '1'
+          PW_PROJECT: ${{ matrix.project }}
+        run: ./node_modules/.bin/playwright test --workers=3 --project="$PW_PROJECT"
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.project }}
           path: |
             playwright-report
             test-results

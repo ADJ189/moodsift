@@ -61,8 +61,7 @@ other design styles keep their shipped behaviour.
 ## Verification
 
 - `npm run typecheck`, `npm run lint`, `npm run build`: clean.
-- `deno task check`, `deno task lint`, `deno task build`, `deno task test`:
-  clean (39 native tests).
+- Pure-logic unit tests (`tests/unit/`): migrated to Node/Bun (`node:test` + `node:assert/strict`); see `CHANGELOG.md` for current counts.
 - Playwright coverage, including axe scans for every palette, card type,
   design style and search type, is recorded in `CHANGELOG.md` for this release.
 - Controlled visual checks: build output is ~33 kB gzip initial JS and

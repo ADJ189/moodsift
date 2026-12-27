@@ -7,23 +7,23 @@ pass.
 
 ## Projects
 
-Playwright is pinned by `@playwright/test` 1.65.0, which ships Chromium 158,
-Firefox 159 and WebKit 27.2. Every project runs against a production build
+Playwright is pinned by `@playwright/test` 1.66.1, which ships Chromium 161,
+Firefox 162 and WebKit 27.2. Every project runs against a production build
 with a dummy TMDB key and mocked TMDB responses; no live API is called.
 
 | Project | Engine | Emulation | Typical use |
 |---|---|---|---|
-| `chromium-desktop` | Chromium 158 | Desktop Chrome, 1280 × 800 | Fast gate (`npm test`) |
-| `chromium-mobile` | Chromium 158 | Pixel 7, touch, `isMobile` | Fast gate (`npm test`) |
-| `chromium-tablet` | Chromium 158 | iPad Mini, touch | `test:devices` |
-| `chromium-small` | Chromium 158 | 320 × 640, touch | `test:devices` |
-| `chromium-landscape` | Chromium 158 | Pixel 7 landscape | `test:devices` |
-| `webkit-desktop` | WebKit 27.2 | Desktop Safari, 1280 × 800 | `test:engines` / `test:matrix` |
-| `webkit-mobile` | WebKit 27.2 | iPhone 15 | `test:engines` / `test:devices` |
-| `firefox-desktop` | Firefox 159 | Desktop Firefox, 1440 × 900 | `test:engines` |
-| `firefox-mobile` | Firefox 159 | 390 × 844, touch, **no `isMobile`** | `test:engines` / `test:devices` |
+| `chromium-desktop` | Chromium 161 | Desktop Chrome, 1280 × 800 | Fast gate (`npm test`), CI |
+| `chromium-mobile` | Chromium 161 | Pixel 7, touch, `isMobile` | Fast gate (`npm test`), CI |
+| `chromium-tablet` | Chromium 161 | iPad Mini, touch | `test:devices` |
+| `chromium-small` | Chromium 161 | 320 × 640, touch | `test:devices` |
+| `chromium-landscape` | Chromium 161 | Pixel 7 landscape | `test:devices` |
+| `webkit-desktop` | WebKit 27.2 | Desktop Safari, 1280 × 800 | `test:engines` / `test:matrix`, CI |
+| `webkit-mobile` | WebKit 27.2 | iPhone 15 | `test:engines` / `test:devices`, CI |
+| `firefox-desktop` | Firefox 162 | Desktop Firefox, 1440 × 900 | `test:engines`, CI |
+| `firefox-mobile` | Firefox 162 | 390 × 844, touch, **no `isMobile`** | `test:engines` / `test:devices` (local) |
 
-All runs use `workers: 3`. The config and the npm/Deno scripts both pin it;
+All runs use `workers: 3`. The config and the npm scripts both pin it;
 raising it makes the shared preview server and host CPU the measured thing.
 
 ## Commands
@@ -33,8 +33,7 @@ npm test               # chromium-desktop + chromium-mobile, every spec
 npm run test:devices   # tablet, 320 px, landscape, webkit-mobile, firefox-mobile
 npm run test:engines   # webkit-desktop/mobile, firefox-desktop/mobile
 npm run test:matrix    # all nine projects (slow; release check)
-npm run test:deno      # 39 native Deno tests, no browser
-deno task test:e2e     # Playwright through Deno
+bun test tests/unit    # 47 pure-logic unit tests locally (Node CI: `npm run test:unit`)
 npm run test:visual    # opt-in screenshots; baselines are not committed
 ```
 
@@ -66,7 +65,7 @@ locale data); it is skipped elsewhere with that reason.
 | Area | How it is covered | What is not proven |
 |---|---|---|
 | TMDB | Every request mocked in `tests/fixtures.ts` | Live API shape/rate limits |
-| IMDb / Letterboxd | CSV fixtures in browser + Deno importers | A user's real export |
+| IMDb / Letterboxd | CSV fixtures in browser + unit tests | A user's real export |
 | AI models | Injected runtime, fetch and cache; policy/engine tests | Real weight download, WASM/WebGPU inference, device memory pressure |
 | WebGPU | `navigator.gpu.requestAdapter()` is mocked per device profile | Actual GPU adapters and drivers |
 | Storage failure | A throwing `localStorage` and a corrupt record | Browser-specific quota edge cases |
@@ -77,17 +76,16 @@ Real model downloads and real-device inference are never part of CI. The
 policy is still verified: a model is only "ready" after init **and** a smoke
 generation, and ineligible candidates are never attempted.
 
-## Results from this checkout (v1.14.0)
+## Historical results snapshot (v1.14.0)
 
-Environment: Windows, Node 26.13.0 (canonical for CI and Cloudflare Worker deploy), npm 12.2.2, Deno 2.9.8 (optional task & pure-logic test runner), Playwright 1.65.0.
+Environment: Windows, Node 26.13.0 (canonical for CI and Cloudflare Worker deploy), npm 12.2.2, Playwright 1.65.0. (Pure-logic tests have since migrated to `tests/unit/` on Node/Bun; current verification counts are in `CHANGELOG.md`.)
 
 | Run | Command | Result |
 |---|---|---|
 | Typecheck | `npm run typecheck` | 0 errors |
 | Lint | `npm run lint` | 0 findings |
 | Build | `npm run build` | Pass; 33.01 kB gzip initial JS, 26.76 kB gzip CSS |
-| Deno check/lint/build | `deno task check`, `lint`, `build` | 0 errors |
-| Deno tests | `deno task test` | **45 passed, 0 failed** |
+| Unit tests | (see `CHANGELOG.md` for `tests/unit/` results) | **45 passed, 0 failed** (pre-migration) |
 | Chromium fast gate | `npm test` | **451 passed, 10 skipped, 0 failed** |
 | Engine matrix | `npm run test:engines` | **892 passed, 20 skipped, 0 failed** |
 | Device matrix targets | `chromium-small` & `chromium-landscape` | **81 passed, 3 skipped, 0 failed** |

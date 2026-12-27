@@ -31,9 +31,8 @@ deliberate).
   isn't one of the documented Connectors in the README. If your change needs one, say so
   explicitly in the PR description — see PRIVACY.md.
 - **Node 26 is canonical.** GitHub Actions CI workflows and Cloudflare Worker
-  deployments via Wrangler use Node.js. Deno is an optional developer preference
-  for running tasks and pure-logic tests (`tests/deno/`), but CI and release
-  artifacts are driven by Node.
+  deployments via Wrangler use Node.js. Locally, prefer Bun for faster
+  script execution and unit tests (`bun run lint`, `bun test tests/unit`).
 
 ## Local setup
 
@@ -51,7 +50,7 @@ npm run typecheck   # must be clean — strict mode, covers src/, worker/, tests
 npm run lint        # oxlint — must be clean
 npm run build       # must succeed (runs typecheck first)
 npm test            # Playwright fast gate: Chromium desktop + mobile (TMDB is mocked)
-npm run test:deno   # native Deno tests for the pure modules
+bun test tests/unit  # fast local unit tests (or `npm run test:unit` on Node 26)
 ```
 
 For a change that touches layout or a browser API, also run the wider
@@ -69,15 +68,19 @@ Every Playwright command is pinned to **three workers**. Don't raise it:
 the tests drive real multi-screen flows against one shared preview server,
 so more workers measure the host, not the app.
 
-The browser suite and the native Deno suite are disjoint. Browser specs are
-`tests/*.spec.ts`; Deno tests are `tests/deno/*.test.ts` and are excluded
-from both `tsconfig.json` and `playwright.config.ts` (`testMatch` is
-`**/*.spec.ts`). If you add a pure-logic test, put it under `tests/deno/`
-and use `Deno.test` + `jsr:@std/assert`; don't spin up a browser for code
-that needs no DOM.
+The browser suite and the Node/Bun unit suite are disjoint. Browser specs are
+`tests/*.spec.ts`; unit tests are `tests/unit/*.test.ts` (using `node:test` +
+`node:assert/strict`) and are excluded from `playwright.config.ts` (`testMatch`
+is `**/*.spec.ts`, `testIgnore: [/unit/]`) while still type-checked by
+`tsc --noEmit`. If you add a pure-logic test, put it under `tests/unit/` and
+don't spin up a browser for code that needs no DOM. Keep relative runtime
+imports using explicit `.ts` extensions and avoid non-erasable TS syntax in
+pure modules so Node 26's strip-only loader runs them with zero flags.
 
-CI runs `npm audit`, typecheck, lint, build, the tests and Lighthouse on
-Node 26. New UI or behaviour should come with a test (and an axe scan for
+CI runs `npm audit`, typecheck, oxlint, unit tests, and builds `dist/`,
+`dist-e2e/`, and `dist-e2e-nokey/` once, then fans out to Lighthouse CI and
+four parallel sharded Playwright runners on Node 26 (plus CodeQL). New UI or
+behaviour should come with a test (and an axe scan for
 new Settings sections, card types, design styles or search types). Visual
 snapshots are opt-in (`npm run test:visual`) and not committed.
 

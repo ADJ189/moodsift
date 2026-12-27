@@ -4,14 +4,16 @@ import { defineConfig, devices } from '@playwright/test';
 // TMDB responses (see tests/fixtures.ts) — no live API, deterministic data.
 const PORT = 4321;
 const NOKEY_PORT = 4322;
+// CI builds dist-e2e and dist-e2e-nokey once in the primary `build` job and
+// passes PLAYWRIGHT_SKIP_BUILD=1 so every parallel shard only runs `vite preview`.
+const SKIP_BUILD = process.env.PLAYWRIGHT_SKIP_BUILD === '1';
 
 export default defineConfig({
   testDir: './tests',
   // Playwright's default matches `*.test.ts` too, which would pull in the
-  // native Deno suite in tests/deno/ (those use `jsr:` specifiers that Node's
-  // ESM loader cannot resolve). Every browser spec here is `*.spec.ts`.
+  // Node/Bun unit suite in tests/unit/. Every browser spec here is `*.spec.ts`.
   testMatch: '**/*.spec.ts',
-  testIgnore: [/deno/],
+  testIgnore: [/unit/],
   fullyParallel: true,
   // Each test drives a real browser through a multi-screen flow; give them
   // room, and keep parallelism modest so the shared preview server and CPU
@@ -46,7 +48,11 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT} --strictPort`,
+      // `--bypass-lock` allows the keyed and key-less preview servers to run
+      // side by side under Vite 8.4's `vite:command-lock` plugin.
+      command: SKIP_BUILD
+        ? `npx vite preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`
+        : `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${PORT}`,
       // Cross-platform: Playwright's env field works on Windows cmd,
       // PowerShell, macOS and Linux; `VAR=value cmd` does not.
@@ -57,7 +63,9 @@ export default defineConfig({
     {
       // A second build with *no* TMDB credential, for the "no key → no request,
       // static sample visual" case. The empty vars win over any local .env.
-      command: `npx vite build --outDir dist-e2e-nokey --emptyOutDir && npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort`,
+      command: SKIP_BUILD
+        ? `npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`
+        : `npx vite build --outDir dist-e2e-nokey --emptyOutDir && npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${NOKEY_PORT}`,
       env: { VITE_TMDB_KEY: '', VITE_TMDB_TOKEN: '' },
       reuseExistingServer: !process.env.CI,

@@ -4,7 +4,7 @@
 // taste-calibration shortcut, so returning users don't have to re-rate
 // titles by hand. Parsing only — no network calls, no dependency.
 
-import { parseCsv } from './imdb';
+import { parseCsv } from './imdb.ts';
 
 export interface LetterboxdRow {
   title: string;
