@@ -1,0 +1,139 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Build dist-e2e and dist-e2e-nokey once instead of running Vite inside every Playwright matrix job.
+  build:
+    name: Build dist bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+
+      - name: Build E2E dist (mocked key)
+        run: npm run build:e2e
+        env:
+          VITE_TMDB_KEY: test-fixture-key
+
+      - name: Build E2E dist (no key)
+        run: npm run build:e2e:nokey
+
+      - name: Upload built dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-dist
+          path: |
+            dist-e2e/
+            dist-e2e-nokey/
+          retention-days: 30
+
+  playwright:
+    name: Playwright (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: chromium-desktop
+            browser: chromium
+            projects: --project=chromium-desktop
+          - name: chromium-mobile
+            browser: chromium
+            projects: --project=chromium-mobile
+          - name: webkit-desktop
+            browser: webkit
+            projects: --project=webkit-desktop
+          - name: webkit-mobile
+            browser: webkit
+            projects: --project=webkit-mobile
+          - name: firefox-desktop
+            browser: firefox
+            projects: --project=firefox-desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+
+      - name: Download built dist
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-dist
+          path: .
+
+      - name: Resolve Playwright version
+        id: pw
+        run: |
+          PW_VERSION=$(node -e "const fs=require('fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@playwright/test/package.json','utf8')).version)")
+          echo "version=$PW_VERSION" >> "$GITHUB_OUTPUT"
+
+      # Download and cache only the browser binary required for the current matrix engine,
+      # keyed on @playwright/test's exact version so unrelated package bumps keep the cache warm.
+      - name: Cache Playwright browser
+        uses: actions/cache@v6
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: ./node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: ./node_modules/.bin/playwright install-deps ${{ matrix.browser }}
+
+      - name: Run E2E tests
+        env:
+          PLAYWRIGHT_SKIP_BUILD: '1'
+        run: ./node_modules/.bin/playwright test --workers=3 ${{ matrix.projects }}
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.name }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
