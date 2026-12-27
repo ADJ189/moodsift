@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { navigateToRoute, parseRoute, type AppRoute } from './lib/router';
   import { safeGet, safeSet } from './lib/storage';
   import type { Screen } from './lib/types';
   import { appState } from './state/app.svelte';
@@ -60,6 +61,39 @@
   const screen = $derived(appState.screen);
   const navLayout = $derived(appearanceState.prefs.navLayout);
 
+  let syncingFromPopstate = false;
+  let routerReady = false;
+
+  function routeForScreen(s: Screen): AppRoute {
+    return { name: s };
+  }
+
+  function applyRoute(route: AppRoute) {
+    syncingFromPopstate = true;
+    try {
+      if (route.name === 'landing' || route.name === 'quiz' || route.name === 'rating') {
+        appState.setScreen(route.name);
+      } else if (route.name === 'results') {
+        appState.setScreen(appState.state.results.length > 0 ? 'results' : 'landing');
+      } else if (route.name === 'search') {
+        if (route.query) appState.openInSearch({ kind: 'query', query: route.query });
+        else appState.setScreen('search');
+      } else if (route.name === 'title') {
+        appState.openInSearch({ kind: 'title', tmdbType: route.mediaType, id: route.id });
+      } else if (route.name === 'person') {
+        appState.openInSearch({ kind: 'person', id: route.id });
+      } else if (route.name === 'settings') {
+        uiState.openAppearancePanel('overview');
+      } else {
+        appState.setScreen('landing');
+      }
+    } finally {
+      queueMicrotask(() => {
+        syncingFromPopstate = false;
+      });
+    }
+  }
+
   onMount(() => {
     const mqMobile = window.matchMedia?.('(max-width: 860px)');
     const mqLaptop = window.matchMedia?.('(min-width: 861px) and (max-width: 1180px)');
@@ -70,10 +104,29 @@
     syncViewport();
     mqMobile?.addEventListener('change', syncViewport);
     mqLaptop?.addEventListener('change', syncViewport);
+
+    const initialRoute = parseRoute(window.location.pathname, window.location.search);
+    if (initialRoute.name !== 'landing') {
+      applyRoute(initialRoute);
+    }
+    routerReady = true;
+
+    const onPopState = () => {
+      applyRoute(parseRoute(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+
     return () => {
       mqMobile?.removeEventListener('change', syncViewport);
       mqLaptop?.removeEventListener('change', syncViewport);
+      window.removeEventListener('popstate', onPopState);
     };
+  });
+
+  $effect(() => {
+    const s = screen;
+    if (!routerReady || syncingFromPopstate) return;
+    navigateToRoute(routeForScreen(s), s === 'landing' && window.location.pathname === '/');
   });
 
   function arrive(initial: boolean) {
@@ -131,7 +184,7 @@
   }
 </script>
 
-<div class="app-shell" class:shell-topbar={navLayout !== 'sidebar'} class:shell-dock={navLayout === 'dock'}>
+<div class={["app-shell", (navLayout !== 'sidebar') && "shell-topbar", (navLayout === 'dock') && "shell-dock"]}>
   {#if !isMobile && navLayout === 'sidebar'}
     <SpatialSidebar />
   {/if}
@@ -143,7 +196,7 @@
       <TopNavBar dock={navLayout === 'dock'} />
     {/if}
 
-    <main bind:this={hostEl} class="screen-host" class:screen-loading={screenLoading}>
+    <main bind:this={hostEl} class={["screen-host", (screenLoading) && "screen-loading"]}>
       {#if screen === 'landing'}
         <LandingScreen />
       {:else if loadFailed}

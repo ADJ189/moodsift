@@ -12,7 +12,7 @@
 
 import { keyOf } from '../media-key.ts';
 import type { QuizAnswers } from '../types.ts';
-import { cosineSimilarity, extractExpandedGenres, extractFeatureVector, genreIndex } from './features.ts';
+import { bayesianQuality, extractExpandedGenres, genreIndex } from './features.ts';
 import {
   DEFAULT_EXPLORATION_COUNT,
   DEFAULT_SLICE_SIZE,
@@ -24,10 +24,64 @@ import {
 } from './spec.ts';
 
 const HALF_LIFE_MS = 180 * 24 * 60 * 60 * 1000; // 180 days exponential decay
+const FLOAT_EPS = 1e-12;
+const GENRE_DIM = EXPANDED_GENRES.length;
+
+function compareKeys(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+function vectorNorm(v: Float64Array): number {
+  let sum = 0;
+  for (let i = 0; i < GENRE_DIM; i++) {
+    const val = v[i]!;
+    sum += val * val;
+  }
+  return Math.sqrt(sum);
+}
+
+function dot(a: Float64Array, b: Float64Array): number {
+  let sum = 0;
+  for (let i = 0; i < GENRE_DIM; i++) sum += a[i]! * b[i]!;
+  return sum;
+}
+
+function fastFeatureVector(item: RichCatalogItem): { vec: TasteFeatureVector; primaryGenre: string | undefined; genreNorm: number } {
+  const genres = new Float64Array(GENRE_DIM);
+  const expanded = extractExpandedGenres(item);
+  let genreNorm = 0;
+  if (expanded.length > 0) {
+    const weight = 1 / Math.sqrt(expanded.length);
+    for (const g of expanded) {
+      const idx = genreIndex(g);
+      if (idx !== undefined) genres[idx] = weight;
+    }
+    genreNorm = 1; // unit-normalized when all expanded genres map into GENRE_DIM
+  }
+
+  const year = Number.isFinite(item.year) ? item.year : 2000;
+  const runtime = Number.isFinite(item.runtimeMin) && (item.runtimeMin ?? 0) > 0 ? item.runtimeMin! : 105;
+  const pop = Number.isFinite(item.popularity) && item.popularity > 0 ? item.popularity : 0;
+
+  return {
+    vec: {
+      genres,
+      bayesianQuality: bayesianQuality(item.voteAverage, item.voteCount),
+      popularityNorm: Math.max(0, Math.min(1, Math.log1p(pop) / Math.log1p(400))),
+      decadeNorm: Math.max(0, Math.min(1, (year - 1920) / 110)),
+      runtimeNorm: Math.max(0, Math.min(1, runtime / 240)),
+      isSeries: item.tmdbType === 'tv' || item.type === 'series' ? 1 : 0,
+    },
+    primaryGenre: expanded[0],
+    genreNorm,
+  };
+}
 
 /** Deterministic mulberry32 hash/PRNG for reproducible exploration selection. */
 export function seededHash(seed: number, input: string): number {
-  let h = (seed | 0) ^ 2166136261;
+  let h = Math.trunc(seed) ^ 2166136261;
   for (let i = 0; i < input.length; i++) {
     h ^= input.charCodeAt(i);
     h = Math.imul(h, 16777619);
@@ -174,27 +228,33 @@ export function rankCandidatesV2(
   const ratedKeys = new Set(ctx.ratings.map((r) => r.key));
   const sessionVec = buildSessionVector(ctx.quiz, ctx.spaceIntent);
 
-  // Deduplicate by composite media key & build feature index
-  const deduped = new Map<string, { item: RichCatalogItem; vec: TasteFeatureVector }>();
+  // Deduplicate by composite media key & build feature index in a single pass
+  const deduped = new Map<string, { item: RichCatalogItem; vec: TasteFeatureVector; primaryGenre: string | undefined; genreNorm: number }>();
   for (const item of candidates) {
     if (!item || typeof item.id !== 'number' || !Number.isSafeInteger(item.id)) continue;
-    const tmdbType = item.tmdbType === 'tv' ? 'tv' : 'movie';
+    const tmdbType: 'movie' | 'tv' = item.tmdbType === 'tv' ? 'tv' : 'movie';
     const key = keyOf({ id: item.id, tmdbType });
     if (deduped.has(key)) continue;
-    deduped.set(key, { item: { ...item, tmdbType }, vec: extractFeatureVector(item) });
+    const normalizedItem: RichCatalogItem = item.tmdbType === tmdbType ? item : { ...item, tmdbType };
+    const { vec, primaryGenre, genreNorm } = fastFeatureVector(normalizedItem);
+    deduped.set(key, { item: normalizedItem, vec, primaryGenre, genreNorm });
   }
 
   const profile = buildLongTermProfile(deduped, ctx);
+  const sessionNorm = vectorNorm(sessionVec);
+  const profileNorm = vectorNorm(profile.genreWeights);
+  const useSession = sessionNorm > 1e-6;
+  const useProfile = profileNorm > 1e-6 && profile.confidence > 0;
 
   // Score eligible candidates (era is a HARD filter)
-  const scored: ScoredV2Item[] = [];
-  for (const [key, { item, vec }] of deduped) {
+  const scored: { entry: ScoredV2Item; genres: Float64Array; genreNorm: number }[] = [];
+  for (const [key, { item, vec, primaryGenre, genreNorm }] of deduped) {
     if (dismissed.has(key) || ratedKeys.has(key)) continue;
     if (eraFilter && eraFilter !== 'any' && item.era !== eraFilter) continue;
 
     // Session alignment weighted higher for the current session
-    const sessionScore = cosineSimilarity(vec.genres, sessionVec);
-    const longTermRaw = cosineSimilarity(vec.genres, profile.genreWeights);
+    const sessionScore = useSession && genreNorm > 0 ? dot(vec.genres, sessionVec) / (genreNorm * sessionNorm) : 0;
+    const longTermRaw = useProfile && genreNorm > 0 ? dot(vec.genres, profile.genreWeights) / (genreNorm * profileNorm) : 0;
     const longTermScore = longTermRaw * profile.confidence;
     const qualityBonus = (vec.bayesianQuality - 0.5) * 0.7;
 
@@ -220,80 +280,111 @@ export function rankCandidatesV2(
     const matchPct = calibrateMatchV2(rawScore);
 
     const reasons: string[] = [];
-    const expanded = extractExpandedGenres(item);
-    if (sessionScore > 0.25 && expanded[0]) reasons.push(`Matches your ${expanded[0]} mood`);
+    if (sessionScore > 0.25 && primaryGenre) reasons.push(`Matches your ${primaryGenre} mood`);
     if (longTermScore > 0.12) reasons.push('Fits your past ratings');
     if (peopleBonus > 0) reasons.push('Features people you liked');
     if (vec.bayesianQuality >= 0.74 && item.voteCount >= 100) reasons.push('Well-rated by viewers');
     if (reasons.length === 0) reasons.push('Balanced pick for your filters');
 
     scored.push({
-      item,
-      key,
-      rawScore,
-      matchPct,
-      fit: fitFromPct(matchPct),
-      isExploration: false,
-      reasons: reasons.slice(0, 3),
-      evidence: {
-        sessionScore,
-        longTermScore,
-        qualityBonus,
-        diversityPenalty: 0,
-        explorationBonus: 0,
+      entry: {
+        item,
+        key,
+        rawScore,
+        matchPct,
+        fit: fitFromPct(matchPct),
+        isExploration: false,
+        reasons: reasons.slice(0, 3),
+        evidence: {
+          sessionScore,
+          longTermScore,
+          qualityBonus,
+          diversityPenalty: 0,
+          explorationBonus: 0,
+        },
       },
+      genres: vec.genres,
+      genreNorm,
     });
   }
 
-  // Deterministic tie-breaker: rawScore desc, then key asc
-  scored.sort((a, b) => (b.rawScore !== a.rawScore ? b.rawScore - a.rawScore : a.key.localeCompare(b.key)));
+  // Deterministic tie-breaker: rawScore desc (epsilon-guarded), then key asc
+  scored.sort((a, b) =>
+    Math.abs(b.entry.rawScore - a.entry.rawScore) > FLOAT_EPS
+      ? b.entry.rawScore - a.entry.rawScore
+      : compareKeys(a.entry.key, b.entry.key)
+  );
 
-  // MMR diversity re-ranking over the pool
+  // Incremental O(K * N) MMR diversity re-ranking over the pool
   const sliceSize = Math.max(1, ctx.sliceSize ?? DEFAULT_SLICE_SIZE);
   const explorationTarget = Math.min(
     Math.max(0, ctx.explorationCount ?? DEFAULT_EXPLORATION_COUNT),
     Math.floor(sliceSize / 4)
   );
+  const mainTarget = Math.min(sliceSize - explorationTarget, scored.length);
   const lambda = 0.78;
+  const oneMinusLambda = 1 - lambda;
   const selected: ScoredV2Item[] = [];
-  const remaining = [...scored];
+  const remaining = scored;
+  const maxSims = new Float64Array(remaining.length);
+  let lastGenres: Float64Array | null = null;
+  let lastNorm = 0;
 
-  while (selected.length < Math.min(sliceSize - explorationTarget, scored.length) && remaining.length > 0) {
+  while (selected.length < mainTarget && remaining.length > 0) {
     let bestIdx = 0;
-    let bestMmr = -Infinity;
-    for (let i = 0; i < remaining.length; i++) {
-      const cand = remaining[i]!;
-      const candVec = deduped.get(cand.key)!.vec.genres;
-      let maxSim = 0;
-      for (const s of selected) {
-        const sim = cosineSimilarity(candVec, deduped.get(s.key)!.vec.genres);
-        if (sim > maxSim) maxSim = sim;
+    if (lastGenres !== null) {
+      let bestMmr = -Infinity;
+      let bestMaxSim = 0;
+      for (let i = 0; i < remaining.length; i++) {
+        const cand = remaining[i]!;
+        let maxSim = maxSims[i]!;
+        if (lastNorm > 0 && cand.genreNorm > 0) {
+          const sim = dot(cand.genres, lastGenres) / (cand.genreNorm * lastNorm);
+          if (sim > maxSim) {
+            maxSim = sim;
+            maxSims[i] = sim;
+          }
+        }
+        const mmr = lambda * cand.entry.rawScore - oneMinusLambda * maxSim;
+        const isTie = Number.isFinite(bestMmr) && Math.abs(mmr - bestMmr) <= FLOAT_EPS;
+        if (mmr > bestMmr + FLOAT_EPS || (isTie && cand.entry.key < remaining[bestIdx]!.entry.key)) {
+          bestMmr = mmr;
+          bestIdx = i;
+          bestMaxSim = maxSim;
+        }
       }
-      const mmr = lambda * cand.rawScore - (1 - lambda) * maxSim;
-      if (mmr > bestMmr || (mmr === bestMmr && cand.key < remaining[bestIdx]!.key)) {
-        bestMmr = mmr;
-        bestIdx = i;
-        cand.evidence.diversityPenalty = (1 - lambda) * maxSim;
-      }
+      remaining[bestIdx]!.entry.evidence.diversityPenalty = oneMinusLambda * bestMaxSim;
     }
-    selected.push(remaining.splice(bestIdx, 1)[0]!);
+
+    const chosen = remaining[bestIdx]!;
+    selected.push(chosen.entry);
+    lastGenres = chosen.genres;
+    lastNorm = chosen.genreNorm;
+
+    const lastIdx = remaining.length - 1;
+    if (bestIdx !== lastIdx) {
+      remaining[bestIdx] = remaining[lastIdx]!;
+      maxSims[bestIdx] = maxSims[lastIdx]!;
+    }
+    remaining.pop();
   }
 
   // Seeded, deterministic, explicitly labelled exploration slice (~2 of 24)
   if (explorationTarget > 0 && remaining.length > 0) {
     const seed = ctx.sessionSeed ?? 42;
     const candidatesExplore = remaining
-      .filter((r) => r.item.voteCount >= 50)
+      .filter((r) => r.entry.item.voteCount >= 50)
       .map((r) => ({
-        entry: r,
-        score: r.evidence.qualityBonus + seededHash(seed, r.key) * 0.35,
+        entry: r.entry,
+        score: r.entry.evidence.qualityBonus + seededHash(seed, r.entry.key) * 0.35,
       }))
-      .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.entry.key.localeCompare(b.entry.key)));
+      .sort((a, b) =>
+        Math.abs(b.score - a.score) > FLOAT_EPS ? b.score - a.score : compareKeys(a.entry.key, b.entry.key)
+      );
 
-    const pickedExplore = (candidatesExplore.length > 0 ? candidatesExplore.map((c) => c.entry) : remaining).slice(
-      0,
-      explorationTarget
-    );
+    const pickedExplore = (
+      candidatesExplore.length > 0 ? candidatesExplore.map((c) => c.entry) : remaining.map((r) => r.entry)
+    ).slice(0, explorationTarget);
     for (const ex of pickedExplore) {
       ex.isExploration = true;
       ex.bucketLabel = 'Something different';
