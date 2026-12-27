@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased] — Dependency updates and CodeQL workflow
+
+### Added
+
+- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript` and `actions` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule.
+
+### Changed
+
+- **Dependencies** (`package.json`, `package-lock.json`, `deno.json`):
+  - `@playwright/test` `1.65.1` → `1.66.1` (uses Chromium 161 / Firefox 162 / WebKit 27.2)
+  - `@types/node` `26.6.10` → `26.6.12`
+  - `oxlint` `^1.95.0` → `^1.99.0` (and `deno.json` `oxlint@1.99.0`)
+  - `typescript` `^7.0.2` → `^7.1.2` (and `deno.json` `typescript@7.1.2`)
+  - `vite` `^8.3.8` → `^8.4.6` (and `deno.json` `vite@8.4.6`)
+  - `wrangler` `4.168.0` → `4.177.0`
+  - Fontsource v6: `@fontsource-variable/bricolage-grotesque`, `fraunces`, `inter`, `plus-jakarta-sans`, `sora`, `space-grotesk`, `@fontsource/ibm-plex-mono`, `ibm-plex-sans` → `6.0.1`; `@fontsource-variable/dm-sans`, `manrope` → `6.0.0` (`.woff2` only; matches existing CSS imports).
+  - Overrides: `undici` `7.30.2` → `8.14.1` (Wrangler `4.177.0` / Miniflare `5.20261217.1` / `@cloudflare/workers-utils` `0.67.1` now require `undici` `8.13.1`, so `7.30.5` would downgrade Wrangler's own major version) and `sharp` `0.35.5` → `0.35.6`.
+  - `.github/workflows/lighthouse.yml`: `treosh/lighthouse-ci-action@v12` → `v13` (`lighthouserc.json` asserts only category scores, so it is unaffected by removed individual Lighthouse 12 audits).
+- **Docs**: updated `AGENTS.md` (`@types/node` `26.6.12`, `@playwright/test` `1.66.1` browser revisions) and `SECURITY.md` (CodeQL and monthly GitHub Actions Dependabot checks).
+
+### Fixed
+
+- **`playwright.config.ts`**: passed `--bypass-lock` to both `vite preview` commands so the keyed (`4321`) and key-less (`4322`) preview servers can run concurrently under Vite 8.4's new `vite:command-lock` plugin.
+
+### Verification
+
+- Run with Node `26.15.1`, npm `12.2.2`, Bun `1.5.0`, Deno `2.9.10`: `npm audit --audit-level=high` (0 vulnerabilities), `bun run typecheck`, `bun run lint` (0 warnings, 0 errors across 90 files), `bun run build`, `bun run test:deno` (47/47 passed), and `bun run test` (461 passed, 10 skipped, 0 failed across `chromium-desktop` and `chromium-mobile`, 3 workers). `bunx wrangler --version` reports `4.177.0`.
+- **Not run**: `test:devices`, `test:engines`, `test:matrix` (WebKit/Firefox/tablet/320px/landscape), Lighthouse CI (`v13`), `codeql.yml` on GitHub Actions, `worker:dev` runtime probe, or production deploy.
+
 ## [1.14.2] — Code audit fixes and dependency updates
 
 ### Added

@@ -46,7 +46,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT} --strictPort`,
+      // `--bypass-lock` allows the keyed and key-less preview servers to run
+      // side by side under Vite 8.4's `vite:command-lock` plugin.
+      command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${PORT}`,
       // Cross-platform: Playwright's env field works on Windows cmd,
       // PowerShell, macOS and Linux; `VAR=value cmd` does not.
@@ -57,7 +59,7 @@ export default defineConfig({
     {
       // A second build with *no* TMDB credential, for the "no key → no request,
       // static sample visual" case. The empty vars win over any local .env.
-      command: `npx vite build --outDir dist-e2e-nokey --emptyOutDir && npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort`,
+      command: `npx vite build --outDir dist-e2e-nokey --emptyOutDir && npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${NOKEY_PORT}`,
       env: { VITE_TMDB_KEY: '', VITE_TMDB_TOKEN: '' },
       reuseExistingServer: !process.env.CI,

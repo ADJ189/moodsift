@@ -22,27 +22,27 @@
     "packageJson": {
       "dependencies": [
         "npm:@axe-core/playwright@4.14.1",
-        "npm:@fontsource-variable/bricolage-grotesque@5.3.0",
-        "npm:@fontsource-variable/dm-sans@5.3.0",
-        "npm:@fontsource-variable/fraunces@5.3.0",
-        "npm:@fontsource-variable/inter@5.3.0",
-        "npm:@fontsource-variable/manrope@5.3.0",
-        "npm:@fontsource-variable/plus-jakarta-sans@5.3.0",
-        "npm:@fontsource-variable/sora@5.3.0",
-        "npm:@fontsource-variable/space-grotesk@5.3.0",
-        "npm:@fontsource/ibm-plex-mono@5.3.0",
-        "npm:@fontsource/ibm-plex-sans@5.3.0",
-        "npm:@playwright/test@1.65.1",
-        "npm:@types/node@26.6.7",
+        "npm:@fontsource-variable/bricolage-grotesque@6.0.1",
+        "npm:@fontsource-variable/dm-sans@6.0.0",
+        "npm:@fontsource-variable/fraunces@6.0.1",
+        "npm:@fontsource-variable/inter@6.0.1",
+        "npm:@fontsource-variable/manrope@6.0.0",
+        "npm:@fontsource-variable/plus-jakarta-sans@6.0.1",
+        "npm:@fontsource-variable/sora@6.0.1",
+        "npm:@fontsource-variable/space-grotesk@6.0.1",
+        "npm:@fontsource/ibm-plex-mono@6.0.1",
+        "npm:@fontsource/ibm-plex-sans@6.0.1",
+        "npm:@playwright/test@1.66.1",
+        "npm:@types/node@26.6.12",
         "npm:lz-string@1.5.0",
-        "npm:oxlint@^1.95.0",
-        "npm:typescript@^7.0.2",
-        "npm:vite@^8.3.8",
-        "npm:wrangler@4.168.0"
+        "npm:oxlint@^1.99.0",
+        "npm:typescript@^7.1.2",
+        "npm:vite@^8.4.6",
+        "npm:wrangler@4.177.0"
       ],
       "overrides": {
-        "undici": "7.30.2",
-        "sharp": "0.35.5"
+        "undici": "8.14.1",
+        "sharp": "0.35.6"
       }
     }
   }

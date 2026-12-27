@@ -159,10 +159,10 @@ Full policy: `docs/Moodsift-Local-AI-Engine-Policy.md`. Key invariants:
 - `src/data/ai-manifest.json` now contains real generated sizes/SHA-256 values for every pinned repo/dtype. Regenerate it with `npm run ai:manifest` whenever a pin or required file changes; `npm run ai:manifest:check` is the release gate. Never invent or hand-edit hashes.
 - `/models/` has no explicit Cloudflare edge-cache layer. Successful pinned responses, including `206` Range responses, carry a one-year immutable `Cache-Control` policy; errors are `no-store`. Add an R2/Cache API layer separately if repeat-download cost becomes a problem.
 - `run_worker_first` is `true` so the Worker applies COOP/COEP and CSP headers to assets, and so `/models/` cannot be shadowed by a future `dist/models/` file. Do not change it back without re-checking those headers in a real Wrangler run.
-- **`@types/node` 26.6.6 and CI Node 26** now match; keep them in step when bumping either.
+- **`@types/node` 26.6.12 and CI Node 26** now match; keep them in step when bumping either.
 - Full CSP is still Report-Only (see above).
 - Real model downloads/inference and the deployed Worker have not been verified in every environment; confirm in CI and production. The Playwright matrix runs locally against a production build with mocked TMDB, not against the live API.
-- **Browser binaries are version-bound.** `@playwright/test` 1.65 uses Chromium 158 / Firefox 159 / WebKit 27.2; after a Playwright bump run `npx playwright install chromium firefox webkit` (or the matching `test:install`) or every project fails at launch, not at an assertion.
+- **Browser binaries are version-bound.** `@playwright/test` 1.66.1 uses Chromium 161 / Firefox 162 / WebKit 27.2; after a Playwright bump run `npx playwright install chromium firefox webkit` (or the matching `test:install`) or every project fails at launch, not at an assertion.
 - Keep docs in sync: when behaviour changes, update `README.md` (Architecture section included), `PRIVACY.md`, `SECURITY.md` and `CHANGELOG.md` in the same change.
 
 ## Working in this repo without a local clone

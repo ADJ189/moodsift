@@ -46,5 +46,4 @@ the fix's changelog entry unless you'd prefer to stay anonymous.
 - The Worker enforces `frame-ancestors 'self'`; the full Content Security
   Policy currently ships as Report-Only until it has been validated in a
   real browser.
-- CI runs `npm audit --audit-level=high` and Dependabot is configured for
-  weekly npm checks.
+- CI runs `npm audit --audit-level=high`, CodeQL (`javascript-typescript` and `actions`), and Dependabot is configured for weekly npm and monthly GitHub Actions checks.
