@@ -444,8 +444,13 @@ body {
 }
 
 @media (max-width: 860px) {
-  .spatial-sidebar {
+  .spatial-sidebar,
+  .top-nav-bar {
     display: none;
+  }
+
+  .app-shell.shell-dock .app-shell-main {
+    padding-top: 0;
   }
 
   .mobile-top-bar {
