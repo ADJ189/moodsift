@@ -172,11 +172,14 @@ test.describe('landing gallery — data and loading', () => {
     await page.goto('/');
     await expect(page.locator('.lc-skel')).toBeVisible();
     const cta = page.getByRole('button', { name: /find my next watch/i });
-    await page.waitForTimeout(1500); // let the hero's entrance animation finish; we want layout movement only
+    await page.waitForFunction(() => {
+      const els = [...document.querySelectorAll<HTMLElement>('.reveal')];
+      return els.length > 0 && els.every((e) => parseFloat(getComputedStyle(e).opacity) >= 0.99 && e.getAnimations().every((a) => a.playState === 'finished'));
+    }); // let the hero's entrance animation finish; we want layout movement only
     const before = (await cta.boundingBox())!;
     release();
     await expect(page.locator('.lc')).toHaveCount(0);
-    await page.waitForTimeout(400);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     const after = (await cta.boundingBox())!;
     expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
   });
@@ -517,27 +520,6 @@ test.describe('landing gallery — autoplay and cleanup', () => {
     await page.locator('.lc-slide').first().waitFor();
     // On phones the gallery starts below the fold, where autoplay (rightly) doesn't run.
     await page.locator('.lc').scrollIntoViewIfNeeded();
-    // Wait for a second IntersectionObserver on `.lc` (with the same threshold)
-    // to confirm it is intersecting before the fake clock runs: observers on
-    // the same target fire in the same batch, in creation order, so by then
-    // the gallery's own observer has enabled autoplay.
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const lc = document.querySelector('.lc') as HTMLElement;
-          const probe = new IntersectionObserver(
-            (entries) => {
-              const entry = entries[entries.length - 1];
-              if (entry && entry.isIntersecting && entry.intersectionRatio >= 0.35) {
-                probe.disconnect();
-                resolve();
-              }
-            },
-            { threshold: [0, 0.35, 0.6] }
-          );
-          probe.observe(lc);
-        })
-    );
     await page.clock.runFor(100); // flush the first-frame rAF
     await expect(page.locator('.lc.is-ready')).toBeVisible();
   });

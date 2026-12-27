@@ -90,7 +90,7 @@ test.describe('manifest handling', () => {
   test('shipped manifest never claims hashes it does not have, and matches the pinned policy', async () => {
     // Read the committed JSON directly. Playwright's transform does not support
     // import attributes (`with { type: 'json' }`) in every runner, and this test
-    // must also work under a plain Node/Bun test runner.
+    // must also work under a plain Node/Deno test runner.
     const shipped = JSON.parse(readFileSync(new URL('../src/data/ai-manifest.json', import.meta.url), 'utf8')) as ManifestFileShape;
     const { MODELS } = await import('../src/lib/ai-policy');
     expect(shipped.generatedAt).toEqual(expect.any(String));

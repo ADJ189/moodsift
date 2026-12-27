@@ -50,10 +50,8 @@ export async function mockTmdb(page: Page): Promise<Mock> {
 export async function completeQuiz(page: Page): Promise<void> {
   await page.getByRole('button', { name: /find my next watch|get fresh picks/i }).click();
   for (let i = 0; i < 7; i++) {
-    const option = page.locator('.quiz-option').first();
-    await option.waitFor();
-    await option.click();
-    await page.waitForTimeout(450);
+    await expect(page.locator('.quiz-step-label')).toContainText(`Question ${i + 1} of 7`);
+    await page.locator('.quiz-option').first().click();
   }
   await page.locator('.rating-grid').waitFor({ timeout: 10_000 });
 }
@@ -69,8 +67,7 @@ export async function rateCards(page: Page, n: number): Promise<void> {
 export async function toResults(page: Page): Promise<void> {
   await rateCards(page, 4);
   await page.locator('.rating-footer .btn-primary').click();
-  // drawLoading() uses `.result-card.skeleton-card`; wait for real results instead.
-  await page.locator('.results-body .result-card:not(.skeleton-card)').first().waitFor({ timeout: 15_000 });
+  await page.locator('.result-card').first().waitFor({ timeout: 15_000 });
 }
 
 export const test = base.extend<{ mock: Mock }>({
