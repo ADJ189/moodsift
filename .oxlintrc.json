@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "import"],
-  "ignorePatterns": ["dist/**", "dist-e2e/**", "dist-e2e-nokey/**", "node_modules/**", ".wrangler/**", "tests/vendor/**", ".deno_cache/**"],
+  "ignorePatterns": ["dist/**", "dist-e2e/**", "dist-e2e-nokey/**", "node_modules/**", ".wrangler/**", "tests/vendor/**"],
   "rules": {
     "no-unused-vars": "off",
     "no-underscore-dangle": "off",

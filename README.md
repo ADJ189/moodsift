@@ -210,8 +210,9 @@ suite. Visual baselines are intentionally **not committed** (rendering
 differs between machines): generate them where they'll be compared with
 `npm run test:visual -- --update-snapshots`. CI builds `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` once after audit,
 typecheck, oxlint, and unit tests, then fans out to Lighthouse CI (`v13`) and
-four sharded Playwright runners in parallel (with browser caching and at most
-3 workers per runner). CodeQL scans `javascript-typescript` and `actions`.
+six parallel Playwright runners (`chromium`, `firefox`, and `webkit`, desktop
+and mobile, with per-engine browser caching and at most 3 workers per runner).
+CodeQL scans `javascript-typescript` and `actions`.
 
 ## Deployment
 
@@ -219,7 +220,7 @@ four sharded Playwright runners in parallel (with browser caching and at most
 npm run deploy   # builds, then runs `wrangler deploy` via Node/npm
 ```
 
-Moodsift deploys as a genuine Cloudflare Worker (`wrangler.jsonc` declares `main: worker/index.ts`), built and deployed with Node/npm and Wrangler (Node 26). Deno is not used in production deployment or CI workflows. The Worker serves the built `dist/` folder via Workers Static Assets and handles `/models/` plus the optional `/api/recommend`. `run_worker_first: true` keeps the Worker in front of static assets so `/models/` cannot be shadowed by a file in `dist/` and the COOP/COEP/CSP headers are actually applied to HTML and asset responses. Live at **https://moodsift.adj189.workers.dev/**.
+Moodsift deploys as a genuine Cloudflare Worker (`wrangler.jsonc` declares `main: worker/index.ts`), built and deployed with Node/npm and Wrangler (Node 26). The Worker serves the built `dist/` folder via Workers Static Assets and handles `/models/` plus the optional `/api/recommend`. `run_worker_first: true` keeps the Worker in front of static assets so `/models/` cannot be shadowed by a file in `dist/` and the COOP/COEP/CSP headers are actually applied to HTML and asset responses. Live at **https://moodsift.adj189.workers.dev/**.
 
 Set `VITE_TMDB_TOKEN` (and optionally `VITE_OMDB_KEY`) as **project variables** in the Cloudflare dashboard so they're present when `npm run build` runs; `.env` is gitignored and never committed.
 

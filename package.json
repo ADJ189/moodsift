@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:e2e": "vite build --outDir dist-e2e --emptyOutDir",
-    "build:e2e:nokey": "vite build --outDir dist-e2e-nokey --emptyOutDir",
+    "build:e2e:nokey": "node scripts/build-e2e-nokey.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit",
