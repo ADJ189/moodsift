@@ -38,6 +38,8 @@ jobs:
 
       - name: Unit tests
         run: npm run test:unit
+      - name: Assert minimum unit test count
+        run: node -e "const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', 'tests/unit/*.test.ts'], { encoding: 'utf8' }); const m = r.stdout.match(/# pass (\d+)/); const n = m ? Number(m[1]) : 0; if (r.status !== 0 || n < 60) { console.error('Expected >= 60 passing unit tests, got', n); process.exit(1); }"
 
       # Build all three static bundles once and share them across parallel
       # Lighthouse and cross-engine Playwright jobs.
