@@ -15,7 +15,7 @@
 // probes the library's own default and, when that host is unreachable, swaps
 // in the same version's files from a mirror (see ensureWasmHost).
 
-import { createEngine, RuntimeImportError, type InMsg, type RuntimeModule } from './ai-engine';
+import { createEngine, RuntimeImportError, type InMsg, type RuntimeModule } from './ai-engine.ts';
 import manifest from '../data/ai-manifest.json' with { type: 'json' };
 import type { ManifestFileShape } from './ai-integrity';
 import type { ResourceSnapshot } from './ai-policy';

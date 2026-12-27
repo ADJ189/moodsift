@@ -37,7 +37,7 @@
 // thing is unit-tested in Node.
 
 
-import { Sha256 } from './sha256';
+import { Sha256 } from './sha256.ts';
 
 export interface ManifestFile {
   /** Path inside the repository, e.g. `onnx/model_quantized.onnx`. */
@@ -134,14 +134,23 @@ export function parseModelUrl(raw: string, remoteHost = 'https://huggingface.co/
 }
 
 export class IntegrityError extends Error {
+  readonly path: string;
+  readonly reason: 'sha256-mismatch' | 'size-mismatch';
+  readonly expected: string;
+  readonly actual: string;
+
   constructor(
-    readonly path: string,
-    readonly reason: 'sha256-mismatch' | 'size-mismatch',
-    readonly expected: string,
-    readonly actual: string
+    path: string,
+    reason: 'sha256-mismatch' | 'size-mismatch',
+    expected: string,
+    actual: string
   ) {
     super(`Integrity check failed for ${path}: ${reason === 'size-mismatch' ? 'size' : 'SHA-256'} mismatch.`);
     this.name = 'IntegrityError';
+    this.path = path;
+    this.reason = reason;
+    this.expected = expected;
+    this.actual = actual;
   }
 }
 
