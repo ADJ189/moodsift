@@ -1,0 +1,58 @@
+# Path-filtered Rust/WASM verification: runs ONLY when Rust/WASM files change
+# so JS/CSS/Svelte-only PRs spend zero CI minutes on Rust compilation.
+name: Rust WASM
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'scripts/build-wasm.mjs'
+      - 'public/wasm/**'
+      - 'src/lib/wasm/**'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'scripts/build-wasm.mjs'
+      - 'public/wasm/**'
+      - 'src/lib/wasm/**'
+      - '.github/workflows/rust.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-wasm-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rust:
+    name: Cargo test, Clippy (wasm32) & SHA-256 parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path crates/Cargo.toml
+
+      - name: Clippy (wasm32-unknown-unknown, warnings denied)
+        run: cargo clippy --manifest-path crates/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Verify committed WASM SHA-256 allowlist & TS parity
+        run: node --test tests/unit/taste-v2.test.ts

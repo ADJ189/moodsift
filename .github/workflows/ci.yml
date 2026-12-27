@@ -36,10 +36,17 @@ jobs:
       - name: Lint (oxlint)
         run: npm run lint
 
-      - name: Unit tests
-        run: npm run test:unit
-      - name: Assert minimum unit test count
-        run: node -e "const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', 'tests/unit/*.test.ts'], { encoding: 'utf8' }); const m = r.stdout.match(/# pass (\d+)/); const n = m ? Number(m[1]) : 0; if (r.status !== 0 || n < 60) { console.error('Expected >= 60 passing unit tests, got', n); process.exit(1); }"
+      - name: Unit tests (single pass, >= 80 passing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap tests/unit/*.test.ts | tee /tmp/unit.tap
+          pass_count=$(awk '/^# pass /{print $3}' /tmp/unit.tap)
+          echo "Passing unit tests: ${pass_count:-0}"
+          if [ "${pass_count:-0}" -lt 80 ]; then
+            echo "::error::Expected >= 80 passing unit tests, got ${pass_count:-0}"
+            exit 1
+          fi
 
       # Build all three static bundles once and share them across parallel
       # Lighthouse and cross-engine Playwright jobs.
