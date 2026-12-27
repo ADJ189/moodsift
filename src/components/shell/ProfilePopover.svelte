@@ -30,8 +30,7 @@
 
 <div
   bind:this={popoverRef}
-  class="profile-popover"
-  class:open
+  class={["profile-popover", (open) && "open"]}
   role="dialog"
   aria-label="Your profile and watchlist"
   tabindex="-1"
@@ -54,8 +53,7 @@
       {#each AVATAR_COLOR_CHOICES as color (color)}
         <button
           type="button"
-          class="avatar-swatch"
-          class:active={p.avatarColor === color}
+          class={["avatar-swatch", (p.avatarColor === color) && "active"]}
           style={`background:${color}`}
           aria-label="Use this color"
           onclick={() => profileState.setAvatar(color, p.avatarEmoji)}
@@ -65,8 +63,7 @@
     <div class="avatar-picker-row">
       <button
         type="button"
-        class="avatar-emoji-choice"
-        class:active={!p.avatarEmoji}
+        class={["avatar-emoji-choice", (!p.avatarEmoji) && "active"]}
         aria-label="Use initial letter instead of an icon"
         onclick={() => profileState.setAvatar(p.avatarColor, undefined)}
       >
@@ -75,8 +72,7 @@
       {#each AVATAR_EMOJIS as emoji (emoji)}
         <button
           type="button"
-          class="avatar-emoji-choice"
-          class:active={p.avatarEmoji === emoji}
+          class={["avatar-emoji-choice", (p.avatarEmoji === emoji) && "active"]}
           aria-label={`Use ${emoji} as your avatar`}
           onclick={() => profileState.setAvatar(p.avatarColor, emoji)}
         >

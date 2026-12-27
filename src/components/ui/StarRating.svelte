@@ -23,16 +23,14 @@
 </script>
 
 <div
-  class="star-row"
-  class:star-row-sm={size === 'sm'}
+  class={["star-row", (size === 'sm') && "star-row-sm"]}
   role={size === 'sm' ? 'group' : undefined}
   aria-label={size === 'sm' ? 'Your rating' : undefined}
   data-item={size === 'sm' ? itemKey : undefined}
 >
   {#each STARS as n (n)}
     <button
-      class="star"
-      class:filled={value > 0 && n <= value}
+      class={["star", (value > 0 && n <= value) && "filled"]}
       type="button"
       aria-label={includeTitleInLabel
         ? `Rate ${n} star${n > 1 ? 's' : ''} \u2014 ${title}`

@@ -143,8 +143,8 @@
     {/if}
   </span>
 {:else if kind === 'preset'}
-  {@const ct = presetPatch.cardType ?? 'interactive'}
-  {@const posters = ct === 'editorial' ? 2 : ct === 'compact' ? 4 : 3}
+  {const ct = $derived(presetPatch.cardType ?? 'interactive')}
+  {const posters = $derived(ct === 'editorial' ? 2 : ct === 'compact' ? 4 : 3)}
   <span
     class="pv pv-style pv-reel"
     data-ds={presetPatch.designStyle ?? 'cinematic'}
@@ -164,7 +164,7 @@
     <span class="st-caption">Illustrative sample — not a recommendation</span>
     <span class="st-grid">
       {#each SAMPLE_TITLES as s, i (s.title)}
-        <span class="st-card" class:st-featured={i === 0}>
+        <span class={["st-card", (i === 0) && "st-featured"]}>
           <span class="st-art">
             <span class="st-match">{s.match}</span>
             <span class="st-acts"><i></i><i></i></span>
@@ -189,7 +189,7 @@
     {/each}
   </span>
 {:else if kind === 'stage-theme'}
-  {@const feat = SAMPLE_TITLES[0]!}
+  {const feat = $derived(SAMPLE_TITLES[0]!)}
   <span class="st st-theme" aria-hidden="true">
     <span class="st-caption">Illustrative sample — follows your palette, accent and mode</span>
     <span class="st-screen">

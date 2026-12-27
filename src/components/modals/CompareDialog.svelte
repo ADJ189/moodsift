@@ -77,10 +77,9 @@
 
     <div class="compare-grid" role="list" style={`--cols: ${Math.max(1, items.length)}`}>
       {#each items as item (keyOf(item))}
-        {@const tmdbRating =
-          item.voteCount > 0
+        {const tmdbRating = $derived(item.voteCount > 0
             ? `${item.voteAverage.toFixed(1)}/10 (${item.voteCount.toLocaleString()} votes)`
-            : 'Not available'}
+            : 'Not available')}
         <article class="compare-col" role="listitem" data-item={keyOf(item)}>
           <div class="compare-poster">
             <PosterImage
@@ -95,15 +94,15 @@
             <dt>Type</dt>
             <dd>{item.type === 'series' ? 'Series' : 'Movie'}</dd>
             <dt>Year</dt>
-            <dd class:compare-na={!item.year}>{item.year ? String(item.year) : 'Not available'}</dd>
+            <dd class={[(!item.year) && "compare-na"]}>{item.year ? String(item.year) : 'Not available'}</dd>
             <dt>Genres</dt>
-            <dd class:compare-na={item.genres.length === 0}>
+            <dd class={[(item.genres.length === 0) && "compare-na"]}>
               {item.genres.length ? item.genres.join(', ') : 'Not available'}
             </dd>
             <dt>Runtime</dt>
             <dd class="compare-na">Not available</dd>
             <dt>TMDB rating</dt>
-            <dd class:compare-na={tmdbRating === 'Not available'}>{tmdbRating}</dd>
+            <dd class={[(tmdbRating === 'Not available') && "compare-na"]}>{tmdbRating}</dd>
           </dl>
           <div class="compare-reasons">
             <h4>Why it matched</h4>

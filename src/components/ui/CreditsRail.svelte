@@ -35,7 +35,7 @@
     {#if credits.cast.length > 0}
       <div class="credits-cast-row">
         {#each credits.cast.slice(0, 10) as c (c.id)}
-          {@const photo = personImageUrl(c.profilePath)}
+          {const photo = $derived(personImageUrl(c.profilePath))}
           <button type="button" class="credits-cast-chip" onclick={() => onPersonClick(c.id)}>
             {#if photo}
               <img src={photo} alt={c.name} class="credits-cast-photo" loading="lazy" />

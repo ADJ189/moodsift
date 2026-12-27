@@ -32,9 +32,7 @@
 </script>
 
 <button
-  class="watchlist-btn"
-  class:active={saved}
-  class:pop={popTick > 0}
+  class={["watchlist-btn", (saved) && "active", (popTick > 0) && "pop"]}
   type="button"
   aria-pressed={saved ? 'true' : 'false'}
   aria-label={saved ? `Remove ${item.title} from watchlist` : `Save ${item.title} to watchlist`}

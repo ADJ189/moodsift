@@ -177,8 +177,7 @@
           View trailer &amp; full details ↗
         </a>
         <button
-          class="btn btn-ghost modal-watchlist-btn"
-          class:active={saved}
+          class={["btn btn-ghost modal-watchlist-btn", (saved) && "active"]}
           type="button"
           onclick={toggleSaved}
         >

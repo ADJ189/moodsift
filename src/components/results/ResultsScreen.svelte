@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { subscribeAiMode } from '../../lib/ai-settings';
+  import { guardArtworkAccent } from '../../lib/adaptive-theme';
   import { extractArtworkPalette } from '../../lib/artwork';
+  import { BoundedCatalogCache } from '../../lib/catalog-cache';
+  import { applyContentFilters } from '../../lib/content-filters';
   import { RecommendationEngine } from '../../lib/engine';
   import { ICON } from '../../lib/icons';
   import { describeLlm, enableLocalAi, generateExplanation, getLlmStatus, subscribeLlm } from '../../lib/llm';
@@ -13,13 +16,17 @@
     isPersonalizationPaused,
     recordRating,
   } from '../../lib/profile';
+  import { ResourceGuard } from '../../lib/resource-guard';
+  import type { RichCatalogItem } from '../../lib/taste/spec';
   import { backdropUrl, discoverCandidates, isTmdbConfigured, posterUrl, TmdbUnavailableError } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, RatingValue, ResultsMode, ScoredItem } from '../../lib/types';
+  import { initMoodsiftCore } from '../../lib/wasm/coreBridge';
   import { appState } from '../../state/app.svelte';
   import { compareState } from '../../state/compare.svelte';
   import { profileState } from '../../state/profile.svelte';
   import { uiState } from '../../state/ui.svelte';
+  import { workspaceState } from '../../state/workspace.svelte';
   import TitleCard from '../cards/TitleCard.svelte';
   import CompareDialog from '../modals/CompareDialog.svelte';
   import CompareTray from '../modals/CompareTray.svelte';
@@ -39,6 +46,9 @@
   const ENRICH_LIMIT = 24;
   const ENRICH_CONCURRENCY = 6;
   const ENRICH_BUDGET_MS = 6000;
+  const DISCOVERY_CACHE = new BoundedCatalogCache<CatalogItem[]>({ maxEntries: 12, ttlMs: 10 * 60_000 });
+  const enrichGuard = new ResourceGuard();
+  const enrichAbort = new AbortController();
 
   type ViewStatus = 'loading' | 'config-error' | 'outage' | 'error' | 'empty' | 'ready';
 
@@ -75,6 +85,9 @@
   let compareOpen = $state(false);
   let compareOpener = $state<HTMLElement | null>(null);
   let featuredEl = $state<HTMLElement | null>(null);
+  let familySafeFilter = $state(false);
+  let shortRuntimeFilter = $state(false);
+  let unwatchedFilter = $state(false);
 
   const compareFull = () => showToast('You can compare up to 3 titles \u2014 remove one first.');
 
@@ -161,9 +174,18 @@
     const worker = async () => {
       while (next < top.length && !cancelled && Date.now() < deadline) {
         const entry = top[next++]!;
-        const ext = await fetchExternalRatings(entry.title, entry.year);
-        const original = itemsByKey.get(keyOf(entry));
-        if (ext && original) original.externalRatings = ext;
+        try {
+          const ext = await enrichGuard.run(
+            'light',
+            'omdb',
+            () => fetchExternalRatings(entry.title, entry.year),
+            { signal: enrichAbort.signal, timeoutMs: ENRICH_BUDGET_MS }
+          );
+          const original = itemsByKey.get(keyOf(entry));
+          if (ext && original) original.externalRatings = ext;
+        } catch {
+          // Non-fatal: OMDb enrichment is optional secondary metadata
+        }
       }
     };
     await Promise.all(Array.from({ length: ENRICH_CONCURRENCY }, worker));
@@ -240,7 +262,12 @@
     viewStatus = 'loading';
     phaseIndex = 0;
     try {
-      const candidates = await discoverCandidates(filters());
+      const cacheKey = `${JSON.stringify(filters())}:0`;
+      let candidates = DISCOVERY_CACHE.get(cacheKey);
+      if (!candidates) {
+        candidates = await discoverCandidates(filters());
+        if (candidates.length > 0) DISCOVERY_CACHE.set(cacheKey, candidates);
+      }
       if (cancelled) return;
       pageOffset = 3;
       mergeCandidates(candidates);
@@ -359,8 +386,22 @@
     return describeLlm('✨ Explain with on-device AI');
   });
 
+  const filteredResults = $derived.by(() => {
+    if (!familySafeFilter && !shortRuntimeFilter && !unwatchedFilter) return currentResults;
+    const rated = new Set<string>(Object.keys(resultRatings));
+    const allowed = new Set(
+      applyContentFilters(currentResults as unknown as RichCatalogItem[], {
+        familySafeOnly: familySafeFilter,
+        maxRuntimeMin: shortRuntimeFilter ? 120 : undefined,
+        watchStatus: unwatchedFilter ? 'unwatched' : 'all',
+        ratedKeys: rated,
+      }).map((r) => keyOf(r))
+    );
+    return currentResults.filter((r) => allowed.has(keyOf(r)));
+  });
+
   const grouped = $derived.by(() => {
-    const [featured, ...rest] = currentResults;
+    const [featured, ...rest] = filteredResults;
     const pops = rest.map((r) => r.popularity).sort((x, y) => x - y);
     const medianPop = pops.length ? pops[Math.floor(pops.length / 2)]! : 0;
     const gems = rest.filter((r) => r.popularity <= medianPop && r.voteAverage >= 7.2 && r.matchPct >= 55).slice(0, 4);
@@ -391,8 +432,10 @@
       void extractArtworkPalette(keyOf(feat), posterUrl(feat.posterPath, 'md')).then((pal) => {
         if (cancelled || !node.isConnected) return;
         if (pal) {
-          node.style.setProperty('--art-1', pal[0]);
-          node.style.setProperty('--art-2', pal[1]);
+          const guarded1 = guardArtworkAccent(pal[0]);
+          const guarded2 = guardArtworkAccent(pal[1]);
+          node.style.setProperty('--art-1', guarded1 ? guarded1.accent : pal[0]);
+          node.style.setProperty('--art-2', guarded2 ? guarded2.accent : pal[1]);
         }
         node.dataset.art = pal ? 'extracted' : 'fallback';
       });
@@ -426,11 +469,13 @@
       aiRun += 1;
       aiReasons = {};
     });
+    void initMoodsiftCore();
     void run();
   });
 
   onDestroy(() => {
     cancelled = true;
+    enrichAbort.abort();
     aiRun += 1;
     unsubLlm();
     unsubAiMode();
@@ -497,9 +542,7 @@
         <ol class="curate-steps" aria-label="Progress">
           {#each loadingSteps as st, i (st.id)}
             <li
-              class="curate-step"
-              class:done={i < activeLoadingIdx}
-              class:active={i === activeLoadingIdx}
+              class={["curate-step", (i < activeLoadingIdx) && "done", (i === activeLoadingIdx) && "active"]}
               data-phase={st.id}
             >
               <span class="curate-dot" aria-hidden="true"></span>
@@ -533,7 +576,7 @@
             ? ` You've rated ${ratedResultCount} result${ratedResultCount === 1 ? '' : 's'} — picks keep adjusting.`
             : ''}
           {' '}
-          <span class="curating-indicator" class:visible={curating} role="status">
+          <span class={["curating-indicator", (curating) && "visible"]} role="status">
             Updating your picks…
           </span>
         </p>
@@ -541,8 +584,7 @@
         <div class="results-toolbar">
           <div class="mode-toggle" role="tablist" aria-label="Results mode">
             <button
-              class="mode-btn"
-              class:active={mode === 'grouped'}
+              class={["mode-btn", (mode === 'grouped') && "active"]}
               type="button"
               role="tab"
               aria-selected={mode === 'grouped' ? 'true' : 'false'}
@@ -551,8 +593,7 @@
               Grouped
             </button>
             <button
-              class="mode-btn"
-              class:active={mode === 'precise'}
+              class={["mode-btn", (mode === 'precise') && "active"]}
               type="button"
               role="tab"
               aria-selected={mode === 'precise' ? 'true' : 'false'}
@@ -597,6 +638,55 @@
           {aiView.status}
         </p>
 
+        <div class="workspace-filter-bar" role="group" aria-label="Space and filters">
+          <div class="chip-row" aria-label="Mood space">
+            {#each (['solo', 'date', 'friends', 'family'] as const) as space (space)}
+              <button
+                type="button"
+                class={['chip chip-btn', workspaceState.activeSpaceId === space && 'active']}
+                aria-pressed={workspaceState.activeSpaceId === space ? 'true' : 'false'}
+                onclick={() => {
+                  workspaceState.setActiveSpace(space);
+                  familySafeFilter = space === 'family';
+                }}
+              >
+                {space.charAt(0).toUpperCase() + space.slice(1)}
+              </button>
+            {/each}
+          </div>
+          <div class="chip-row" aria-label="Quick filters">
+            <button
+              type="button"
+              class={['chip chip-btn', familySafeFilter && 'active']}
+              aria-pressed={familySafeFilter ? 'true' : 'false'}
+              onclick={() => (familySafeFilter = !familySafeFilter)}
+            >
+              Family-safe
+            </button>
+            <button
+              type="button"
+              class={['chip chip-btn', shortRuntimeFilter && 'active']}
+              aria-pressed={shortRuntimeFilter ? 'true' : 'false'}
+              onclick={() => (shortRuntimeFilter = !shortRuntimeFilter)}
+            >
+              ≤ 2h
+            </button>
+            <button
+              type="button"
+              class={['chip chip-btn', unwatchedFilter && 'active']}
+              aria-pressed={unwatchedFilter ? 'true' : 'false'}
+              onclick={() => (unwatchedFilter = !unwatchedFilter)}
+            >
+              Unwatched
+            </button>
+            {#if workspaceState.upNext.length > 0}
+              <span class="chip" aria-label="Up Next queue count">
+                Up Next: {workspaceState.upNext.length}
+              </span>
+            {/if}
+          </div>
+        </div>
+
         {#if batchNote}
           <p class="results-note stagger-in">
             <Icon svg={ICON.info} size={13} /> {batchNote}
@@ -620,10 +710,10 @@
           </div>
         {:else}
           {#if grouped.featured}
-            {@const feat = grouped.featured}
-            {@const featKey = keyOf(feat)}
-            {@const backdrop = backdropUrl(feat.backdropPath)}
-            {@const featCompared = compareState.isCompared(feat)}
+            {const feat = $derived(grouped.featured)}
+            {const featKey = $derived(keyOf(feat))}
+            {const backdrop = $derived(backdropUrl(feat.backdropPath))}
+            {const featCompared = $derived(compareState.isCompared(feat))}
             <article
               bind:this={featuredEl}
               class="featured featured-reveal stagger-in"
@@ -685,8 +775,7 @@
                     {featuredSaved ? '✓ In watchlist' : '+ Watchlist'}
                   </button>
                   <button
-                    class="compare-btn"
-                    class:active={featCompared}
+                    class={["compare-btn", (featCompared) && "active"]}
                     type="button"
                     aria-pressed={featCompared ? 'true' : 'false'}
                     aria-label={`${featCompared ? 'Remove' : 'Add'} ${feat.title} ${featCompared ? 'from' : 'to'} comparison`}
@@ -712,7 +801,7 @@
                 </div>
                 <div class="results-grid">
                   {#each shelf.items as item, i (keyOf(item))}
-                    {@const k = keyOf(item)}
+                    {const k = $derived(keyOf(item))}
                     <TitleCard
                       {item}
                       index={i + 1}
@@ -741,7 +830,7 @@
   />
 
   {#if detailItem}
-    {@const activeKey = keyOf(detailItem)}
+    {const activeKey = $derived(keyOf(detailItem))}
     <TitleDetailModal
       item={detailItem}
       rating={resultRatings[activeKey] ?? historyRatingFor(detailItem)}

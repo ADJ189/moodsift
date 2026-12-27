@@ -70,9 +70,7 @@
 </script>
 
 <aside
-  class="spatial-sidebar"
-  class:collapsed
-  class:compact
+  class={["spatial-sidebar", (collapsed) && "collapsed", (compact) && "compact"]}
   aria-label="Primary navigation"
 >
   <div class="sidebar-top">
@@ -97,8 +95,7 @@
       <span class="sidebar-group-label">Discover</span>
       <button
         type="button"
-        class="sidebar-item"
-        class:active={screen === 'landing'}
+        class={["sidebar-item", (screen === 'landing') && "active"]}
         aria-current={screen === 'landing' ? 'page' : undefined}
         aria-label="Home"
         title="Home"
@@ -109,8 +106,7 @@
       </button>
       <button
         type="button"
-        class="sidebar-item"
-        class:active={screen === 'quiz' || screen === 'rating' || screen === 'results'}
+        class={["sidebar-item", (screen === 'quiz' || screen === 'rating' || screen === 'results') && "active"]}
         aria-current={screen === 'quiz' || screen === 'rating' || screen === 'results' ? 'page' : undefined}
         aria-label="Recommendations quiz"
         title="Quiz & Picks"
@@ -121,8 +117,7 @@
       </button>
       <button
         type="button"
-        class="sidebar-item"
-        class:active={screen === 'search'}
+        class={["sidebar-item", (screen === 'search') && "active"]}
         aria-current={screen === 'search' ? 'page' : undefined}
         aria-label="Search for a title"
         title="Search for a title (/)"

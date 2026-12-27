@@ -169,8 +169,7 @@
         {#each items as c, i (c.id)}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
-            class="cmd-item"
-            class:active={i === safeActive}
+            class={["cmd-item", (i === safeActive) && "active"]}
             id={optionId(i)}
             role="option"
             tabindex={-1}

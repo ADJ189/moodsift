@@ -185,8 +185,7 @@
 
     {#if variant === 'result'}
       <button
-        class="compare-btn"
-        class:active={compared}
+        class={["compare-btn", (compared) && "active"]}
         type="button"
         aria-pressed={compared ? 'true' : 'false'}
         aria-label={`${compared ? 'Remove' : 'Add'} ${item.title} ${compared ? 'from' : 'to'} comparison`}

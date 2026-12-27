@@ -80,7 +80,7 @@
               <span class="providers-label">{label}</span>
               <div class="providers-logos">
                 {#each list.slice(0, 6) as p (p.name)}
-                  {@const logo = providerLogoUrl(p.logoPath)}
+                  {const logo = $derived(providerLogoUrl(p.logoPath))}
                   {#if logo}
                     <img src={logo} alt={p.name} title={p.name} class="provider-logo" loading="lazy" />
                   {:else}

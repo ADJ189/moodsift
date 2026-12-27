@@ -28,12 +28,11 @@
   });
 </script>
 
-<div class="poster-frame" class:skeleton={Boolean(src) && status === 'loading'}>
+<div class={["poster-frame", (Boolean(src) && status === 'loading') && "skeleton"]}>
   {#if src && status !== 'failed'}
     <img
       bind:this={imgEl}
-      class="poster-img"
-      class:loaded={status === 'loaded'}
+      class={["poster-img", (status === 'loaded') && "loaded"]}
       {alt}
       loading={eager ? undefined : 'lazy'}
       decoding="async"

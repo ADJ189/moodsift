@@ -97,7 +97,7 @@
         aria-label="Quiz progress"
       >
         {#each QUIZ_QUESTIONS as q, i (q.id)}
-          <span class="quiz-dot" class:done={i < step} class:current={i === step}></span>
+          <span class={["quiz-dot", (i < step) && "done", (i === step) && "current"]}></span>
         {/each}
       </div>
       <span class="quiz-step-label">Question {step + 1} of {total} · {stageLabel}</span>
@@ -105,21 +105,14 @@
 
     {#key step}
       <div
-        class="quiz-body"
-        class:enter-initial={direction === 'initial' && exiting === null}
-        class:enter-forward={direction === 'forward' && exiting === null}
-        class:enter-back={direction === 'back' && exiting === null}
-        class:exit-forward={exiting === 'forward'}
-        class:exit-back={exiting === 'back'}
+        class={["quiz-body", (direction === 'initial' && exiting === null) && "enter-initial", (direction === 'forward' && exiting === null) && "enter-forward", (direction === 'back' && exiting === null) && "enter-back", (exiting === 'forward') && "exit-forward", (exiting === 'back') && "exit-back"]}
       >
         <h2 class="quiz-question" tabindex="-1">{question.question}</h2>
         <p class="quiz-subtitle">{question.subtitle}</p>
         <div class="quiz-options">
           {#each rawOptions as opt, i (opt.value)}
             <button
-              class="quiz-option"
-              class:selected={opt.value === selectedValue}
-              class:confirm={opt.value === confirmedValue}
+              class={["quiz-option", (opt.value === selectedValue) && "selected", (opt.value === confirmedValue) && "confirm"]}
               type="button"
               aria-pressed={opt.value === selectedValue ? 'true' : 'false'}
               style={`--i: ${i}`}

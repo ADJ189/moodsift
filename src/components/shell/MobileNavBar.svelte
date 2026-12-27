@@ -98,8 +98,7 @@
 <nav class="mobile-glass-dock" aria-label="Mobile navigation">
   <button
     type="button"
-    class="mobile-dock-btn"
-    class:active={screen === 'landing'}
+    class={["mobile-dock-btn", (screen === 'landing') && "active"]}
     aria-label="Home"
     onclick={() => appState.setScreen('landing')}
   >
@@ -108,8 +107,7 @@
   </button>
   <button
     type="button"
-    class="mobile-dock-btn"
-    class:active={screen === 'quiz' || screen === 'rating' || screen === 'results'}
+    class={["mobile-dock-btn", (screen === 'quiz' || screen === 'rating' || screen === 'results') && "active"]}
     aria-label="Quick quiz"
     onclick={() => appState.setScreen(appState.state.results.length > 0 ? 'results' : 'quiz')}
   >
@@ -118,8 +116,7 @@
   </button>
   <button
     type="button"
-    class="mobile-dock-btn"
-    class:active={screen === 'search'}
+    class={["mobile-dock-btn", (screen === 'search') && "active"]}
     aria-label="Search for a title"
     onclick={() => appState.setScreen('search')}
   >

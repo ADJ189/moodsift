@@ -62,7 +62,7 @@
   });
 </script>
 
-<header class="top-nav-bar" class:dock aria-label="Primary navigation">
+<header class={["top-nav-bar", (dock) && "dock"]} aria-label="Primary navigation">
   <div class="top-nav-inner">
     <a class="app-brand" href="/" aria-label="Moodsift home" onclick={onBrandClick}>
       <img src="/logo-96.png" alt="" width="24" height="24" />
@@ -72,8 +72,7 @@
     <nav class="top-nav-links" aria-label="Screens">
       <button
         type="button"
-        class="top-nav-pill"
-        class:active={screen === 'landing'}
+        class={["top-nav-pill", (screen === 'landing') && "active"]}
         aria-current={screen === 'landing' ? 'page' : undefined}
         onclick={() => appState.setScreen('landing')}
       >
@@ -82,8 +81,7 @@
       </button>
       <button
         type="button"
-        class="top-nav-pill"
-        class:active={screen === 'quiz' || screen === 'rating' || screen === 'results'}
+        class={["top-nav-pill", (screen === 'quiz' || screen === 'rating' || screen === 'results') && "active"]}
         aria-current={screen === 'quiz' || screen === 'rating' || screen === 'results' ? 'page' : undefined}
         onclick={() => appState.setScreen(appState.state.results.length > 0 ? 'results' : 'quiz')}
       >
@@ -92,8 +90,7 @@
       </button>
       <button
         type="button"
-        class="top-nav-pill"
-        class:active={screen === 'search'}
+        class={["top-nav-pill", (screen === 'search') && "active"]}
         aria-current={screen === 'search' ? 'page' : undefined}
         aria-label="Search for a title"
         title="Search for a title (/)"

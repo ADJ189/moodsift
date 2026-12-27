@@ -49,6 +49,7 @@
   import { ensureFontLoaded, FONT_PRESETS } from '../../lib/fonts';
   import { ICON } from '../../lib/icons';
   import { disableTelemetry, enableTelemetry, isSentryConfigured, isTelemetryEnabled } from '../../lib/sentry';
+  import { searchSettings, type SettingsSectionId } from '../../lib/settings-schema';
   import { showToast } from '../../lib/toast';
   import { appearanceState } from '../../state/appearance.svelte';
   import { uiState, type SettingsSection } from '../../state/ui.svelte';
@@ -118,7 +119,21 @@
   let lookError = $state(false);
 
   let hexDraft = $state('');
+  let settingsQuery = $state('');
   let telemetryOn = $state(isTelemetryEnabled());
+
+  const SCHEMA_TO_TAB: Record<SettingsSectionId, SettingsSection> = {
+    'profile-taste': 'memory',
+    appearance: 'theme',
+    browsing: 'cards',
+    discovery: 'advanced',
+    accessibility: 'readability',
+    'ai-performance': 'ai',
+    'privacy-data': 'advanced',
+    'about-advanced': 'advanced',
+  };
+
+  const settingsMatches = $derived(settingsQuery.trim() ? searchSettings(settingsQuery).slice(0, 6) : []);
   const sentryConfigured = isSentryConfigured();
   const detectedProfileLabel = BROWSER_PROFILES[detectBrowserProfileId()].shortLabel;
   let exportJson = $state('');
@@ -386,8 +401,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="ap-scrim"
-  class:closing
+  class={["ap-scrim", (closing) && "closing"]}
   onmousedown={(e) => {
     if (e.target === e.currentTarget) close();
   }}
@@ -430,8 +444,7 @@
             <span class="ap-tab-group" aria-hidden="true">{t.group}</span>
           {/if}
           <button
-            class="ap-tab"
-            class:active={currentSection === t.id}
+            class={["ap-tab", (currentSection === t.id) && "active"]}
             type="button"
             role="tab"
             id={`ap-tab-${t.id}`}
@@ -472,7 +485,33 @@
           <span class="ap-msg" data-peek-note="" role="status">
             {peeking ? 'Preview only \u2014 your changes are kept.' : ''}
           </span>
+          <input
+            class="ap-search-input"
+            type="search"
+            bind:value={settingsQuery}
+            placeholder="Search settings…"
+            aria-label="Search settings"
+            autocomplete="off"
+            spellcheck={false}
+          />
         </div>
+
+        {#if settingsMatches.length > 0}
+          <div class="ap-search-results" role="region" aria-label="Matching settings">
+            {#each settingsMatches as match (match.id)}
+              <button
+                type="button"
+                class="chip chip-btn"
+                onclick={() => {
+                  showSection(SCHEMA_TO_TAB[match.section], true);
+                  settingsQuery = '';
+                }}
+              >
+                {match.label} →
+              </button>
+            {/each}
+          </div>
+        {/if}
 
         <div
           bind:this={bodyEl}
@@ -535,10 +574,9 @@
                   </p>
                   <div class="ap-tiles" style="--cols:2">
                     {#each STARTER_PRESETS as preset (preset.id)}
-                      {@const active = preset.id === matchedPreset}
+                      {const active = $derived(preset.id === matchedPreset)}
                       <button
-                        class="ap-tile ap-preset"
-                        class:active
+                        class={["ap-tile ap-preset", (active) && "active"]}
                         type="button"
                         aria-current={active ? 'true' : undefined}
                         onclick={() => {
@@ -583,10 +621,9 @@
                       onkeydown={onRadiogroupKeydown}
                     >
                       {#each CARD_OPTIONS as opt (opt.value)}
-                        {@const on = livePrefs.cardType === opt.value}
+                        {const on = $derived(livePrefs.cardType === opt.value)}
                         <button
-                          class="ap-tile"
-                          class:active={on}
+                          class={["ap-tile", (on) && "active"]}
                           type="button"
                           role="radio"
                           aria-checked={on ? 'true' : 'false'}
@@ -617,10 +654,9 @@
                       onkeydown={onRadiogroupKeydown}
                     >
                       {#each LAYOUT_OPTIONS as opt (opt.value)}
-                        {@const on = livePrefs.resultLayout === opt.value}
+                        {const on = $derived(livePrefs.resultLayout === opt.value)}
                         <button
-                          class="ap-tile"
-                          class:active={on}
+                          class={["ap-tile", (on) && "active"]}
                           type="button"
                           role="radio"
                           aria-checked={on ? 'true' : 'false'}
@@ -645,8 +681,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Poster size" onkeydown={onRadiogroupKeydown}>
                       {#each [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const as [val, label] (val)}
-                        {@const on = livePrefs.posterSize === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ posterSize: val })}>{label}</button>
+                        {const on = $derived(livePrefs.posterSize === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ posterSize: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -656,8 +692,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Density" onkeydown={onRadiogroupKeydown}>
                       {#each [['comfortable', 'Comfortable'], ['compact', 'Compact']] as const as [val, label] (val)}
-                        {@const on = livePrefs.density === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ density: val })}>{label}</button>
+                        {const on = $derived(livePrefs.density === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ density: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Density changes spacing only — touch targets keep their minimum size.</p>
@@ -668,8 +704,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Poster labels" onkeydown={onRadiogroupKeydown}>
                       {#each [['detailed', 'Detailed'], ['essential', 'Essential']] as const as [val, label] (val)}
-                        {@const on = livePrefs.posterLabels === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ posterLabels: val })}>{label}</button>
+                        {const on = $derived(livePrefs.posterLabels === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ posterLabels: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Essential shows title, year and match on cards; the reason chips move to the detail sheet.</p>
@@ -683,8 +719,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Card corners" onkeydown={onRadiogroupKeydown}>
                       {#each [['sharp', 'Sharp'], ['standard', 'Standard'], ['rounded', 'Rounded']] as const as [val, label] (val)}
-                        {@const on = livePrefs.cardShape === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ cardShape: val })}>{label}</button>
+                        {const on = $derived(livePrefs.cardShape === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ cardShape: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -693,8 +729,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Surface" onkeydown={onRadiogroupKeydown}>
                       {#each [['solid', 'Solid'], ['glass', 'Soft glass']] as const as [val, label] (val)}
-                        {@const on = livePrefs.surfaceStyle === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ surfaceStyle: val })}>{label}</button>
+                        {const on = $derived(livePrefs.surfaceStyle === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ surfaceStyle: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Soft glass adds a gentle blur to floating surfaces; it is turned off by Reduced transparency.</p>
@@ -704,8 +740,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Content width" onkeydown={onRadiogroupKeydown}>
                       {#each [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['wide', 'Wide']] as const as [val, label] (val)}
-                        {@const on = livePrefs.contentWidth === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ contentWidth: val })}>{label}</button>
+                        {const on = $derived(livePrefs.contentWidth === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ contentWidth: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -714,8 +750,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Shadows" onkeydown={onRadiogroupKeydown}>
                       {#each [['minimal', 'Minimal'], ['standard', 'Standard'], ['expressive', 'Expressive']] as const as [val, label] (val)}
-                        {@const on = livePrefs.shadows === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ shadows: val })}>{label}</button>
+                        {const on = $derived(livePrefs.shadows === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ shadows: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -724,8 +760,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Decorative grain" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['subtle', 'Subtle']] as const as [val, label] (val)}
-                        {@const on = livePrefs.grain === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ grain: val })}>{label}</button>
+                        {const on = $derived(livePrefs.grain === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ grain: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">A static texture on the landing page only — never an animated filter.</p>
@@ -755,10 +791,9 @@
                     onkeydown={onRadiogroupKeydown}
                   >
                     {#each SEARCH_OPTIONS as opt (opt.value)}
-                      {@const on = livePrefs.searchType === opt.value}
+                      {const on = $derived(livePrefs.searchType === opt.value)}
                       <button
-                        class="ap-tile"
-                        class:active={on}
+                        class={["ap-tile", (on) && "active"]}
                         type="button"
                         role="radio"
                         aria-checked={on ? 'true' : 'false'}
@@ -791,8 +826,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Appearance" onkeydown={onRadiogroupKeydown}>
                       {#each [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']] as const as [val, label] (val)}
-                        {@const on = livePrefs.mode === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ mode: val })}>{label}</button>
+                        {const on = $derived(livePrefs.mode === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ mode: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">System follows your device until you pick Light or Dark.</p>
@@ -808,10 +843,9 @@
                       onkeydown={onRadiogroupKeydown}
                     >
                       {#each PALETTES as pal (pal.id)}
-                        {@const on = livePrefs.palette === pal.id}
+                        {const on = $derived(livePrefs.palette === pal.id)}
                         <button
-                          class="palette-btn"
-                          class:active={on}
+                          class={["palette-btn", (on) && "active"]}
                           type="button"
                           role="radio"
                           aria-checked={on ? 'true' : 'false'}
@@ -851,10 +885,9 @@
                       onkeydown={onRadiogroupKeydown}
                     >
                       {#each STYLE_OPTIONS as opt (opt.value)}
-                        {@const on = livePrefs.designStyle === opt.value}
+                        {const on = $derived(livePrefs.designStyle === opt.value)}
                         <button
-                          class="ap-tile"
-                          class:active={on}
+                          class={["ap-tile", (on) && "active"]}
                           type="button"
                           role="radio"
                           aria-checked={on ? 'true' : 'false'}
@@ -879,8 +912,7 @@
                     <div class="accent-row">
                       {#each ACCENT_CHOICES as hex (hex)}
                         <button
-                          class="accent-dot"
-                          class:active={livePrefs.customAccent === hex}
+                          class={["accent-dot", (livePrefs.customAccent === hex) && "active"]}
                           type="button"
                           style={`background:${hex}`}
                           aria-label={`Use accent ${hex}`}
@@ -1023,7 +1055,7 @@
                         Save current look
                       </button>
                     </div>
-                    <p class="ap-msg" class:error={lookError} role="status">{lookMsg}</p>
+                    <p class={["ap-msg", (lookError) && "error"]} role="status">{lookMsg}</p>
                   </div>
                 </details>
               </div>
@@ -1059,10 +1091,9 @@
                       onkeydown={onRadiogroupKeydown}
                     >
                       {#each FONT_PRESETS as f (f.id)}
-                        {@const on = livePrefs.fontPreset === f.id}
+                        {const on = $derived(livePrefs.fontPreset === f.id)}
                         <button
-                          class="font-btn"
-                          class:active={on}
+                          class={["font-btn", (on) && "active"]}
                           type="button"
                           role="radio"
                           aria-checked={on ? 'true' : 'false'}
@@ -1087,8 +1118,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Text size" onkeydown={onRadiogroupKeydown}>
                       {#each [[90, '90%'], [100, '100%'], [110, '110%'], [125, '125%']] as const as [val, label] (val)}
-                        {@const on = livePrefs.textScale === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ textScale: val })}>{label}</button>
+                        {const on = $derived(livePrefs.textScale === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ textScale: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -1098,8 +1129,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Line spacing" onkeydown={onRadiogroupKeydown}>
                       {#each [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['relaxed', 'Relaxed']] as const as [val, label] (val)}
-                        {@const on = livePrefs.lineSpacing === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ lineSpacing: val })}>{label}</button>
+                        {const on = $derived(livePrefs.lineSpacing === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ lineSpacing: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -1115,8 +1146,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Contrast" onkeydown={onRadiogroupKeydown}>
                       {#each [['standard', 'Standard'], ['high', 'High']] as const as [val, label] (val)}
-                        {@const on = livePrefs.contrast === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ contrast: val })}>{label}</button>
+                        {const on = $derived(livePrefs.contrast === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ contrast: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Strengthens text, borders and selected states.</p>
@@ -1127,8 +1158,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Transparency" onkeydown={onRadiogroupKeydown}>
                       {#each [['standard', 'Standard'], ['reduced', 'Reduced']] as const as [val, label] (val)}
-                        {@const on = livePrefs.transparency === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ transparency: val })}>{label}</button>
+                        {const on = $derived(livePrefs.transparency === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ transparency: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">
@@ -1198,10 +1229,9 @@
                       onkeydown={onRadiogroupKeydown}
                     >
                       {#each MOTION_TILES as opt (opt.value)}
-                        {@const on = livePrefs.motion === opt.value}
+                        {const on = $derived(livePrefs.motion === opt.value)}
                         <button
-                          class="ap-tile"
-                          class:active={on}
+                          class={["ap-tile", (on) && "active"]}
                           type="button"
                           role="radio"
                           aria-checked={on ? 'true' : 'false'}
@@ -1226,8 +1256,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Hover glow" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['subtle', 'Subtle'], ['strong', 'Strong']] as const as [val, label] (val)}
-                        {@const on = livePrefs.hoverGlow === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ hoverGlow: val })}>{label}</button>
+                        {const on = $derived(livePrefs.hoverGlow === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ hoverGlow: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">A soft highlight under the pointer on result cards. Text contrast is kept at every level.</p>
@@ -1237,8 +1267,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Poster tilt" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['gentle', 'Gentle']] as const as [val, label] (val)}
-                        {@const on = livePrefs.posterTilt === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ posterTilt: val })}>{label}</button>
+                        {const on = $derived(livePrefs.posterTilt === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ posterTilt: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Mouse only; always off on touch and with reduced motion.</p>
@@ -1252,8 +1282,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Hero particles" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['subtle', 'Subtle'], ['balanced', 'Balanced'], ['interactive', 'Interactive']] as const as [val, label] (val)}
-                        {@const on = livePrefs.particles === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ particles: val })}>{label}</button>
+                        {const on = $derived(livePrefs.particles === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ particles: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Only the landing hero has an animated background. Interactive reacts to a mouse pointer; on touch or low-power devices the effect is automatically reduced. Off is always respected.</p>
@@ -1263,8 +1293,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Artwork ambience" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['subtle', 'Subtle'], ['balanced', 'Balanced']] as const as [val, label] (val)}
-                        {@const on = livePrefs.artworkAmbience === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ artworkAmbience: val })}>{label}</button>
+                        {const on = $derived(livePrefs.artworkAmbience === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ artworkAmbience: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">A soft halo around your top pick, tinted from its poster. Decoration only — it never changes text or button colours. Reduced automatically on touch and low-power devices.</p>
@@ -1279,8 +1309,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Transition intensity" onkeydown={onRadiogroupKeydown}>
                       {#each [['minimal', 'Minimal'], ['standard', 'Standard'], ['cinematic', 'Cinematic']] as const as [val, label] (val)}
-                        {@const on = livePrefs.transitionIntensity === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ transitionIntensity: val })}>{label}</button>
+                        {const on = $derived(livePrefs.transitionIntensity === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ transitionIntensity: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Cinematic lengthens the hero entry and the top-pick reveal; it never adds waiting before you can act.</p>
@@ -1294,8 +1324,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Particle density" onkeydown={onRadiogroupKeydown}>
                       {#each [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const as [val, label] (val)}
-                        {@const on = livePrefs.particleDensity === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ particleDensity: val })}>{label}</button>
+                        {const on = $derived(livePrefs.particleDensity === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ particleDensity: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">High is capped on touch and low-power devices.</p>
@@ -1305,8 +1335,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Connection lines" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['faint', 'Faint'], ['normal', 'Normal']] as const as [val, label] (val)}
-                        {@const on = livePrefs.connections === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ connections: val })}>{label}</button>
+                        {const on = $derived(livePrefs.connections === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ connections: val })}>{label}</button>
                       {/each}
                     </div>
                   </div>
@@ -1315,8 +1345,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Pointer response" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['gentle', 'Gentle'], ['noticeable', 'Noticeable']] as const as [val, label] (val)}
-                        {@const on = livePrefs.pointerResponse === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ pointerResponse: val })}>{label}</button>
+                        {const on = $derived(livePrefs.pointerResponse === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ pointerResponse: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">Only applies with Hero particles set to Interactive and a mouse. Nothing ever requires pointer movement.</p>
@@ -1326,8 +1356,8 @@
                     <!-- svelte-ignore a11y_interactive_supports_focus -->
                     <div class="seg" role="radiogroup" aria-label="Click pulse" onkeydown={onRadiogroupKeydown}>
                       {#each [['off', 'Off'], ['on', 'On']] as const as [val, label] (val)}
-                        {@const on = livePrefs.clickPulse === val}
-                        <button class="seg-btn" class:active={on} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ clickPulse: val })}>{label}</button>
+                        {const on = $derived(livePrefs.clickPulse === val)}
+                        <button class={["seg-btn", (on) && "active"]} type="button" role="radio" aria-checked={on ? 'true' : 'false'} tabindex={on ? 0 : -1} onclick={() => updatePreferences({ clickPulse: val })}>{label}</button>
                       {/each}
                     </div>
                     <p class="setting-hint">One small, soft ripple in the hero. Mouse only.</p>
@@ -1353,10 +1383,9 @@
                     onkeydown={onRadiogroupKeydown}
                   >
                     {#each AI_MODE_OPTIONS as o (o.id)}
-                      {@const on = aiMode === o.id}
+                      {const on = $derived(aiMode === o.id)}
                       <button
-                        class="ai-mode-btn"
-                        class:active={on}
+                        class={["ai-mode-btn", (on) && "active"]}
                         type="button"
                         role="radio"
                         aria-checked={on ? 'true' : 'false'}
@@ -1376,7 +1405,7 @@
                     <p class="setting-hint" aria-live="polite">
                       {AI_MODE_OPTIONS.find((o) => o.id === aiMode)?.detail ?? ''}
                     </p>
-                    <p class="setting-hint" class:warn={!aiPersisted}>
+                    <p class={["setting-hint", (!aiPersisted) && "warn"]}>
                       {aiPersisted
                         ? 'Saved on this device, separately from your appearance.'
                         : 'Applied for this session only \u2014 browser storage is blocked.'}
@@ -1424,9 +1453,7 @@
                       { value: 'dock', label: 'Compact dock' },
                     ] as opt (opt.value)}
                       <button
-                        class="btn toolbar-btn"
-                        class:btn-primary={livePrefs.navLayout === opt.value}
-                        class:btn-ghost={livePrefs.navLayout !== opt.value}
+                        class={["btn toolbar-btn", (livePrefs.navLayout === opt.value) && "btn-primary", (livePrefs.navLayout !== opt.value) && "btn-ghost"]}
                         type="button"
                         role="radio"
                         aria-checked={livePrefs.navLayout === opt.value ? 'true' : 'false'}
@@ -1470,9 +1497,7 @@
                   </p>
                   <div class="ap-inline-actions">
                     <button
-                      class="btn toolbar-btn"
-                      class:btn-primary={telemetryOn}
-                      class:btn-ghost={!telemetryOn}
+                      class={["btn toolbar-btn", (telemetryOn) && "btn-primary", (!telemetryOn) && "btn-ghost"]}
                       type="button"
                       aria-pressed={telemetryOn ? 'true' : 'false'}
                       onclick={() => {
@@ -1570,7 +1595,7 @@
                       </button>
                     </div>
                   </div>
-                  <p class="ap-msg" class:error={ioError} role="status">{ioMsg}</p>
+                  <p class={["ap-msg", (ioError) && "error"]} role="status">{ioMsg}</p>
                 </div>
 
                 <div class="setting ap-danger-zone">
@@ -1615,7 +1640,7 @@
         <button class="btn-text" type="button" disabled={redoDisabled} onclick={redo}>
           <Icon svg={ICON.redo} size={14} /> Redo
         </button>
-        <span class="ap-status" class:warn={!persisted} role="status" aria-live="polite">
+        <span class={["ap-status", (!persisted) && "warn"]} role="status" aria-live="polite">
           {persisted
             ? 'Saved on this device'
             : 'Applied for this session only \u2014 browser storage is blocked'}

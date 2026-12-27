@@ -3,9 +3,11 @@
   import { subscribeAiMode } from '../../lib/ai-settings';
   import { hasRating } from '../../lib/card-format';
   import { ICON } from '../../lib/icons';
+  import { resolveExternalLink } from '../../lib/link-resolver';
   import { describeLlm, enableLocalAi, generateExplanation, getLlmStatus, subscribeLlm } from '../../lib/llm';
   import { keyOf } from '../../lib/media-key';
   import { recordRating } from '../../lib/profile';
+  import { parseNaturalQuery } from '../../lib/query-parser';
   import {
     backdropUrl,
     getCredits,
@@ -118,6 +120,8 @@
   let aiReasons = $state<Record<string, string>>({});
   let llmTick = $state(0);
   let scrollTabIndex = $state<number | undefined>(undefined);
+  let parsedLinkNote = $state<string | null>(null);
+  let dismissedChipIds = $state<string[]>([]);
 
   let inputEl = $state<HTMLInputElement | null>(null);
   let fieldEl = $state<HTMLElement | null>(null);
@@ -185,6 +189,13 @@
   const aiView = $derived.by(() => {
     void llmTick;
     return describeLlm('✨ Summarize with on-device AI');
+  });
+
+  const parsedChips = $derived.by(() => {
+    const q = inputValue.trim();
+    if (q.length < MIN_QUERY || resolveExternalLink(q)) return [];
+    const parsed = parseNaturalQuery(q);
+    return parsed.chips.filter((c) => !dismissedChipIds.includes(c.id));
   });
 
   $effect(() => {
@@ -277,25 +288,48 @@
   async function runSearch(query: string, force = false) {
     const trimmed = query.trim();
     if (trimmed.length < MIN_QUERY) {
+      parsedLinkNote = null;
       resetSearch(false);
       return;
     }
-    if (!force && trimmed === currentQuery && (phase === 'ready' || phase === 'loading')) {
+
+    const link = resolveExternalLink(trimmed);
+    if (link) {
+      if (link.source === 'tmdb') {
+        parsedLinkNote = `Opened TMDB ${link.mediaType} link`;
+        resetSearch(true);
+        if (link.mediaType === 'person') void selectPerson(link.id);
+        else void selectTitleById(link.id, link.mediaType);
+        return;
+      }
+      if (link.source === 'imdb') {
+        parsedLinkNote = `Parsed IMDb ${link.kind} ID: ${link.imdbId}`;
+      } else {
+        parsedLinkNote = `Parsed Letterboxd title: ${link.slug.replace(/-/g, ' ')}`;
+      }
+    } else {
+      parsedLinkNote = null;
+    }
+
+    const searchQuery =
+      link?.source === 'letterboxd' ? link.slug.replace(/-/g, ' ') : link?.source === 'imdb' ? link.imdbId : trimmed;
+
+    if (!force && searchQuery === currentQuery && (phase === 'ready' || phase === 'loading')) {
       return;
     }
     const token = ++searchToken;
     searchAbort?.abort();
     const ctrl = new AbortController();
     searchAbort = ctrl;
-    currentQuery = trimmed;
+    currentQuery = searchQuery;
     phase = 'loading';
     panelOpen = !fullOpen;
     activeIdx = -1;
 
     try {
       const [t, pe] = await Promise.all([
-        searchMulti(trimmed, ctrl.signal),
-        searchPeople(trimmed, ctrl.signal).catch((err) => {
+        searchMulti(searchQuery, ctrl.signal),
+        searchPeople(searchQuery, ctrl.signal).catch((err) => {
           if (ctrl.signal.aborted) throw err;
           return [] as PersonSummary[];
         }),
@@ -564,6 +598,26 @@
           />
         </div>
 
+        {#if parsedLinkNote || parsedChips.length > 0}
+          <div class="parsed-query-bar" role="status" aria-label="Parsed search cues">
+            {#if parsedLinkNote}
+              <span class="chip parsed-chip">{parsedLinkNote}</span>
+            {/if}
+            {#each parsedChips as chip (chip.id)}
+              <button
+                type="button"
+                class="chip chip-btn parsed-chip"
+                aria-label={`Remove ${chip.label}`}
+                onclick={() => {
+                  dismissedChipIds = [...dismissedChipIds, chip.id];
+                }}
+              >
+                {chip.label} ×
+              </button>
+            {/each}
+          </div>
+        {/if}
+
         <div class="search-panel-host">
           {#if !showFull && panelOpen && validPhase}
             <div class="search-panel" data-variant={variant}>
@@ -604,8 +658,8 @@
                         <div class="search-group" role="group" aria-labelledby="search-g-titles">
                           <div class="search-group-label" id="search-g-titles">Movies &amp; TV Shows</div>
                           {#each visiblePanelTitles as m, i (`t:${keyOf(m)}`)}
-                            {@const optIdx = i}
-                            {@const label = `${m.title}${m.year ? ` (${m.year})` : ''}, ${m.type === 'series' ? 'TV series' : 'movie'}`}
+                            {const optIdx = $derived(i)}
+                            {const label = $derived(`${m.title}${m.year ? ` (${m.year})` : ''}, ${m.type === 'series' ? 'TV series' : 'movie'}`)}
                             <!-- svelte-ignore a11y_click_events_have_key_events -->
                             <div
                               class="search-option search-option-title"
@@ -655,8 +709,8 @@
                         <div class="search-group" role="group" aria-labelledby="search-g-people">
                           <div class="search-group-label" id="search-g-people">People</div>
                           {#each visiblePanelPeople as p, i (`p:${p.id}`)}
-                            {@const optIdx = visiblePanelTitles.length + i}
-                            {@const label = `${p.name}, ${p.knownForDepartment}`}
+                            {const optIdx = $derived(visiblePanelTitles.length + i)}
+                            {const label = $derived(`${p.name}, ${p.knownForDepartment}`)}
                             <!-- svelte-ignore a11y_click_events_have_key_events -->
                             <div
                               class="search-option search-option-person"
@@ -696,7 +750,7 @@
                 {#if variant === 'expanded' && phase === 'ready' && flatOptions.length > 0}
                   <aside class="search-preview" aria-hidden="true">
                     {#if expandedPreview?.kind === 'title'}
-                      {@const m = expandedPreview.item}
+                      {const m = $derived(expandedPreview.item)}
                       <PosterImage
                         src={posterUrl(m.posterPath, 'md')}
                         alt=""
@@ -711,7 +765,7 @@
                         {m.overview ? truncateOverview(m.overview) : 'No synopsis available.'}
                       </p>
                     {:else if expandedPreview?.kind === 'person'}
-                      {@const p = expandedPreview.person}
+                      {const p = $derived(expandedPreview.person)}
                       <PosterImage
                         src={personImageUrl(p.profilePath)}
                         alt=""
@@ -775,8 +829,7 @@
                 <div class="search-filters" role="group" aria-label="Filter results">
                   {#each fullCounts.available as [id, label, n] (id)}
                     <button
-                      class="search-filter"
-                      class:active={activeCategory === id}
+                      class={["search-filter", (activeCategory === id) && "active"]}
                       type="button"
                       aria-pressed={activeCategory === id ? 'true' : 'false'}
                       data-filter={id}
@@ -855,7 +908,7 @@
           <button class="btn btn-primary" type="button" onclick={detail.retry}>Retry</button>
         </div>
       {:else if detail.kind === 'person'}
-        {@const person = detail.person}
+        {const person = $derived(detail.person)}
         <div class="search-hero">
           <div class="search-hero-inner">
             <PosterImage
@@ -881,7 +934,7 @@
           {#if detail.work.length > 0}
             <PosterShelf title="Best known for" label="Best known for">
               {#each detail.work as item, i (keyOf(item))}
-                {@const k = keyOf(item)}
+                {const k = $derived(keyOf(item))}
                 <TitleCard
                   {item}
                   index={i}
@@ -900,8 +953,8 @@
           {/if}
         </div>
       {:else if detail.kind === 'title'}
-        {@const source = detail.source}
-        {@const backdrop = backdropUrl(source.backdropPath)}
+        {const source = $derived(detail.source)}
+        {const backdrop = $derived(backdropUrl(source.backdropPath))}
         <div class="search-hero" style={backdrop ? `--hero-bg: url('${backdrop}')` : undefined}>
           <div class="search-hero-inner">
             <PosterImage
@@ -956,7 +1009,7 @@
           {#if detail.similar.length > 0}
             <PosterShelf title={`Similar to ${source.title}`} label={`Titles similar to ${source.title}`}>
               {#each detail.similar as item, i (keyOf(item))}
-                {@const k = keyOf(item)}
+                {const k = $derived(keyOf(item))}
                 <TitleCard
                   {item}
                   index={i}

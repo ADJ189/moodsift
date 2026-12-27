@@ -283,13 +283,11 @@
       {/each}
     {:else}
       {#each seeds as seed, i (keyOf(seed))}
-        {@const key = keyOf(seed)}
-        {@const ratingVal = appState.state.ratings[key] ?? 0}
-        {@const src = resolvedPosters[key] ?? posterUrl(seed.posterPath, 'md')}
+        {const key = $derived(keyOf(seed))}
+        {const ratingVal = $derived(appState.state.ratings[key] ?? 0)}
+        {const src = $derived(resolvedPosters[key] ?? posterUrl(seed.posterPath, 'md'))}
         <div
-          class="rating-card stagger-in"
-          class:is-rated={ratingVal > 0}
-          class:just-rated={(justRatedKeys[key] ?? 0) > 0}
+          class={["rating-card stagger-in", (ratingVal > 0) && "is-rated", ((justRatedKeys[key] ?? 0) > 0) && "just-rated"]}
           data-item={key}
           style={`--stagger: ${i}`}
         >

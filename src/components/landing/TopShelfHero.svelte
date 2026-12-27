@@ -513,11 +513,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={rootEl}
-  class="lc reveal"
-  class:lc--swipe={swipeCurve}
-  class:lc--single={loaded && items.length === 1}
-  class:is-dragging={isDragging}
-  class:is-ready={isReady}
+  class={["lc reveal", (swipeCurve) && "lc--swipe", (loaded && items.length === 1) && "lc--single", (isDragging) && "is-dragging", (isReady) && "is-ready"]}
   style="--reveal: 3"
   role="region"
   aria-roledescription="carousel"
@@ -555,8 +551,7 @@
     <div class="lc-atmos" aria-hidden="true" style={`--bdx:${bdxPx}px`}>
       <img
         bind:this={bdImg0}
-        class="lc-bd"
-        class:is-on={bdOn0}
+        class={["lc-bd", (bdOn0) && "is-on"]}
         src={bdUrl0 || undefined}
         alt=""
         decoding="async"
@@ -565,8 +560,7 @@
       />
       <img
         bind:this={bdImg1}
-        class="lc-bd"
-        class:is-on={bdOn1}
+        class={["lc-bd", (bdOn1) && "is-on"]}
         src={bdUrl1 || undefined}
         alt=""
         decoding="async"
@@ -596,12 +590,9 @@
         </div>
       {:else}
         {#each items as item, i (`${item.tmdbType}:${item.id}`)}
-          {@const m = slideMetrics(i)}
+          {const m = $derived(slideMetrics(i))}
           <div
-            class="lc-slide"
-            class:is-active={m.d === 0}
-            class:is-near={Math.abs(m.d) === 1}
-            class:is-far={Math.abs(m.d) >= 2}
+            class={["lc-slide", (m.d === 0) && "is-active", (Math.abs(m.d) === 1) && "is-near", (Math.abs(m.d) >= 2) && "is-far"]}
             role="group"
             aria-roledescription="slide"
             aria-label={`${i + 1} of ${items.length}: ${describe(item)}`}
