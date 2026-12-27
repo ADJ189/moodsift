@@ -7,6 +7,11 @@
   "name": "moodsift",
   "main": "worker/index.ts",
   "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -19,21 +24,6 @@
     //     directly without invoking the Worker, so those headers would be lost.
     "run_worker_first": true
   },
-  // OFF by default (v1.13.5). The frontend never calls POST /api/recommend —
-  // ranking is client-side and on-device AI runs in the browser — so leaving
-  // the Workers AI binding on only exposed an unauthenticated, quota-spending
-  // route. worker/index.ts answers 503 whenever env.AI is absent.
-  //
-  // To re-enable the optional server-side re-ranking pass, turn on BOTH of
-  // these (and the AI binding in the Cloudflare dashboard: Settings ->
-  // Bindings -> AI). The route refuses to run without the shared limiter:
-  //
-  // "ai": { "binding": "AI" },
-  // "ratelimits": [
-  //   { "name": "RECOMMEND_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
-  // ],
-  //
-  // Also set a spend/usage alert for Workers AI in the Cloudflare dashboard.
   "observability": {
     "enabled": true
   }

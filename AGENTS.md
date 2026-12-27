@@ -10,15 +10,16 @@ For humans: see [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What Moodsift is
 
-Moodsift (`v1.14.2`) is a framework-free movie and TV recommendation web app. A
+Moodsift (`v1.14.2`) is a Svelte 5 movie and TV recommendation web app. A
 7-question adaptive quiz plus a few ratings feeds a **deterministic, client-side
 scoring engine** over live TMDB catalog data. An optional on-device AI Web
 Worker only rewords the rule-based explanation text — it never selects or
-reorders titles. There are no accounts, no analytics, no cookies, and no
-server-side user data.
+reorders titles. There are no accounts, no behavioral analytics, no Session
+Replay, no cookies, and no server-side user data (only optional, opt-out
+anonymous crash-only Sentry diagnostics when `VITE_SENTRY_DSN` is set).
 
 - **Live:** <https://moodsift.adj189.workers.dev/>
-- **Stack:** Strict TypeScript (`typescript` 7.1 native compiler) + Vite 8.4 (Rolldown/Oxc, Rust), zero UI framework. Lint: `oxlint` 1.99 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
+- **Stack:** Svelte 5 + Strict TypeScript (`typescript` 7.1 native compiler + `svelte-check` via `@sveltejs/ts-content-mapper`) + Vite 8.4 (Rolldown/Oxc, Rust). Lint: `oxlint` 1.99 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
 - **Deploy target:** Real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`, Workers Static Assets) — *not* Cloudflare Pages. Do not rename the Worker (`"name": "moodsift"` is the `workers.dev` subdomain; renaming creates a new, unconfigured Worker).
 
 ## Quick start & canonical toolchains
@@ -35,10 +36,12 @@ cp .env.example .env                 # VITE_TMDB_TOKEN (or VITE_TMDB_KEY) for li
 
 # Local dev & checks (prefer Bun locally for speed)
 bun run dev                          # Vite dev server on :5173 (mounts /models/ proxy)
-bun run typecheck                    # tsc --noEmit (covers src/, worker/, tests/, configs)
+bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
-bun run build                        # tsc --noEmit && vite build → dist/
-bun test tests/unit                  # fast local unit runner (~200 ms, 8 files / 47 tests)
+bun run build                        # npm run typecheck && vite build → dist/
+bun test tests/unit                  # fast local unit, chaos, perf & hallmark runner (~250 ms, 15 files / 78 tests)
+npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (baseline + SIMD + SHA-256 allowlist)
+npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
 npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts`
@@ -93,7 +96,13 @@ What CI actually runs (`.github/workflows/ci.yml` + `.github/workflows/codeql.ym
 
 **PowerShell / Windows notes:** Do not use `&&` / `||` chaining or POSIX flags in PowerShell 5.1; use `;` with `$LASTEXITCODE` checks. Set env vars via `$env:VAR='value'` (e.g., `$env:VITE_TMDB_KEY='test-fixture-key'; npm run build:e2e`, `$env:PLAYWRIGHT_SKIP_BUILD='1'`). Playwright's `webServer` `env` block handles cross-platform vars automatically.
 
-## Repository map
+## Repository map (Phase 0–5 additions)
+
+- **Svelte 5 Shell & Runes Bridges:** `src/App.svelte`, `src/components/**/*.svelte` (30 components incl. `TopNavBar.svelte` default, optional `SpatialSidebar.svelte` & compact dock), `src/state/{app,appearance,compare,profile,ui,workspace}.svelte.ts`.
+- **Browser Profiles & Telemetry:** `src/lib/browser-profile.ts` (6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe), `src/lib/sentry.ts` (`@sentry/svelte`, env-only DSN, default-ON crash-only, live opt-out), `src/lib/sentry-privacy.ts` (CompressZ-style strict allowlist scrubber).
+- **Taste Engine v2 & Rust/WASM:** `src/lib/taste/{spec,features,reference-v2,eval}.ts`, `crates/moodsift-core/` (`score`, `rank`, `eval`, `import`, `artwork`, `search`), `scripts/build-wasm.mjs`, `src/lib/wasm/{verifiedWasm,wasmChecksums,coreBridge}.ts` (`1,040 B` gzipped).
+- **Phase 2–4 Domain Modules:** `src/lib/resource-guard.ts`, `src/lib/catalog-cache.ts`, `src/lib/content-filters.ts`, `src/lib/link-resolver.ts`, `src/lib/query-parser.ts`, `src/lib/router.ts`, `src/lib/mood-spaces.ts`, `src/lib/up-next.ts`, `src/lib/adaptive-theme.ts`, `src/lib/settings-schema.ts`.
+- **Unit, Chaos, Perf & Hallmark Suites:** `tests/unit/` (15 files / 78 tests incl. `chaos-monkey.test.ts`, `perf-budgets.test.ts`, `taste-v2.test.ts`, `phase2-3-4.test.ts`, `browser-profile.test.ts`, `sentry-privacy.test.ts`, `hallmark.test.ts`).
 
 ```
 index.html                      HTML shell + theme-color split meta

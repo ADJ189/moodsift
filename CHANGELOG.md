@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased] — Svelte 5 migration, crash-only Sentry, browser engine profiles, Taste Engine v2 (Rust/WASM), Chaos Monkey & Phase 0–5 foundation
+
+### Added
+
+- **Svelte 5 forward-port & Top Bar default shell** (`src/App.svelte`, 29 `src/components/**/*.svelte` components, 5 `src/state/*.svelte.ts` runes bridges, `src/components/shell/TopNavBar.svelte`, `src/styles/liquid-glass.css`), with optional Zen-style Sidebar (`SpatialSidebar.svelte`) and Compact dock.
+- **6-profile Browser Engine Optimization layer** (`src/lib/browser-profile.ts`): Blink/WebKit/Gecko × Desktop/Mobile profiles with auto-detect, iOS WebKit forcing, manual override (`browserEngine`), CSS variables for Liquid Glass blur/saturation/scrollbars/hover/overscroll, and zero-network WASM SIMD probe.
+- **Anonymous crash-only Sentry** (`src/lib/sentry.ts`, `src/lib/sentry-privacy.ts`): `@sentry/svelte` (env-only `VITE_SENTRY_DSN`), default ON outside localhost preview, live opt-out toggle in Settings (`cinematch-telemetry:v1`), zero Session Replay, zero DOM/fetch/XHR/console breadcrumbs, strict allowlist `beforeSend`, and honest payload-vs-socket-IP disclosure in `PRIVACY.md`.
+- **Taste Engine v2 + single Rust/WASM crate** (`src/lib/taste/{spec,features,reference-v2,eval}.ts`, `crates/moodsift-core/`, `scripts/build-wasm.mjs`, `src/lib/wasm/{verifiedWasm,wasmChecksums,coreBridge}.ts`): expanded genre taxonomy, two-vector Rocchio online learning, MMR diversity, ~2/24 seeded labelled exploration slice, holdout evaluation, pure-Cargo baseline + SIMD `.wasm` (`1,040 B` gz) with SHA-256 allowlist verification.
+- **Phase 2–4 pure domain modules**: Adaptive Resource Guard (`resource-guard.ts`), TTL/LRU `BoundedCatalogCache` (`catalog-cache.ts`), hard content/library filters incl. Jellyfin watched/unwatched/studio/cert facets (`content-filters.ts`), Metrolist URL link resolver (`link-resolver.ts`), local natural-language query parser (`query-parser.ts`), History API router (`router.ts`), Zen Moods Spaces + Limusic Edit Home (`mood-spaces.ts`), Up Next batch queue + Jellyfin Box Set grouping (`up-next.ts`), WCAG-guarded adaptive artwork tint (`adaptive-theme.ts`), 8-section schema-driven Settings registry with search (`settings-schema.ts`), and `src/state/workspace.svelte.ts`.
+- **Unit, Chaos Monkey, Perf & Hallmark suites** (`tests/unit/`): expanded to 15 files / 78 tests (`bun test tests/unit` and `npm run test:unit`), plus 8 Rust tests & strict `clippy --target wasm32-unknown-unknown -- -D warnings`.
+
+### Removed
+
+- Deleted unused `/api/recommend` Worker route and commented bindings (`worker/index.ts`, `wrangler.jsonc`).
+- Deleted 19 dead legacy vanilla UI files (`src/screens/*.ts`, `header.ts`, `command-palette.ts`, `card-ui.ts`, `credits-ui.ts`, `providers-ui.ts`, `rating-ui.ts`, `settings-panel.ts`, `settings-previews.ts`, `taste-memory-ui.ts`, `ai-diagnostics-ui.ts`, `compare.ts`, `match-ui.ts`, `dom.ts`, `landing-carousel.ts`).
+
 ## [Unreleased] — Dependency updates, Node/Bun unit tests, CI optimization, and CodeQL
 
 ### Added

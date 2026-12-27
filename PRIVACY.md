@@ -84,25 +84,32 @@ rather than pretending otherwise.
   WASM runtime files); its copyable report contains device signals and
   error classifications only — no titles, ratings, quiz answers or
   profile data.
-- **The optional `/api/recommend` Worker route** (`worker/index.ts`) —
-  off by default (the Workers AI binding is disabled in
-  `wrangler.jsonc`, and the route fails closed without it), and nothing
-  in the current app actually calls it. If it is used,
-  it receives a pre-filtered candidate list (title id/name/year/genre)
-  and a short preferences summary — never your raw ratings, profile, or
-  any personally identifying data — and returns a re-ranking. Cloudflare
-  processes this request per Cloudflare's own
-  [privacy policy](https://www.cloudflare.com/privacypolicy/).
+- **Anonymous crash diagnostics (Sentry)** (`src/lib/sentry.ts`,
+  `src/lib/sentry-privacy.ts`) — enabled by default when `VITE_SENTRY_DSN` is
+  configured at build time (stays completely inactive when unset or on
+  localhost preview), and can be **opted out live without a reload** in
+  **Settings → Advanced → Anonymous crash diagnostics**
+  (`cinematch-telemetry:v1`). Crash-only: **no Session Replay**, **no DOM,
+  fetch, XHR, or console breadcrumbs**, **no browser session tracking**, and
+  a strict allowlist `beforeSend` sanitizer that drops `user`, `ip_address`,
+  `headers`, `cookies`, `extra`, and `tags`, keeps only the root origin for
+  request URLs, and redacts local paths, API keys, and quoted titles.
+  **Payload vs. transport IP disclosure:** the JSON event payload contains no
+  IP address; however, as with any HTTPS request, the TCP/IP socket reaching
+  Sentry's ingest endpoint (`*.ingest.us.sentry.io`) carries transient client
+  IP metadata to complete the connection. The Cloudflare Worker also disables
+  PII, query params, and breadcrumbs when `SENTRY_DSN` is set.
 - **Hosting** — the app itself is served by Cloudflare Workers; loading
   any page necessarily exposes your IP address to Cloudflare's edge
-  network, the same as any website.
+  network, the same as any website. The former unused `/api/recommend` Workers
+  AI route has been removed.
 
 ## What Moodsift never does
 
 - No analytics or usage tracking of any kind.
 - No cookies set by this app (Cloudflare's own infrastructure cookies,
   if any, are outside this project's control).
-- No advertising, no ad-tech scripts, no third-party trackers.
+- No advertising, no ad-tech scripts, no Session Replay, no behavioral trackers.
 - No account system, no email collection, no login.
 - The Letterboxd and IMDb CSV importers (`letterboxd.ts`, `imdb.ts`) and
   the taste-memory backup import only read a file you choose from your
