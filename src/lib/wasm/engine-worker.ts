@@ -74,11 +74,27 @@ async function getCore(): Promise<WorkerCoreExports | null> {
 }
 
 const workerScope = self as unknown as {
+  location?: { origin?: string };
+  DedicatedWorkerGlobalScope?: abstract new (...args: never[]) => unknown;
   postMessage(message: unknown, transfer?: Transferable[]): void;
 };
 
 self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
+  const expectedOrigin = workerScope.location?.origin;
+  const inDedicatedWorker =
+    typeof workerScope.DedicatedWorkerGlobalScope === 'function' &&
+    workerScope instanceof workerScope.DedicatedWorkerGlobalScope;
+  // HTML Living Standard: dedicated workers receive event.origin === '' from their
+  // owning same-origin page; reject any mismatched origin and only permit '' in a
+  // DedicatedWorkerGlobalScope (never in a Window).
+  if (event.origin !== expectedOrigin && !(inDedicatedWorker && event.origin === '')) {
+    return;
+  }
+
   const msg = event.data;
+  if (!msg || typeof msg !== 'object' || typeof msg.id !== 'number') {
+    return;
+  }
   void (async () => {
     const core = await getCore();
     if (!core) {
