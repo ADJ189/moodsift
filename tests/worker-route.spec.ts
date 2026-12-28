@@ -11,27 +11,29 @@ function env(over: Partial<Env> = {}): Env {
 }
 
 test.describe('Worker static assets & security headers', () => {
-  test('asset responses carry isolation, referrer, enforced frame-ancestors and report-only CSP headers', async () => {
+  test('asset responses carry isolation, referrer, and enforced tight same-origin CSP headers', async () => {
     const res = await worker.fetch(new Request(`${ORIGIN}/`), env());
     expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
     expect(res.headers.get('Cross-Origin-Embedder-Policy')).toBe('credentialless');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
-    expect(res.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'self'");
-    const ro = res.headers.get('Content-Security-Policy-Report-Only') ?? '';
+    const csp = res.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).not.toContain('https://api.themoviedb.org');
+    expect(csp).not.toContain('https://image.tmdb.org');
+    expect(csp).not.toContain('https://www.omdbapi.com');
     for (const host of [
-      'https://api.themoviedb.org',
-      'https://image.tmdb.org',
       'https://huggingface.co',
       'https://esm.sh',
       'https://cdn.jsdelivr.net',
       'https://unpkg.com',
       'https://*.ingest.us.sentry.io',
     ]) {
-      expect(ro).toContain(host);
+      expect(csp).toContain(host);
     }
-    expect(ro).toContain("object-src 'none'");
-    expect(ro).toContain("worker-src 'self' blob:");
+    expect(csp).toContain("img-src 'self' data: blob:");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("worker-src 'self' blob:");
   });
 
   test('null-body asset responses (204, 304) receive isolation headers without throwing', async () => {
@@ -44,5 +46,28 @@ test.describe('Worker static assets & security headers', () => {
       expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
       expect(res.headers.get('Cross-Origin-Embedder-Policy')).toBe('credentialless');
     }
+  });
+
+  test('/wasm/*.wasm responses enforce application/wasm, CORP, and immutable caching', async () => {
+    const res = await worker.fetch(
+      new Request(`${ORIGIN}/wasm/moodsift_core.wasm`),
+      env({ ASSETS: { fetch: async () => new Response(new Uint8Array([0, 97, 115, 109]), { status: 200 }) } })
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('application/wasm');
+    expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+    expect(res.headers.get('Cache-Control')).toContain('immutable');
+  });
+
+  test('/api/health reports secret configuration without exposing values', async () => {
+    const res = await worker.fetch(
+      new Request(`${ORIGIN}/api/health`),
+      env({ TMDB_TOKEN: 'secret-token', OMDB_KEY: 'secret-omdb' })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).not.toContain('secret-token');
+    expect(body).not.toContain('secret-omdb');
+    expect(JSON.parse(body)).toEqual({ ok: true, tmdbConfigured: true, omdbConfigured: true });
   });
 });
