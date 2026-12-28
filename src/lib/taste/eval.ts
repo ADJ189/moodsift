@@ -7,12 +7,16 @@
 import { rankCandidatesV2 } from './reference-v2.ts';
 import type { HoldoutMetrics, RatingSignal, RichCatalogItem, TasteUserContext } from './spec.ts';
 
-/** Evaluates Taste Engine v2 via deterministic holdout split on ratings. */
-export function evaluateHoldout(
-  catalog: readonly RichCatalogItem[],
+export interface RankedPrediction {
+  readonly key: string;
+  readonly matchPct: number;
+}
+
+/** Deterministic 3:1 holdout evaluator shared by v1 and v2 rankers. */
+export function evaluateHoldoutWith(
   ratings: readonly RatingSignal[],
-  baseQuiz: TasteUserContext['quiz'],
-  k = 10
+  k: number,
+  rankTrain: (train: RatingSignal[]) => readonly RankedPrediction[]
 ): HoldoutMetrics {
   const safeK = Math.max(1, Math.min(k, 50));
   if (ratings.length < 4) {
@@ -34,14 +38,7 @@ export function evaluateHoldout(
     }
   }
 
-  const ranked = rankCandidatesV2(catalog, {
-    quiz: { ...baseQuiz, era: 'any' },
-    ratings: train,
-    sliceSize: Math.max(safeK, catalog.length),
-    explorationCount: 0,
-  });
-
-  const holdoutRanked = ranked.filter((r) => holdoutMap.has(r.key));
+  const holdoutRanked = rankTrain(train).filter((r) => holdoutMap.has(r.key));
   const topK = holdoutRanked.slice(0, safeK);
   let relevantInTopK = 0;
   let dcg = 0;
@@ -77,4 +74,22 @@ export function evaluateHoldout(
     mae: holdoutRanked.length > 0 ? absErrSum / holdoutRanked.length : 0,
     k: safeK,
   };
+}
+
+/** Evaluates Taste Engine v2 via deterministic holdout split on ratings. */
+export function evaluateHoldout(
+  catalog: readonly RichCatalogItem[],
+  ratings: readonly RatingSignal[],
+  baseQuiz: TasteUserContext['quiz'],
+  k = 10
+): HoldoutMetrics {
+  const safeK = Math.max(1, Math.min(k, 50));
+  return evaluateHoldoutWith(ratings, safeK, (train) =>
+    rankCandidatesV2(catalog, {
+      quiz: { ...baseQuiz, era: 'any' },
+      ratings: train,
+      sliceSize: Math.max(safeK, catalog.length),
+      explorationCount: 0,
+    })
+  );
 }

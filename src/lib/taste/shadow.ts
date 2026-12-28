@@ -8,7 +8,7 @@
 import { RecommendationEngine } from '../engine.ts';
 import { keyOf } from '../media-key.ts';
 import type { CatalogItem, QuizAnswers, ScoredItem } from '../types.ts';
-import { evaluateHoldout } from './eval.ts';
+import { evaluateHoldout, evaluateHoldoutWith } from './eval.ts';
 import { rankCandidatesV2 } from './reference-v2.ts';
 import type { HoldoutMetrics, RatingSignal, RichCatalogItem, ScoredV2Item, TasteUserContext } from './spec.ts';
 
@@ -32,71 +32,23 @@ export function evaluateV1Holdout(
   baseQuiz: QuizAnswers,
   k = 10
 ): HoldoutMetrics {
-  const safeK = Math.max(1, Math.min(k, 50));
-  if (ratings.length < 4) {
-    return { evaluatedRatings: 0, precisionAtK: 0, ndcgAtK: 0, mae: 0, k: safeK };
-  }
-
   const catalogByKey = new Map<string, CatalogItem>();
   for (const item of catalog) {
     catalogByKey.set(keyOf(item), item);
   }
 
-  const train: { item: CatalogItem; rating: number }[] = [];
-  const holdout: RatingSignal[] = [];
-  const holdoutMap = new Map<string, number>();
-
-  for (let i = 0; i < ratings.length; i++) {
-    const r = ratings[i]!;
-    if (i % 4 === 3) {
-      holdout.push(r);
-      holdoutMap.set(r.key, r.value);
-    } else {
+  return evaluateHoldoutWith(ratings, k, (train) => {
+    const eng = new RecommendationEngine();
+    eng.processQuiz({ ...baseQuiz, era: 'any' });
+    for (const r of train) {
       const cat = catalogByKey.get(r.key);
-      if (cat) train.push({ item: cat, rating: r.value });
+      if (cat) eng.processResultRating(cat, r.value);
     }
-  }
-
-  const eng = new RecommendationEngine();
-  eng.processQuiz({ ...baseQuiz, era: 'any' });
-  for (const t of train) eng.processResultRating(t.item, t.rating);
-
-  const ranked = eng.getResults([...catalog], {});
-  const holdoutRanked = ranked.filter((r) => holdoutMap.has(keyOf(r)));
-  const topK = holdoutRanked.slice(0, safeK);
-
-  let relevantInTopK = 0;
-  let dcg = 0;
-  for (let i = 0; i < topK.length; i++) {
-    const actual = holdoutMap.get(keyOf(topK[i]!)) ?? 0;
-    if (actual >= 3.5) relevantInTopK += 1;
-    const rel = Math.max(0, actual - 2.5);
-    dcg += (Math.pow(2, rel) - 1) / Math.log2(i + 2);
-  }
-
-  const idealRels = holdout
-    .map((h) => Math.max(0, h.value - 2.5))
-    .sort((a, b) => b - a)
-    .slice(0, safeK);
-  let idcg = 0;
-  for (let i = 0; i < idealRels.length; i++) {
-    idcg += (Math.pow(2, idealRels[i]!) - 1) / Math.log2(i + 2);
-  }
-
-  let absErrSum = 0;
-  for (const r of holdoutRanked) {
-    const actual = holdoutMap.get(keyOf(r))!;
-    const predicted = 1 + (r.matchPct / 100) * 4;
-    absErrSum += Math.abs(predicted - actual);
-  }
-
-  return {
-    evaluatedRatings: holdoutRanked.length,
-    precisionAtK: topK.length > 0 ? relevantInTopK / topK.length : 0,
-    ndcgAtK: idcg > 0 ? dcg / idcg : 0,
-    mae: holdoutRanked.length > 0 ? absErrSum / holdoutRanked.length : 0,
-    k: safeK,
-  };
+    return eng.getResults([...catalog], {}).map((item) => ({
+      key: keyOf(item),
+      matchPct: item.matchPct,
+    }));
+  });
 }
 
 /** Converts a ScoredV2Item into ScoredItem so UI shelves remain unified. */
