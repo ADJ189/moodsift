@@ -1,4 +1,4 @@
-import { completeQuiz, expect, test, toResults } from './fixtures';
+import { completeQuiz, expect, selectSettingsTab, test, toResults } from './fixtures';
 import type { Page } from '@playwright/test';
 
 const KEY = 'cinematch-local-ai:v1';
@@ -6,7 +6,7 @@ const MODEL_HOSTS = /huggingface\.co|esm\.sh|cdn\.jsdelivr\.net|unpkg\.com/;
 
 async function openAiTab(page: Page) {
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
-  await page.getByRole('tab', { name: 'AI engine' }).click();
+  await selectSettingsTab(page, 'AI & Performance');
 }
 
 test.describe('local AI engine settings', () => {
@@ -58,9 +58,9 @@ test.describe('local AI engine settings', () => {
     // Not part of the appearance preferences.
     expect(await page.evaluate(() => localStorage.getItem('cinematch-appearance:v1') ?? '')).not.toContain('fastest');
 
-    await page.getByRole('tab', { name: 'Theme' }).click();
+    await selectSettingsTab(page, 'Appearance');
     await page.getByRole('radio', { name: /Velvet Rose/ }).click();
-    await page.getByRole('tab', { name: 'Advanced' }).click();
+    await selectSettingsTab(page, 'About & Advanced');
     await page.getByRole('button', { name: 'Reset all appearance' }).click();
     expect(JSON.parse((await page.evaluate((k) => localStorage.getItem(k), KEY)) ?? 'null').mode).toBe('fastest');
 

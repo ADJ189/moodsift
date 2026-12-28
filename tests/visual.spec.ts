@@ -38,5 +38,5 @@ test('settings drawer', async ({ page, mock }) => {
   await page.goto('/');
   await page.addStyleTag({ content: FREEZE });
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
-  await expect(page.locator('.appearance-panel')).toHaveScreenshot('drawer.png', { maxDiffPixelRatio: 0.02 });
+  await expect(page.locator('.stg-shell')).toHaveScreenshot('drawer.png', { maxDiffPixelRatio: 0.02 });
 });

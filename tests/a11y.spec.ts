@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { completeQuiz, expect, test, toResults } from './fixtures';
+import { completeQuiz, expect, mockSearchResults, selectSettingsTab, test, toResults } from './fixtures';
 
 // Automated checks catch a class of problems, not all of them — keyboard and
 // screen-reader review still matter. These guard against regressions.
@@ -20,30 +20,32 @@ const waitSettled = (page: import('@playwright/test').Page, selector: string) =>
 const settleFrames = (page: import('@playwright/test').Page) =>
   page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
+const serious = (r: Awaited<ReturnType<typeof scan>>) => r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+
 test('landing has no serious/critical axe violations in default dark and light', async ({ page, mock }) => {
   void mock;
   for (const mode of ['dark', 'light'] as const) {
     await page.addInitScript((m) => localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, mode: m })), mode);
     await page.goto('/');
-    await waitSettled(page, '.reveal'); // hero reveal animations must finish before sampling colours
+    await waitSettled(page, '.reveal');
     const r = await scan(page);
-    expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'), `${mode}: ${JSON.stringify(r.violations.map((v) => v.id))}`).toEqual([]);
+    expect(serious(r), `${mode}: ${JSON.stringify(r.violations.map((v) => v.id))}`).toEqual([]);
   }
 });
 
-test('appearance drawer and results have no serious/critical violations', async ({ page, mock }) => {
+test('settings shell and results have no serious/critical violations', async ({ page, mock }) => {
   void mock;
   await page.goto('/');
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
-  await waitSettled(page, '.appearance-panel'); // let the entrance animation finish — axe samples mid-fade colours otherwise
-  const drawer = await new AxeBuilder({ page }).include('.appearance-panel').withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(drawer.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'), JSON.stringify(drawer.violations.map((v) => v.id))).toEqual([]);
+  await waitSettled(page, '.stg-shell');
+  const drawer = await new AxeBuilder({ page }).include('.stg-shell').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(serious(drawer), JSON.stringify(drawer.violations.map((v) => v.id))).toEqual([]);
   await page.keyboard.press('Escape');
   await completeQuiz(page);
   await toResults(page);
-  await waitSettled(page, '.result-card'); // staggered card entrances must finish — axe samples mid-fade colours otherwise
+  await waitSettled(page, '.result-card');
   const r = await scan(page);
-  expect(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'), JSON.stringify(r.violations.map((v) => v.id))).toEqual([]);
+  expect(serious(r), JSON.stringify(r.violations.map((v) => v.id))).toEqual([]);
 });
 
 test('combined high contrast + large text + compact density has no horizontal overflow', async ({ page, mock }) => {
@@ -56,9 +58,6 @@ test('combined high contrast + large text + compact density has no horizontal ov
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
 });
 
-// ── Visual-direction surfaces: settings sections, search types, card types ──
-const serious = (r: Awaited<ReturnType<typeof scan>>) => r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-
 for (const mode of ['light', 'dark'] as const) {
   test(`every settings section has no serious/critical violations (${mode})`, async ({ page, mock }) => {
     void mock;
@@ -70,35 +69,43 @@ for (const mode of ['light', 'dark'] as const) {
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
-    const sections = ['Overview', 'Cards & layout', 'Search', 'Theme', 'Readability', 'Motion & performance', 'AI engine', 'Taste memory', 'Advanced'] as const;
+    const sections = [
+      'Profile & Taste',
+      'Appearance',
+      'Browsing',
+      'Discovery',
+      'Accessibility & Motion',
+      'AI & Performance',
+      'Privacy & Data',
+      'About & Advanced',
+    ] as const;
     for (const name of sections) {
-      const tab = page.getByRole('tab', { name });
-      await tab.click();
-      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      await selectSettingsTab(page, name);
+      const backBtn = page.getByRole('button', { name: /Sections/ });
+      if (!(await backBtn.isVisible())) {
+        await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+      }
       await settleFrames(page);
-      const r = await new AxeBuilder({ page }).include('.appearance-panel').withTags(['wcag2a', 'wcag2aa']).analyze();
+      const r = await new AxeBuilder({ page }).include('.stg-shell').withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(serious(r), `${mode} · ${name}: ${JSON.stringify(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 120)}`))}`).toEqual([]);
     }
     await page.keyboard.press('Escape');
   });
 }
 
-test('each search type has no serious/critical violations', async ({ page, mock }) => {
+test('unified SearchStage has no serious/critical violations', async ({ page, mock }) => {
   void mock;
-  test.setTimeout(120_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const { mockSearchResults } = await import('./fixtures');
   await mockSearchResults(page);
-  for (const searchType of ['grouped', 'compact', 'expanded', 'full-page']) {
-    await page.addInitScript((t) => localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, motion: 'off', particles: 'off', searchType: t })), searchType);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Search for a title', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Search for a title' }).fill('midnight');
-    await page.locator(searchType === 'full-page' ? '.search-full .result-card' : '.search-option').first().waitFor();
-    await settleFrames(page);
-    const r = await scan(page);
-    expect(serious(r), `${searchType}: ${JSON.stringify(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 120)}`))}`).toEqual([]);
-  }
+  await page.addInitScript(() => localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, motion: 'off', particles: 'off' })));
+  await page.goto('/search');
+  const input = page.getByRole('combobox', { name: 'Search for a title' });
+  await input.fill('midnight');
+  await input.press('Enter');
+  await page.locator('#search-stage-results .result-card').first().waitFor();
+  await settleFrames(page);
+  const r = await scan(page);
+  expect(serious(r), `SearchStage: ${JSON.stringify(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 120)}`))}`).toEqual([]);
 });
 
 test('each card type and design style has no serious/critical violations', async ({ page, mock }) => {

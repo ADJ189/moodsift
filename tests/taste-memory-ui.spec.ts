@@ -4,7 +4,7 @@ import { expect, openSettings, test } from './fixtures';
 test('backup files are bounded before reading; accepted Unicode files still reach preview', async ({ page, mock }) => {
   void mock;
   await page.goto('/');
-  await openSettings(page, 'Taste memory');
+  await openSettings(page, 'Profile & Taste');
   const input = page.getByLabel('Choose a taste-memory backup file');
   const card = page.locator('[data-tm-card]');
   const backup = JSON.stringify({
