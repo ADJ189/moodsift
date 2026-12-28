@@ -1,39 +1,24 @@
 {
   // The Worker name is also the workers.dev subdomain
-  // (https://moodsift.adj189.workers.dev). `wrangler deploy` matches on
-  // name, so a Worker with this name needs VITE_TMDB_TOKEN (and optionally
-  // VITE_OMDB_KEY) set as build variables of its own — renaming creates a
-  // new, unconfigured Worker rather than updating the old one.
+  // (https://moodsift.adj189.workers.dev). Configure runtime secrets via:
+  //   wrangler secret put TMDB_TOKEN   (or TMDB_KEY)
+  //   wrangler secret put OMDB_KEY     (optional)
+  //   wrangler secret put ALLOWED_ORIGINS (optional comma-separated origins)
   "name": "moodsift",
   "main": "worker/index.ts",
   "compatibility_date": "2026-01-01",
+  "upload_source_maps": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // The Worker must run before static-asset serving for every request:
-    //   - /models/* is the same-origin model-file relay implemented in
-    //     worker/index.ts + worker/model-proxy.ts; a future file in dist/models/
-    //     must not silently bypass the allow-list/redirect checks.
-    //   - HTML and other assets need the COOP/COEP and CSP headers that
-    //     worker/index.ts adds. Cloudflare otherwise serves a matching asset
-    //     directly without invoking the Worker, so those headers would be lost.
+    "not_found_handling": "single-page-application",
+    // The Worker runs before static-asset serving for every request so that:
+    //   - /api/tmdb/*, /api/omdb, /api/img/*, /api/health, and /models/* are
+    //     served exclusively by Worker relay handlers with allowlists + CORS;
+    //   - /wasm/*.wasm gets strict MIME, CORP, and immutable cache headers;
+    //   - HTML and assets receive COOP/COEP and CSP headers.
     "run_worker_first": true
   },
-  // OFF by default (v1.13.5). The frontend never calls POST /api/recommend —
-  // ranking is client-side and on-device AI runs in the browser — so leaving
-  // the Workers AI binding on only exposed an unauthenticated, quota-spending
-  // route. worker/index.ts answers 503 whenever env.AI is absent.
-  //
-  // To re-enable the optional server-side re-ranking pass, turn on BOTH of
-  // these (and the AI binding in the Cloudflare dashboard: Settings ->
-  // Bindings -> AI). The route refuses to run without the shared limiter:
-  //
-  // "ai": { "binding": "AI" },
-  // "ratelimits": [
-  //   { "name": "RECOMMEND_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
-  // ],
-  //
-  // Also set a spend/usage alert for Workers AI in the Cloudflare dashboard.
   "observability": {
     "enabled": true
   }

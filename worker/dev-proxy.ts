@@ -1,25 +1,23 @@
 // worker/dev-proxy.ts
 //
-// Vite development/preview middleware for the same-origin /models/ route.
-//
-// Why not Vite's built-in `server.proxy`? A proxy that forwards Hugging Face's
-// 3xx `Location` to the browser lets the browser follow the redirect directly
-// to the file-storage host, which is exactly the CORS dependency the production
-// Worker removes. This middleware calls the real worker/model-proxy.ts handler
-// instead, so local dev and preview use the same allow-list, redirect checks,
-// range handling and streaming logic as production.
-//
-// It is development tooling only. In production the request reaches
-// worker/index.ts via Cloudflare's static-asset routing.
+// Vite development/preview middleware calling the exact production Worker
+// handlers for /api/health, /api/tmdb/*, /api/omdb, /api/img/*, and /models/*.
+// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY, or legacy VITE_* keys)
+// stay strictly inside Node dev tooling and are never baked into dist/.
 
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
+import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
+import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
+import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
 type Next = (err?: unknown) => void;
 
-/** Copies Node request headers into the Fetch API shape used by the handler. */
+export interface DevProxySecrets extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {}
+
 function requestHeaders(req: IncomingMessage): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
@@ -33,11 +31,9 @@ function requestHeaders(req: IncomingMessage): Headers {
   return headers;
 }
 
-/** Streams a Fetch API body to the Node response with backpressure. */
 async function pump(body: ReadableStream<Uint8Array>, res: ServerResponse): Promise<void> {
   const reader = body.getReader();
   const onClose = (): void => {
-    // Only cancel for an aborted client, not for the normal close after end().
     if (!res.writableEnded) void reader.cancel().catch(() => {});
   };
   res.once('close', onClose);
@@ -61,48 +57,89 @@ async function pump(body: ReadableStream<Uint8Array>, res: ServerResponse): Prom
   }
 }
 
-async function modelMiddleware(req: IncomingMessage, res: ServerResponse, next: Next): Promise<void> {
-  const raw = req.url ?? '/';
-  let url: URL;
-  try {
-    url = new URL(raw, `http://${req.headers.host ?? 'localhost'}`);
-  } catch {
-    next();
-    return;
-  }
-  if (!url.pathname.startsWith(MODEL_PREFIX)) {
-    next();
-    return;
-  }
-
-  try {
-    const request = new Request(url, {
-      method: (req.method ?? 'GET').toUpperCase(),
-      headers: requestHeaders(req),
-    });
-    const response = await handleModelProxy(request, url);
-
-    res.statusCode = response.status;
-    response.headers.forEach((value, name) => res.setHeader(name, value));
-
-    if (request.method === 'HEAD' || !response.body) {
-      res.end();
+function makeMiddleware(env: DevProxySecrets) {
+  return async function workerProxyMiddleware(req: IncomingMessage, res: ServerResponse, next: Next): Promise<void> {
+    const raw = req.url ?? '/';
+    let url: URL;
+    try {
+      url = new URL(raw, `http://${req.headers.host ?? 'localhost'}`);
+    } catch {
+      next();
       return;
     }
-    await pump(response.body, res);
-  } catch (err) {
-    if (!res.headersSent) next(err);
-    else res.destroy(err instanceof Error ? err : new Error(String(err)));
-  }
+
+    const isHealth = url.pathname === '/api/health';
+    const isTmdb = url.pathname.startsWith(TMDB_PREFIX);
+    const isOmdb = url.pathname === OMDB_PATH;
+    const isImg = url.pathname.startsWith(IMAGE_PREFIX);
+    const isModel = url.pathname.startsWith(MODEL_PREFIX);
+
+    if (!isHealth && !isTmdb && !isOmdb && !isImg && !isModel) {
+      next();
+      return;
+    }
+
+    try {
+      const request = new Request(url, {
+        method: (req.method ?? 'GET').toUpperCase(),
+        headers: requestHeaders(req),
+      });
+
+      let response: Response;
+      if (isHealth) {
+        if (request.method === 'OPTIONS') {
+          response = handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+        } else {
+          const headers = new Headers({
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          applyCorsHeaders(headers, request, env);
+          const tmdbAuth = resolveTmdbAuth(env);
+          response = new Response(
+            request.method === 'HEAD'
+              ? null
+              : JSON.stringify({
+                  ok: true,
+                  tmdbConfigured: Boolean(tmdbAuth.token || tmdbAuth.apiKey),
+                  omdbConfigured: Boolean(resolveOmdbKey(env)),
+                }),
+            { status: 200, headers }
+          );
+        }
+      } else if (isTmdb) {
+        response = await handleTmdbProxy(request, url, env);
+      } else if (isOmdb) {
+        response = await handleOmdbProxy(request, url, env);
+      } else if (isImg) {
+        response = await handleImageProxy(request, url, env);
+      } else {
+        response = await handleModelProxy(request, url);
+      }
+
+      res.statusCode = response.status;
+      response.headers.forEach((value, name) => res.setHeader(name, value));
+
+      if (request.method === 'HEAD' || !response.body) {
+        res.end();
+        return;
+      }
+      await pump(response.body, res);
+    } catch (err) {
+      if (!res.headersSent) next(err);
+      else res.destroy(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
 }
 
-/** Registers the /models/ relay on both `vite` and `vite preview`. */
-export function modelProxyPlugin(): Plugin {
-  const install = (server: { middlewares: { use(fn: typeof modelMiddleware): void } }): void => {
-    server.middlewares.use(modelMiddleware);
+/** Registers same-origin Worker proxy handlers on both `vite` and `vite preview`. */
+export function modelProxyPlugin(secrets: DevProxySecrets = {}): Plugin {
+  const middleware = makeMiddleware(secrets);
+  const install = (server: { middlewares: { use(fn: typeof middleware): void } }): void => {
+    server.middlewares.use(middleware);
   };
   return {
-    name: 'moodsift-model-proxy',
+    name: 'moodsift-worker-proxy',
     configureServer: (server) => install(server),
     configurePreviewServer: (server) => install(server),
   };

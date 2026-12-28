@@ -12,7 +12,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 [![Build](https://img.shields.io/badge/build-Vite%208-7c5cf0?style=flat-square)](https://vitejs.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square)](https://www.typescriptlang.org)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](./LICENSE)
-[![No framework](https://img.shields.io/badge/framework-none-22d3ee?style=flat-square)](#tech-stack)
+[![Svelte 5](https://img.shields.io/badge/framework-Svelte%205-ff3e00?style=flat-square)](#tech-stack)
 [![Deploy](https://img.shields.io/badge/deploy-Cloudflare%20Workers-f38020?style=flat-square)](#deployment)
 
 </div>
@@ -66,7 +66,8 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ### Appearance — make it yours
 
-- **Settings workspace / Theme Studio** (Overview · Cards & layout · Search · Theme · Readability · Motion & performance · AI engine · Taste memory · Advanced). Pick a **card type** (Interactive, Poster gallery, Editorial, Compact), a **design style** (Cinematic, Minimal, Film journal, Glass, Neon noir) and a **search type** (Grouped, Compact, Expanded, Full page) independently, or start from a preset. These change presentation only. The theme tools: System/Dark/Light, 8 hand-tuned palettes (each with separate, contrast-checked dark and light maps), custom accent, 8 self-hosted font pairings, text size, line spacing, content width, density, poster size, card corners, results layout, motion profile, and particle level. Live preview, undo/redo, up to three saved looks, versioned export/import, and reset (appearance only — never ratings or watchlist).
+- **IMDb-style Search (`SearchStage`)** — search by title, **director**, **cast**, **genre multi-select**, year/decade range, min rating/votes, runtime ceiling, language, and sort order (`director:"Denis Villeneuve" genre:scifi year:2010-2024 rating>=8`). Filters sync to the URL, and local WASM fuzzy matching searches your history and watchlist.
+- **8-section schema-generated Settings (`SettingsShell`)** (Profile & Taste · Appearance · Browsing · Discovery · Accessibility & Motion · AI & Performance · Privacy & Data · About & Advanced) generated from `src/lib/settings-schema.ts`, with desktop preview rail, mobile drill-in pages, instant search, presets/looks, undo/redo, and appearance export/import (never touching ratings or watchlist).
 - **Command menu** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> or <kbd>/</kbd>) and shortcut help (<kbd>?</kbd>).
 - **Accessible by default.** Keyboard- and screen-reader-operable, axe-tested, WCAG AA text contrast across every palette, and Motion: Off always wins.
 
@@ -80,7 +81,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ### Privacy
 
-- **No tracking, no server account.** Network requests include TMDB/OMDb API calls and optional AI downloads. Runtime files are downloaded directly from public CDNs, whose hosts receive those requests; only model files are relayed through the app's own Worker. The local profile lives entirely in your browser's `localStorage`. Details in [PRIVACY.md](./PRIVACY.md).
+- **No tracking, no server account, no exposed API keys.** All TMDB, OMDb, image, WASM, and model requests flow through Moodsift's own Cloudflare Worker (`/api/tmdb/*`, `/api/omdb`, `/api/img/*`, `/wasm/*.wasm`, `/models/*`), keeping API keys strictly server-side as Worker secrets. On builds configured with `VITE_SENTRY_DSN`, optional anonymous crash-only Sentry diagnostics default ON outside localhost with a small first-run toast notice (`Keep on` / `Turn off`) and live opt-out under **Settings → Privacy & Data**. See [PRIVACY.md](./PRIVACY.md), [CREDITS.md](./CREDITS.md), and [docs/TELEMETRY_POLICY.md](./docs/TELEMETRY_POLICY.md).
 
 ## Screenshots
 
@@ -103,18 +104,21 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ## Tech stack
 
-Vanilla TypeScript + Vite. No framework. The UI is a handful of screens and a small pub-sub store (`src/lib/store.ts`) — not enough surface area to justify a compiler-driven framework, and it keeps the bundle small (the on-device AI worker and the hero particle canvas are separate, lazily-loaded chunks that most page loads never touch).
+Svelte 5 + Strict TypeScript 7 (`strict: true`) + Vite 8 (Rolldown / Oxc, Rust). Pure domain logic stays framework-agnostic in `src/lib/`, with optional SHA-256-verified Rust/WASM compute (`crates/moodsift-core/`, `1,040 B` gzipped) and seamless TypeScript fallback.
 
 | | |
 |---|---|
-| **Language** | TypeScript 7, `strict: true` |
+| **UI** | Svelte 5 (runes mode, Top Bar default layout + optional Sidebar / Compact dock) |
+| **Language** | TypeScript 7, `strict: true` + `svelte-check` |
+| **Compute** | Deterministic TS engine (`engine.ts`), Taste Engine v2 reference (`src/lib/taste/`), pure-Cargo Rust/WASM (`crates/moodsift-core/`) |
 | **Build** | Vite 8 (Rolldown / Oxc, Rust) |
-| **Lint** | oxlint (Rust, incl. `import` plugin) |
+| **Lint** | oxlint (Rust, 96 rules incl. `import` plugin) |
 | **Data** | [TMDB](https://www.themoviedb.org/documentation/api) (required), [OMDb](https://www.omdbapi.com/) (optional) |
+| **Diagnostics** | Optional, opt-out anonymous crash-only Sentry in the browser (`@sentry/svelte`, env-only `VITE_SENTRY_DSN`); native Cloudflare observability in the Worker |
 | **On-device AI** | [`@huggingface/transformers`](https://huggingface.co/docs/transformers.js) v4, model files via the same-origin `/models/` relay, Web Worker, WebGPU with a WASM fallback |
-| **Tests** | Playwright + axe across Chromium, WebKit and Firefox, desktop and mobile; Node/Bun unit tests (`tests/unit/`) for pure logic |
-| **Runtime** | Node 26 (canonical runtime for CI, Worker build/deploy, and Playwright matrix); Bun recommended locally for fast scripts and unit tests; at most 3 browser workers everywhere |
-| **Deploy target** | Cloudflare Workers (static assets + a small API Worker; built and deployed via Node/npm and Wrangler) |
+| **Tests** | Playwright + axe across Chromium, WebKit and Firefox, desktop and mobile; Node 26 / Bun unit, Chaos Monkey, perf-budget & hallmark suites (`tests/unit/`); Cargo + Clippy (`wasm32`) |
+| **Runtime** | Node 26 (canonical for CI, Worker deploy, Playwright); Bun recommended locally for fast scripts and unit tests |
+| **Deploy target** | Cloudflare Workers (Workers Static Assets + `/models/` relay) |
 
 ## Getting started
 
@@ -192,8 +196,9 @@ results flow, rating a result, movie/TV id collisions, library re-import
 semantics, compare, the command menu, keyboard/focus rules, profile storage
 and taste-memory controls, the local-AI policy/engine/integrity/diagnostics
 logic (including a 3 families × 2 backends × 4 modes × 7 device-profile
-matrix with injected fakes — no model is downloaded), the `/api/recommend`
-Worker route, the same-origin `/models/` proxy (allow-list, redirects,
+matrix with injected fakes — no model is downloaded), Worker isolation/CSP
+headers and null-body asset responses (the unused `/api/recommend` route was
+removed), the same-origin `/models/` proxy (allow-list, redirects,
 Range/HEAD, traversal rejection), viewport/zoom/forced-colors/reduced-motion
 behaviour, blocked and unreadable storage, and axe accessibility scans across
 every palette, card type, design style and search type.
@@ -213,7 +218,7 @@ typecheck, oxlint, and unit tests, then fans out to Lighthouse CI (`v13`) and
 five parallel Playwright runners (`chromium-desktop`, `chromium-mobile`,
 `firefox-desktop`, `webkit-desktop`, and `webkit-mobile`, with per-engine
 browser caching and at most 3 workers per runner). CodeQL scans
-`javascript-typescript` and `actions`.
+`javascript-typescript`, `actions`, and `rust`.
 
 ## Deployment
 
@@ -221,7 +226,7 @@ browser caching and at most 3 workers per runner). CodeQL scans
 npm run deploy   # builds, then runs `wrangler deploy` via Node/npm
 ```
 
-Moodsift deploys as a genuine Cloudflare Worker (`wrangler.jsonc` declares `main: worker/index.ts`), built and deployed with Node/npm and Wrangler (Node 26). The Worker serves the built `dist/` folder via Workers Static Assets and handles `/models/` plus the optional `/api/recommend`. `run_worker_first: true` keeps the Worker in front of static assets so `/models/` cannot be shadowed by a file in `dist/` and the COOP/COEP/CSP headers are actually applied to HTML and asset responses. Live at **https://moodsift.adj189.workers.dev/**.
+Moodsift deploys as a genuine Cloudflare Worker (`wrangler.jsonc` declares `main: worker/index.ts`), built and deployed with Node/npm and Wrangler (Node 26). The Worker serves the built `dist/` folder via Workers Static Assets and handles the `/models/` relay (the unused `/api/recommend` route and Worker Sentry SDK were removed — Worker errors stay in Cloudflare's native observability). `run_worker_first: true` keeps the Worker in front of static assets so `/models/` cannot be shadowed by a file in `dist/` and the COOP/COEP/CSP headers are actually applied to HTML and asset responses. Live at **https://moodsift.adj189.workers.dev/**.
 
 Set `VITE_TMDB_TOKEN` (and optionally `VITE_OMDB_KEY`) as **project variables** in the Cloudflare dashboard so they're present when `npm run build` runs; `.env` is gitignored and never committed.
 
@@ -231,70 +236,53 @@ The Worker's `name` in `wrangler.jsonc` (`moodsift`) is also the `workers.dev` s
 
 ## Architecture
 
-```
+```text
 src/
+  App.svelte         Svelte 5 shell (Top Bar default, optional Sidebar / Compact dock, History router)
+  state/             thin runes bridges: app, appearance, compare, profile, ui, workspace
+  components/        30 Svelte 5 components (landing, quiz, rating, results, search, settings, shell, modals, ui)
   lib/
-    tmdb.ts          live catalog — /discover/movie + /discover/tv, genre-mapped, era-classified,
-                      paginated on demand; also search/multi, /recommendations + /similar, and
-                      /watch/providers. Cached by request URL with in-flight de-duping
-    engine.ts        scoring model — quiz + calibration ratings + in-session result ratings
-                      → matchPct + reasons; era is a hard filter here
-    rating-pool.ts   builds the calibration list — ~75% genre-weighted to the quiz's mood
-    omdb.ts          optional secondary rating signal
-    letterboxd.ts    parses a Letterboxd ratings.csv export
-    imdb.ts          parses an IMDb ratings CSV export and detects which provider a file is from
-    profile.ts       local profile — identity, avatar, rating history, watchlist, taste-memory controls
-    profile-codec.ts versioned `MOODPROFILE|2|lz-utf16|…` compressed storage format (not encryption)
-    storage.ts       safe localStorage wrappers (storage can be blocked or full)
-    taste-memory-ui.ts Settings → Taste memory: status, pause, backup export/import, erase
-    media-key.ts     `movie:123` / `tv:123` identity used for ratings, watchlist, caches
-    store.ts         small pub-sub store — the entire "framework"
-    dom.ts           tiny element-builder helper
-    rating-ui.ts     shared watchlist-button and star-row builders
-    providers-ui.ts  shared watch-providers section (region select + provider row)
-    credits-ui.ts    shared cast/crew row builder
-    region.ts        streaming-availability region (manual override → locale guess)
-    appearance.ts    mode, palette, font, motion & layout preferences (validated, versioned, local)
-    settings-panel.ts the Settings workspace / Theme Studio (previews in settings-previews.ts)
-    card-ui.ts       shared pieces of a title card (type line, rating, quick actions)
-    fonts.ts         self-hosted font presets, loaded on demand
-    theme.ts, header.ts, icons.ts, toast.ts, command-palette.ts, compare.ts, ambient.ts, artwork.ts
-    llm.ts           main-thread wrapper for the on-device AI: timeouts, caching, status
-    ai-worker.ts     the on-device model — candidate list, staged load, smoke check, serial queue
-    ai-policy.ts     pure policy: model catalogue, eligibility, prompt and output checks
-    ai-settings.ts   the AI engine mode (own storage key, independent of appearance)
-    ai-engine.ts     decision logic for loading and recommending a model, with the environment injected so it is unit-tested in Node
-    ai-integrity.ts  streaming size + SHA-256 verification of model files against the manifest; pins every same-origin model request to the candidate's revision
-    sha256.ts        small streaming SHA-256
-    ai-diagnostics.ts, ai-diagnostics-ui.ts   "Test on this device" — pure report/classification logic, and its UI
-    app-version.ts   app version string for diagnostic reports (must match package.json)
-  screens/           landing, quiz, rating, results, search — one module each, lazily loaded except landing
-  components/        landing-carousel.ts — the landing page's popular-titles gallery (Pointer Events + CSS transforms)
-  data/              quiz questions, taste-calibration seed titles, ai-manifest.json (pinned model files + checksums)
-scripts/             generate-ai-manifest.mjs — regenerates/checks the AI model manifest
+    tmdb.ts          live catalog — /discover, search/multi, /recommendations, /similar, /watch/providers, credits
+    engine.ts        deterministic scoring engine (quiz + ratings → matchPct + reasons; era is HARD filter)
+    taste/           Taste Engine v2 TS reference/fallback (spec, features, reference-v2, eval)
+    wasm/            verifiedWasm.ts, wasmChecksums.ts, coreBridge.ts (lazy SHA-256-verified WASM bridge)
+    browser-profile.ts  6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe
+    sentry.ts, sentry-privacy.ts  optional, opt-out crash-only browser diagnostics (strict allowlist scrubber)
+    router.ts        History API router (deep links, Back/refresh restore)
+    resource-guard.ts   adaptive concurrency guard with OOM/timeout hysteresis
+    catalog-cache.ts schema-versioned TTL/LRU catalog cache
+    content-filters.ts  hard content & library filters (family-safe, runtime, studio, watched/unwatched)
+    link-resolver.ts TMDB / IMDb / Letterboxd URL parser (strict HTTPS allow-list)
+    query-parser.ts  local natural-language query parser → editable filter chips
+    mood-spaces.ts   Moods Spaces (Solo / Date / Friends / Family) & Edit Home shelf config
+    up-next.ts       Up Next queue, batch edit & smart Box Set grouping
+    adaptive-theme.ts   WCAG AA contrast guard for artwork-derived tints
+    settings-schema.ts  8-section schema-driven settings registry & Settings Search
+    omdb.ts, letterboxd.ts, imdb.ts, profile.ts, profile-codec.ts, storage.ts, media-key.ts, region.ts
+    appearance.ts, fonts.ts, theme.ts, icons.ts, toast.ts, a11y.ts, artwork.ts, fx.ts, ambient.ts
+    llm.ts, ai-worker.ts, ai-policy.ts, ai-settings.ts, ai-engine.ts, ai-integrity.ts, sha256.ts, ai-diagnostics.ts
+  data/              quiz questions, rating seed titles, ai-manifest.json
+crates/
+  moodsift-core/     pure-Cargo Rust/WASM crate (score, rank, eval, import, artwork, search; zero external crates)
+scripts/
+  build-wasm.mjs     pure-Cargo baseline + SIMD WASM builder, checksum updater, cargo test + clippy runner
+  build-e2e-nokey.mjs   cross-platform keyless E2E build wrapper
+  generate-ai-manifest.mjs  regenerates/checks pinned AI model manifest
 worker/
-  index.ts           Cloudflare Worker entry — serves dist/ via the ASSETS binding, routes
-                      /models/ to the model relay, handles POST /api/recommend (optional, off
-                      by default), and sets the COOP/COEP (`credentialless`) headers the
-                      on-device AI's multi-threaded WASM path needs
-  model-proxy.ts     same-origin model-file relay: pinned repo/revision allow-list, server-side
-                      redirect validation, GET/HEAD/Range streaming, no open-proxy behaviour
-  dev-proxy.ts       Vite dev/preview middleware that calls the same model-proxy handler
-public/              logo, favicons, app icons, social image
-assets/brand/        full-resolution logo masters (not served)
-design.md            portable design system and anti-slop rules
-docs/                Local-AI policy, Taste Memory, visual redesign spec, design audit,
-                     UI-framework evaluation, device/engine test matrix
-tests/               Playwright specs + fixtures.ts (mocked TMDB)
-tests/unit/          Node/Bun unit tests for pure modules (no browser)
-AGENTS.md            instructions for AI coding agents
+  index.ts           Cloudflare Worker entry — serves dist/ via ASSETS, routes /models/, stamps COOP/COEP/CSP
+  model-proxy.ts     same-origin pinned Hugging Face relay (allow-list, redirect checks, GET/HEAD/Range)
+  dev-proxy.ts       Vite dev/preview middleware wrapping worker/model-proxy.ts
+public/wasm/         moodsift_core.wasm & moodsift_core_simd.wasm (1,040 B gzipped each)
+tests/               Playwright E2E/a11y/matrix specs (workers: 3)
+tests/unit/          15 pure-logic suites (83 tests): engine, taste-v2, chaos-monkey, perf-budgets, hallmark, privacy
+.github/workflows/   ci.yml (Node 26 unit + build, path-filtered rust-wasm, audit), e2e.yml (5 Playwright runners), codeql.yml (JS/TS, actions, Rust), lighthouse.yml
 ```
 
-**The client-side engine is fully self-sufficient.** `worker/index.ts`'s `/api/recommend` route is an enhancement layer, not a dependency — nothing in `src/` calls it. It is same-origin only, size/shape-validated, redacts provider errors, and supports an optional per-IP rate limit (see the commented `ratelimits` example in `wrangler.jsonc`). It is **off by default**: the `ai` binding is commented out in `wrangler.jsonc`, the route returns 503 without it, and it fails closed without the shared rate limiter. To use it, turn the AI binding on in the Cloudflare dashboard (Settings → Bindings), not just in `wrangler.jsonc`.
+**Deterministic & self-sufficient.** All ranking runs client-side with zero required server compute; the former unused `/api/recommend` Worker route and Worker Sentry SDK were removed.
 
 ### Search vs. the quiz engine
 
-`search.ts` is deliberately not "results.ts with a search box." The quiz flow scores candidates against *this user's* stated preferences — right for "recommend me something", wrong for "what's actually similar to this title" or "what's this person's best work", since neither depends on who's asking. So similarity comes from TMDB's own data: `getSimilarTitles()` merges `/recommendations` with `/similar`, and `getPersonBestWork()` ranks a person's combined filmography by rating with a vote-count floor. None of this runs through `engine.ts`. Cast & crew (`getCredits()`) ties the two together; from the results modal, clicking a person closes the modal and opens the search screen already loaded on them (`store.openInSearch()`).
+`SearchScreen.svelte` uses TMDB's own `/recommendations`, `/similar`, and person credits — never `engine.ts`. Pasted TMDB/IMDb/Letterboxd links resolve locally via `link-resolver.ts`, and natural-language queries surface editable parsed filter chips via `query-parser.ts`.
 
 ### How recommendations stay fresh
 

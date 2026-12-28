@@ -2,11 +2,48 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased] — Worker proxies & CORS, Bun preload, Taste v2 shadow/WASM v3, IMDb-style SearchStage, 8-section Settings redo & docs overhaul
+
+### Added
+
+- **Unified Cloudflare Worker proxies & strict CORS** (`worker/cors.ts`, `worker/tmdb-proxy.ts`, `worker/omdb-proxy.ts`, `worker/image-proxy.ts`, `/api/health`, `/wasm/*.wasm` MIME/CORP/immutable headers in `worker/index.ts` and mirrored in `worker/dev-proxy.ts`): moves `TMDB_TOKEN`/`TMDB_KEY`/`OMDB_KEY` strictly server-side as Worker secrets (zero keys baked into `dist/`).
+- **Bun deterministic preload & strict lockfile parity** (`scripts/bun-preload.ts`, `bunfig.toml`, `tests/unit/preload-guard.test.ts`, upgraded `tests/unit/hallmark.test.ts`): blocks unexpected real network fetches in unit tests, stubs missing browser APIs, asserts exact `bun.lock` ↔ `package-lock.json` direct dependency version parity, and enforces zero `Bun.*` APIs in `src/`, `tests/`, and `scripts/*.mjs`.
+- **Taste Engine v2 shadow mode, WASM ABI v3 & auto-promotion** (`crates/moodsift-core/src/lib.rs`, `src/lib/wasm/engine-worker.ts`, `src/lib/wasm/coreBridge.ts`, `src/lib/taste/shadow.ts`, `dismissedKeys` in `src/lib/profile.ts`): batch typed-array scoring, fuzzy matching, DCG gain, Web Worker bridge with TS fallback, and auto-promotion with explicit v1 fallback toggle.
+- **IMDb-style structured SearchStage** (`src/components/search/{SearchStage,SearchInput,FilterChips,FacetSidebar,ResultShelves,SearchEmptyState}.svelte`, expanded `src/lib/query-parser.ts` and `src/lib/tmdb.ts`): director-specific search (`director:`, `getDirectorWork`), cast picker, genre multi-select, year/decade range, min rating/votes, runtime ceiling, language, sort order, URL-synced filters, local WASM fuzzy matches, optional Web Speech voice trigger, and local recent searches.
+- **8-section schema-generated Settings UI & small Sentry toast notice** (`src/components/settings/{SettingsShell,SettingsNav,SettingsPreviewStage,SettingsSectionView}.svelte`, `src/components/settings/controls/*`, `src/components/shell/TelemetryNotice.svelte`): replaces the 1,669-line monolith drawer, adds `adaptiveTint`, `compactMode`, and `engineVersion` inside `cinematch-appearance:v1`, migrates legacy `searchType: 'compact'` → `density: 'compact'`, migrates `src/lib/region.ts` to `storage.ts`, and adds a small toast-style first-run Sentry notice (no banner).
+- **CompressZ-inspired standards & docs** (`.node-version`, `.nvmrc`, `STANDARDS.md`, `LIMITATIONS.md`, `ACCESSIBILITY.md`, `docs/TELEMETRY_POLICY.md`): rewritten `CREDITS.md` with attribution tables and free-API self-hosting guide, updated `design.md` for Svelte 5, updated `PRIVACY.md`, `SECURITY.md`, `AGENTS.md`, `docs/`.
+
+### Removed
+
+- `src/components/search/SearchScreen.svelte` (replaced by modular `SearchStage` components).
+- `src/components/settings/SettingsDrawer.svelte` and `src/components/settings/SettingsPreviews.svelte` (replaced by 8-section schema-generated Settings components).
+- `docs/ui-framework-evaluation.md` and `docs/visual-redesign-spec.md` (obsolete pre-Svelte docs).
+
+### On Hold
+
+- Jellyfin full library/collections/Box Sets/Smart Collections/Server Connect integration deferred for a later milestone.
+
+## [Unreleased] — Svelte 5 migration, crash-only Sentry, browser engine profiles, Taste Engine v2 (Rust/WASM), Chaos Monkey & Phase 0–5 foundation
+
+### Added
+
+- **Svelte 5 forward-port & Top Bar default shell** (`src/App.svelte`, 29 `src/components/**/*.svelte` components, 5 `src/state/*.svelte.ts` runes bridges, `src/components/shell/TopNavBar.svelte`, `src/styles/liquid-glass.css`), with optional Zen-style Sidebar (`SpatialSidebar.svelte`) and Compact dock.
+- **6-profile Browser Engine Optimization layer** (`src/lib/browser-profile.ts`): Blink/WebKit/Gecko × Desktop/Mobile profiles with auto-detect, iOS WebKit forcing, manual override (`browserEngine`), CSS variables for Liquid Glass blur/saturation/scrollbars/hover/overscroll, and zero-network WASM SIMD probe.
+- **Anonymous crash-only Sentry** (`src/lib/sentry.ts`, `src/lib/sentry-privacy.ts`): `@sentry/svelte` (env-only `VITE_SENTRY_DSN`), default ON outside localhost preview, live opt-out toggle in Settings (`cinematch-telemetry:v1`), zero Session Replay, zero DOM/fetch/XHR/console breadcrumbs, strict allowlist `beforeSend`, and honest payload-vs-socket-IP disclosure in `PRIVACY.md`.
+- **Taste Engine v2 + single Rust/WASM crate** (`src/lib/taste/{spec,features,reference-v2,eval}.ts`, `crates/moodsift-core/`, `scripts/build-wasm.mjs`, `src/lib/wasm/{verifiedWasm,wasmChecksums,coreBridge}.ts`): expanded genre taxonomy, two-vector Rocchio online learning, MMR diversity, ~2/24 seeded labelled exploration slice, holdout evaluation, pure-Cargo baseline + SIMD `.wasm` (`1,040 B` gz) with SHA-256 allowlist verification.
+- **Phase 2–4 pure domain modules**: Adaptive Resource Guard (`resource-guard.ts`), TTL/LRU `BoundedCatalogCache` (`catalog-cache.ts`), hard content/library filters incl. Jellyfin watched/unwatched/studio/cert facets (`content-filters.ts`), Metrolist URL link resolver (`link-resolver.ts`), local natural-language query parser (`query-parser.ts`), History API router (`router.ts`), Zen Moods Spaces + Limusic Edit Home (`mood-spaces.ts`), Up Next batch queue + Jellyfin Box Set grouping (`up-next.ts`), WCAG-guarded adaptive artwork tint (`adaptive-theme.ts`), 8-section schema-driven Settings registry with search (`settings-schema.ts`), and `src/state/workspace.svelte.ts`.
+- **Unit, Chaos Monkey, Perf & Hallmark suites** (`tests/unit/`): expanded to 18 files / 93 tests (`bun test tests/unit` and `npm run test:unit`), plus 8 Rust tests & strict `clippy --target wasm32-unknown-unknown -- -D warnings`.
+
+### Removed
+
+- Deleted unused `/api/recommend` Worker route and commented bindings (`worker/index.ts`, `wrangler.jsonc`).
+- Deleted 19 dead legacy vanilla UI files (`src/screens/*.ts`, `header.ts`, `command-palette.ts`, `card-ui.ts`, `credits-ui.ts`, `providers-ui.ts`, `rating-ui.ts`, `settings-panel.ts`, `settings-previews.ts`, `taste-memory-ui.ts`, `ai-diagnostics-ui.ts`, `compare.ts`, `match-ui.ts`, `dom.ts`, `landing-carousel.ts`).
+
 ## [Unreleased] — Dependency updates, Node/Bun unit tests, CI optimization, and CodeQL
 
 ### Added
 
-- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript` and `actions` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule, with PR concurrency cancellation.
+- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript`, `actions`, and `rust` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule, with PR concurrency cancellation.
 - **Node/Bun pure-logic unit suite** (`tests/unit/*.test.ts`): replaced the old pure-logic suite with 8 `node:test` + `node:assert/strict` files (47 tests) running natively on both Bun (`bun test tests/unit`) and Node 26 (`npm run test:unit`).
 - **E2E build scripts** (`package.json`, `scripts/build-e2e-nokey.mjs`): `build:e2e` and a cross-platform keyless wrapper `build:e2e:nokey` that explicitly clears `VITE_TMDB_KEY` and `VITE_TMDB_TOKEN` even if set in a local `.env`.
 

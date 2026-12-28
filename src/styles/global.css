@@ -279,9 +279,17 @@ img {
 :root[data-motion='off'] .quiz-option,
 :root[data-motion='off'] .result-card,
 :root[data-motion='off'] .featured,
-:root[data-motion='off'] .modal-card {
+:root[data-motion='off'] .modal-card,
+:root[data-motion='off'] .toast {
   animation-name: fade-only !important;
   transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion]) .toast {
+    animation-name: fade-only;
+    transform: none;
+  }
 }
 :root[data-motion='off'] .btn-primary,
 :root[data-motion='off'] .skeleton {

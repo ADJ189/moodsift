@@ -104,6 +104,14 @@
   border: 1px solid var(--border);
 }
 
+/* Keep the sticky rating CTA above the floating mobile glass dock. */
+@media (max-width: 860px) {
+  .rating-footer {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    z-index: calc(var(--z-header) + 1);
+  }
+}
+
 .rating-count {
   font-family: var(--font-mono);
   font-size: 0.8125rem;

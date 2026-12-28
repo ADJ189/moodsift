@@ -25,7 +25,10 @@ export interface Mock {
 
 export async function mockTmdb(page: Page): Promise<Mock> {
   const mock: Mock = { failTitles: new Set() };
-  await page.route('**/api.themoviedb.org/**', async (route: Route) => {
+  await page.route('**/api/health', (route: Route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, tmdbConfigured: true, omdbConfigured: false }) })
+  );
+  await page.route('**/api/tmdb/**', async (route: Route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -42,7 +45,8 @@ export async function mockTmdb(page: Page): Promise<Mock> {
     }
     return json({ page: 1, results: [], genres: [], credits: { cast: [], crew: [] } });
   });
-  await page.route('**/image.tmdb.org/**', (r) => r.fulfill({ status: 404 }));
+  await page.route('**/api/omdb**', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"omdb-not-configured"}' }));
+  await page.route('**/api/img/**', (r) => r.fulfill({ status: 404 }));
   return mock;
 }
 
@@ -50,10 +54,8 @@ export async function mockTmdb(page: Page): Promise<Mock> {
 export async function completeQuiz(page: Page): Promise<void> {
   await page.getByRole('button', { name: /find my next watch|get fresh picks/i }).click();
   for (let i = 0; i < 7; i++) {
-    const option = page.locator('.quiz-option').first();
-    await option.waitFor();
-    await option.click();
-    await page.waitForTimeout(450);
+    await expect(page.locator('.quiz-step-label')).toContainText(`Question ${i + 1} of 7`);
+    await page.locator('.quiz-option').first().click();
   }
   await page.locator('.rating-grid').waitFor({ timeout: 10_000 });
 }
@@ -69,8 +71,7 @@ export async function rateCards(page: Page, n: number): Promise<void> {
 export async function toResults(page: Page): Promise<void> {
   await rateCards(page, 4);
   await page.locator('.rating-footer .btn-primary').click();
-  // drawLoading() uses `.result-card.skeleton-card`; wait for real results instead.
-  await page.locator('.results-body .result-card:not(.skeleton-card)').first().waitFor({ timeout: 15_000 });
+  await page.locator('.result-card:not(.skeleton-card)').first().waitFor({ timeout: 15_000 });
 }
 
 export const test = base.extend<{ mock: Mock }>({
@@ -86,7 +87,7 @@ export { expect };
  * takes precedence for the two search endpoints only. */
 export async function mockSearchResults(page: Page, opts: { delayMs?: number; fail?: boolean; empty?: boolean } = {}): Promise<{ calls: string[] }> {
   const calls: string[] = [];
-  await page.route(/api\.themoviedb\.org\/3\/search\/(multi|person)/, async (route: Route) => {
+  await page.route(/\/api\/tmdb\/search\/(multi|person)/, async (route: Route) => {
     const url = new URL(route.request().url());
     calls.push(`${url.pathname}?${url.searchParams.get('query') ?? ''}`);
     if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
@@ -113,10 +114,17 @@ export async function mockSearchResults(page: Page, opts: { delayMs?: number; fa
   return { calls };
 }
 
+/** Switches to a Settings tab, backing out of mobile drill-in first if needed. */
+export async function selectSettingsTab(page: Page, section: string): Promise<void> {
+  const backBtn = page.getByRole('button', { name: /Sections/ });
+  if (await backBtn.isVisible()) await backBtn.click();
+  await page.getByRole('tab', { name: section, exact: true }).click();
+}
+
 /** Opens the Settings workspace, optionally on a section tab. */
 export async function openSettings(page: Page, section?: string): Promise<void> {
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
-  if (section) await page.getByRole('tab', { name: section }).click();
+  if (section) await selectSettingsTab(page, section);
 }
 
 /** "Saved looks" and other secondary controls live in closed disclosures. */

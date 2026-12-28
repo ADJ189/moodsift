@@ -10,15 +10,16 @@ For humans: see [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What Moodsift is
 
-Moodsift (`v1.14.2`) is a framework-free movie and TV recommendation web app. A
+Moodsift (`v1.14.2`) is a Svelte 5 movie and TV recommendation web app. A
 7-question adaptive quiz plus a few ratings feeds a **deterministic, client-side
 scoring engine** over live TMDB catalog data. An optional on-device AI Web
 Worker only rewords the rule-based explanation text — it never selects or
-reorders titles. There are no accounts, no analytics, no cookies, and no
-server-side user data.
+reorders titles. There are no accounts, no behavioral analytics, no Session
+Replay, no cookies, and no server-side user data (only optional, opt-out
+anonymous crash-only Sentry diagnostics when `VITE_SENTRY_DSN` is set).
 
 - **Live:** <https://moodsift.adj189.workers.dev/>
-- **Stack:** Strict TypeScript (`typescript` 7.1 native compiler) + Vite 8.4 (Rolldown/Oxc, Rust), zero UI framework. Lint: `oxlint` 1.99 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
+- **Stack:** Svelte 5 + Strict TypeScript (`typescript` 7.1 native compiler + `svelte-check` via `@sveltejs/ts-content-mapper`) + Vite 8.4 (Rolldown/Oxc, Rust). Lint: `oxlint` 1.99 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
 - **Deploy target:** Real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`, Workers Static Assets) — *not* Cloudflare Pages. Do not rename the Worker (`"name": "moodsift"` is the `workers.dev` subdomain; renaming creates a new, unconfigured Worker).
 
 ## Quick start & canonical toolchains
@@ -35,10 +36,12 @@ cp .env.example .env                 # VITE_TMDB_TOKEN (or VITE_TMDB_KEY) for li
 
 # Local dev & checks (prefer Bun locally for speed)
 bun run dev                          # Vite dev server on :5173 (mounts /models/ proxy)
-bun run typecheck                    # tsc --noEmit (covers src/, worker/, tests/, configs)
+bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
-bun run build                        # tsc --noEmit && vite build → dist/
-bun test tests/unit                  # fast local unit runner (~200 ms, 8 files / 47 tests)
+bun run build                        # npm run typecheck && vite build → dist/
+bun test tests/unit                  # fast local unit, chaos, perf & hallmark runner (~350 ms, 18 files / 93 tests with scripts/bun-preload.ts)
+npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (baseline + SIMD + SHA-256 allowlist)
+npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
 npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts`
@@ -80,20 +83,28 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 4. `bun test tests/unit` and/or `npm run test:unit` — all pure-logic unit tests pass. Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax (e.g., constructor parameter properties) so Node 26's native strip-only runner works with zero flags.
 5. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 
-What CI actually runs (`.github/workflows/ci.yml` + `.github/workflows/codeql.yml`):
+What CI actually runs (independent workflows mirroring CompressZ):
 
-- Primary `build` job (Node 26): `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, `npm audit --audit-level=high`, `typecheck`, `oxlint`, `test:unit`, and single-pass builds for `dist/`, `dist-e2e/`, and `dist-e2e-nokey/` uploaded as artifacts.
-- Parallel fan-out reusing those artifacts (`PLAYWRIGHT_SKIP_BUILD=1`):
-  - `lighthouse` (`treosh/lighthouse-ci-action` v13, SHA-pinned, `./lighthouserc.json`).
-  - 5 Playwright engine jobs: `chromium-desktop`, `chromium-mobile`, `firefox-desktop`, `webkit-desktop`, `webkit-mobile` (`workers: 3` each, per-browser cache via `actions/cache@v6`). `firefox-mobile` runs locally via `test:engines` / `test:devices` / `test:matrix`.
-  - Use direct `./node_modules/.bin/*` invocations in workflows (no `npx`) and keep `--ignore-scripts` on CI `npm ci` calls.
-- `codeql.yml`: scans `javascript-typescript` and `actions` (`build-mode: none`) on pushes/PRs to `main` and weekly.
-- `lighthouse.yml`: manual `workflow_dispatch` only (push/PR Lighthouse runs live in `ci.yml`).
+- `ci.yml` (`CI`): three parallel jobs (Node 26, `persist-credentials: false`):
+  - `lint-and-typecheck` (`Lint, typecheck & build`): `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, runs `typecheck`, `oxlint`, and `node --test --test-reporter=tap tests/unit/*.test.ts` (`>= 80` passing) **in parallel** so every check reports even if another fails, then builds `dist/`.
+  - `rust-wasm` (`Rust WASM tests & clippy`): PR path-filtered for `crates/`, `scripts/build-wasm.mjs`, `public/wasm/`, `src/lib/wasm/`, `package.json`, and `ci.yml`; SHA-pinned `dtolnay/rust-toolchain`, `actions/cache@v6`, runs `npm run test:rust` and `node --test tests/unit/taste-v2.test.ts`.
+  - `dependency-audit` (`Dependency advisory gate`): `npm audit --audit-level=high`.
+- `e2e.yml` (`E2E`): independent of `ci.yml` (runs even if unit tests fail).
+  - `build` (`Build dist bundle`): builds `dist-e2e/` (`VITE_TMDB_KEY=test-fixture-key`) and `dist-e2e-nokey/` once and uploads `e2e-dist`.
+  - `playwright` (`Playwright (${{ matrix.name }})`): 5 matrix jobs (`chromium-desktop`, `chromium-mobile`, `webkit-desktop`, `webkit-mobile`, `firefox-desktop`) reusing `e2e-dist` (`PLAYWRIGHT_SKIP_BUILD=1`, `--workers=3`, per-browser cache via `actions/cache@v6`, direct `./node_modules/.bin/*` invocations with no `npx`). `firefox-mobile` runs locally via `test:engines` / `test:devices` / `test:matrix`.
+- `lighthouse.yml` (`Lighthouse CI`): independent of `ci.yml`; builds `dist/` and runs SHA-pinned `treosh/lighthouse-ci-action` v13 against `./lighthouserc.json`.
+- `codeql.yml` (`CodeQL`): scans `javascript-typescript`, `actions`, and `rust` (`build-mode: none`, `queries: security-extended`) on pushes/PRs to `main`, weekly, and `workflow_dispatch`.
 - Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
 
 **PowerShell / Windows notes:** Do not use `&&` / `||` chaining or POSIX flags in PowerShell 5.1; use `;` with `$LASTEXITCODE` checks. Set env vars via `$env:VAR='value'` (e.g., `$env:VITE_TMDB_KEY='test-fixture-key'; npm run build:e2e`, `$env:PLAYWRIGHT_SKIP_BUILD='1'`). Playwright's `webServer` `env` block handles cross-platform vars automatically.
 
-## Repository map
+## Repository map (Phase 0–5 additions)
+
+- **Svelte 5 Shell & Runes Bridges:** `src/App.svelte`, `src/components/**/*.svelte` (30 components incl. `TopNavBar.svelte` default, optional `SpatialSidebar.svelte` & compact dock), `src/state/{app,appearance,compare,profile,ui,workspace}.svelte.ts`.
+- **Browser Profiles & Telemetry:** `src/lib/browser-profile.ts` (6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe), `src/lib/sentry.ts` (`@sentry/svelte`, env-only DSN, default-ON crash-only, live opt-out), `src/lib/sentry-privacy.ts` (CompressZ-style strict allowlist scrubber).
+- **Taste Engine v2 & Rust/WASM:** `src/lib/taste/{spec,features,reference-v2,eval}.ts`, `crates/moodsift-core/` (`score`, `rank`, `eval`, `import`, `artwork`, `search`), `scripts/build-wasm.mjs`, `src/lib/wasm/{verifiedWasm,wasmChecksums,coreBridge}.ts` (`1,040 B` gzipped).
+- **Phase 2–4 Domain Modules:** `src/lib/resource-guard.ts`, `src/lib/catalog-cache.ts`, `src/lib/content-filters.ts`, `src/lib/link-resolver.ts`, `src/lib/query-parser.ts`, `src/lib/router.ts`, `src/lib/mood-spaces.ts`, `src/lib/up-next.ts`, `src/lib/adaptive-theme.ts`, `src/lib/settings-schema.ts`.
+- **Unit, Chaos, Perf & Hallmark Suites:** `tests/unit/` (18 files / 93 tests incl. `chaos-monkey.test.ts`, `perf-budgets.test.ts`, `taste-v2.test.ts`, `phase2-3-4.test.ts`, `browser-profile.test.ts`, `sentry-privacy.test.ts`, `hallmark.test.ts`, `worker-proxies.test.ts`, `preload-guard.test.ts`, `search-facets.test.ts`).
 
 ```
 index.html                      HTML shell + theme-color split meta
@@ -104,11 +115,17 @@ tsconfig.json                   strict TS 7, allowImportingTsExtensions, noEmit,
 .oxlintrc.json                  oxlint plugins: typescript, unicorn, oxc, import
 lighthouserc.json               Lighthouse CI assertions
 worker/
-  index.ts                      Worker entry: ASSETS + COOP/COEP + CSP + /models/ + optional /api/recommend
+  index.ts                      Worker entry: ASSETS + COOP/COEP + CSP + /api/* + /wasm/*.wasm + /models/
+  cors.ts                       strict CORS origin validator + preflight handler
+  tmdb-proxy.ts                 same-origin allowlisted TMDB v3 relay (TMDB_TOKEN/TMDB_KEY Worker secrets)
+  omdb-proxy.ts                 optional same-origin OMDb relay (OMDB_KEY Worker secret)
+  image-proxy.ts                same-origin allowlisted TMDB artwork relay (/api/img/{size}/{file})
   model-proxy.ts                strict same-origin Hugging Face relay (allow-listed repos + 40-char SHAs)
-  dev-proxy.ts                  Vite dev/preview middleware wrapping worker/model-proxy.ts
+  dev-proxy.ts                  Vite dev/preview middleware wrapping all Worker relays
 scripts/
-  build-e2e-nokey.mjs           cross-platform keyless build wrapper (clears VITE_TMDB_KEY/TOKEN)
+  bun-preload.ts                deterministic Bun preload (env defaults, fetch guard, DOM stubs)
+  build-e2e-nokey.mjs           cross-platform keyless build wrapper (sets VITE_TMDB_DISABLED/VITE_OMDB_DISABLED)
+  build-wasm.mjs                pure-Cargo Rust/WASM build + SHA-256 allowlist generator
   generate-ai-manifest.mjs      regenerates/verifies src/data/ai-manifest.json from upstream HF commits
 src/
   main.ts                       app bootstrap
@@ -190,7 +207,7 @@ Architecture section, update `README.md` (and this map) in the same change.
 
 ## Hard constraints (do not violate)
 
-1. **No framework, no new UI dependency.** Build UI with `el()` from `src/lib/dom.ts` and shared markup modules in `src/lib/*-ui.ts`. State lives in `src/lib/store.ts`.
+1. **Svelte 5 runes architecture, zero React.** Build UI with Svelte 5 components under `src/components/` and runes state bridges under `src/state/*.svelte.ts`. Keep pure domain modules in `src/lib/` free of Svelte imports and Node 26 strip-only safe (explicit `.ts` extensions on relative runtime imports).
 2. **Strict TypeScript, zero new `any`.** `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch` are on. Don't add casts beyond the existing isolated worker boundaries.
 3. **Shared markup goes in `src/lib/*-ui.ts`** whenever more than one screen uses it (`providers-ui.ts`, `credits-ui.ts`, `rating-ui.ts`, `card-ui.ts`, `match-ui.ts`, `taste-memory-ui.ts`).
 4. **Deterministic ranking.** `src/lib/engine.ts` owns all scoring and ordering. On-device AI only rewords supplied rule-based reasons.

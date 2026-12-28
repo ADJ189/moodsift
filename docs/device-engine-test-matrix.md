@@ -33,7 +33,7 @@ npm test               # chromium-desktop + chromium-mobile, every spec
 npm run test:devices   # tablet, 320 px, landscape, webkit-mobile, firefox-mobile
 npm run test:engines   # webkit-desktop/mobile, firefox-desktop/mobile
 npm run test:matrix    # all nine projects (slow; release check)
-bun test tests/unit    # 47 pure-logic unit tests locally (Node CI: `npm run test:unit`)
+bun test tests/unit    # 93 pure-logic unit tests locally (with scripts/bun-preload.ts; Node CI: `npm run test:unit`)
 npm run test:visual    # opt-in screenshots; baselines are not committed
 ```
 

@@ -1,29 +1,61 @@
-import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { defineConfig, loadEnv } from 'vite';
 import { modelProxyPlugin } from './worker/dev-proxy.ts';
 
-export default defineConfig({
-  // /models/ must be handled server-side in dev and preview too. The plugin
-  // calls worker/model-proxy.ts (the production handler), so the browser never
-  // receives a Hugging Face redirect to follow directly.
-  plugins: [modelProxyPlugin()],
-  build: {
-    target: 'es2022',
-    sourcemap: true,
-    rollupOptions: {
-      output: {
-        // Keep the optional in-browser LLM module in its own chunk so it
-        // never ships to users who don't opt into it.
-        manualChunks(id) {
-          if (id.includes('src/lib/llm.ts')) return 'llm';
-          if (id.includes('src/lib/ambient.ts')) return 'ambient';
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const sentryAuthToken = env.SENTRY_AUTH_TOKEN || process.env.SENTRY_AUTH_TOKEN;
+  const sentryRelease = env.VITE_SENTRY_RELEASE || process.env.VITE_SENTRY_RELEASE || `moodsift@${pkg.version}`;
+  const proxySecrets = {
+    TMDB_TOKEN: env.TMDB_TOKEN || process.env.TMDB_TOKEN || env.VITE_TMDB_TOKEN || process.env.VITE_TMDB_TOKEN,
+    TMDB_KEY: env.TMDB_KEY || process.env.TMDB_KEY || env.VITE_TMDB_KEY || process.env.VITE_TMDB_KEY,
+    OMDB_KEY: env.OMDB_KEY || process.env.OMDB_KEY || env.VITE_OMDB_KEY || process.env.VITE_OMDB_KEY,
+    ALLOWED_ORIGINS: env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGINS,
+  };
+
+  return {
+    // /api/* and /models/* run through the exact production Worker handlers in
+    // dev and preview, keeping secrets server-side and off client bundles.
+    plugins: [
+      svelte(),
+      modelProxyPlugin(proxySecrets),
+      ...(command === 'build' && sentryAuthToken
+        ? [
+            sentryVitePlugin({
+              org: 'adj189',
+              project: 'moodsift-frontend',
+              authToken: sentryAuthToken,
+              release: { name: sentryRelease },
+              sourcemaps: {
+                filesToDeleteAfterUpload: ['./dist/**/*.map'],
+              },
+            }),
+          ]
+        : []),
+    ],
+    build: {
+      target: 'es2022',
+      sourcemap: 'hidden',
+      rollupOptions: {
+        output: {
+          // Keep the optional in-browser LLM module in its own chunk so it
+          // never ships to users who don't opt into it.
+          manualChunks(id) {
+            if (id.includes('src/lib/llm.ts')) return 'llm';
+            if (id.includes('src/lib/ambient.ts')) return 'ambient';
+          },
         },
       },
     },
-  },
-  server: {
-    port: 5173,
-  },
-  preview: {
-    port: 4173,
-  },
+    server: {
+      port: 5173,
+    },
+    preview: {
+      port: 4173,
+    },
+  };
 });

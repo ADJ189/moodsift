@@ -1,0 +1,528 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import { keyOf } from '../../lib/media-key';
+  import { historyAsCatalogItems } from '../../lib/profile';
+  import { parseNaturalQuery, type ParsedSearchChip, type SearchSort } from '../../lib/query-parser';
+  import { safeGet, safeSet } from '../../lib/storage';
+  import {
+    discoverByFacets,
+    getCredits,
+    getDirectorWork,
+    getGenreList,
+    getPersonBestWork,
+    getPersonDetails,
+    getSimilarTitles,
+    getTitleDetails,
+    personImageUrl,
+    posterUrl,
+    searchDirectors,
+    searchMulti,
+    searchPeople,
+    tmdbDetailsUrl,
+    type TmdbGenreOption,
+  } from '../../lib/tmdb';
+  import type { CatalogItem, Credits, PersonDetails, PersonSummary } from '../../lib/types';
+  import { fuzzyMatchBatch } from '../../lib/wasm/coreBridge';
+  import { appState } from '../../state/app.svelte';
+  import CreditsRail from '../ui/CreditsRail.svelte';
+  import PosterImage from '../ui/PosterImage.svelte';
+  import WatchlistButton from '../ui/WatchlistButton.svelte';
+  import WatchProviders from '../ui/WatchProviders.svelte';
+  import FacetSidebar from './FacetSidebar.svelte';
+  import FilterChips from './FilterChips.svelte';
+  import ResultShelves from './ResultShelves.svelte';
+  import SearchEmptyState from './SearchEmptyState.svelte';
+  import SearchInput from './SearchInput.svelte';
+
+  const RECENT_KEY = 'cinematch-recent-searches:v1';
+  const MAX_RECENT = 6;
+
+  type Phase = 'idle' | 'loading' | 'ready' | 'empty' | 'error' | 'offline' | 'config-error';
+
+  let query = $state('');
+  let format = $state<'both' | 'movie' | 'tv'>('both');
+  let selectedGenreIds = $state<number[]>([]);
+  let yearFrom = $state('');
+  let yearTo = $state('');
+  let minRating = $state(0);
+  let minVotes = $state(0);
+  let maxRuntimeMin = $state(0);
+  let language = $state('');
+  let sort = $state<SearchSort>('relevance');
+  let selectedDirector = $state<PersonSummary | null>(null);
+  let selectedCast = $state<PersonSummary | null>(null);
+
+  let genres = $state<TmdbGenreOption[]>([]);
+  let phase = $state<Phase>('idle');
+  let errorMessage = $state('');
+  let titles = $state<CatalogItem[]>([]);
+  let people = $state<PersonSummary[]>([]);
+  let localMatches = $state<CatalogItem[]>([]);
+  let recentSearches = $state<string[]>(loadRecents());
+
+  let detailTitle = $state<CatalogItem | null>(null);
+  let detailCredits = $state<Credits | null>(null);
+  let detailSimilar = $state<CatalogItem[]>([]);
+  let detailPerson = $state<PersonDetails | null>(null);
+  let detailDirected = $state<CatalogItem[]>([]);
+  let detailWork = $state<CatalogItem[]>([]);
+  let inputEl = $state<HTMLInputElement | null>(null);
+
+  let reqToken = 0;
+  let activeAbort: AbortController | null = null;
+  let facetsOpen = $state(true);
+
+  const parsed = $derived(parseNaturalQuery(query));
+  const hasActiveFacets = $derived(
+    format !== 'both' ||
+      selectedGenreIds.length > 0 ||
+      Boolean(yearFrom || yearTo) ||
+      minRating > 0 ||
+      minVotes > 0 ||
+      maxRuntimeMin > 0 ||
+      Boolean(language) ||
+      sort !== 'relevance' ||
+      Boolean(selectedDirector) ||
+      Boolean(selectedCast)
+  );
+  const heroTitle = $derived(
+    titles.length > 0 && parsed.text && titles[0]!.title.toLowerCase() === parsed.text.toLowerCase()
+      ? titles[0]!
+      : null
+  );
+
+  function loadRecents(): string[] {
+    try {
+      const raw = JSON.parse(safeGet(RECENT_KEY) ?? '[]') as unknown;
+      return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, MAX_RECENT) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRecent(raw: string) {
+    const clean = raw.trim().slice(0, 120);
+    if (!clean) return;
+    recentSearches = [clean, ...recentSearches.filter((x) => x !== clean)].slice(0, MAX_RECENT);
+    safeSet(RECENT_KEY, JSON.stringify(recentSearches));
+  }
+
+  function clearRecents() {
+    recentSearches = [];
+    safeSet(RECENT_KEY, '[]');
+  }
+
+  function clearDetail() {
+    detailTitle = null;
+    detailCredits = null;
+    detailSimilar = [];
+    detailPerson = null;
+    detailDirected = [];
+    detailWork = [];
+  }
+
+  function syncUrl() {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams();
+    if (query.trim()) sp.set('q', query.trim());
+    if (format !== 'both') sp.set('type', format);
+    if (selectedGenreIds.length > 0) sp.set('genres', selectedGenreIds.join(','));
+    if (yearFrom) sp.set('from', yearFrom);
+    if (yearTo) sp.set('to', yearTo);
+    if (minRating > 0) sp.set('rating', String(minRating));
+    if (minVotes > 0) sp.set('votes', String(minVotes));
+    if (maxRuntimeMin > 0) sp.set('runtime', String(maxRuntimeMin));
+    if (language) sp.set('lang', language);
+    if (sort !== 'relevance') sp.set('sort', sort);
+    if (selectedDirector) sp.set('director', String(selectedDirector.id));
+    if (selectedCast) sp.set('cast', String(selectedCast.id));
+    const qs = sp.toString();
+    const target = qs ? `/search?${qs}` : '/search';
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState(null, '', target);
+    }
+  }
+
+  function hydrateFromUrl() {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const q = sp.get('q');
+    if (q) query = q.slice(0, 200);
+    const t = sp.get('type');
+    if (t === 'movie' || t === 'tv') format = t;
+    const g = sp.get('genres');
+    if (g) selectedGenreIds = g.split(',').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+    yearFrom = sp.get('from') ?? '';
+    yearTo = sp.get('to') ?? '';
+    minRating = Number(sp.get('rating') ?? 0) || 0;
+    minVotes = Number(sp.get('votes') ?? 0) || 0;
+    maxRuntimeMin = Number(sp.get('runtime') ?? 0) || 0;
+    language = sp.get('lang') ?? '';
+    const s = sp.get('sort');
+    if (s === 'rating' || s === 'year' || s === 'popularity' || s === 'votes') sort = s;
+  }
+
+  async function runLocalFuzzy(text: string, token: number) {
+    if (!text.trim()) {
+      localMatches = [];
+      return;
+    }
+    const historyItems = historyAsCatalogItems().map((h) => h.item);
+    if (historyItems.length === 0) {
+      localMatches = [];
+      return;
+    }
+    const scores = await fuzzyMatchBatch(text, historyItems.map((i) => i.title));
+    if (token !== reqToken) return;
+    localMatches = historyItems
+      .map((item, idx) => ({ item, score: scores[idx] ?? 0 }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6)
+      .map((x) => x.item);
+  }
+
+  async function runSearch(saveToRecent = false) {
+    clearDetail();
+    syncUrl();
+    activeAbort?.abort();
+    const token = ++reqToken;
+    const controller = new AbortController();
+    activeAbort = controller;
+
+    const p = parsed;
+    const hasQuery = Boolean(query.trim());
+    if (!hasQuery && !hasActiveFacets) {
+      phase = 'idle';
+      titles = [];
+      people = [];
+      localMatches = [];
+      return;
+    }
+
+    if (saveToRecent && hasQuery) saveRecent(query);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      phase = 'offline';
+      void runLocalFuzzy(p.text || query, token);
+      return;
+    }
+
+    phase = 'loading';
+    errorMessage = '';
+    void runLocalFuzzy(p.text || query, token);
+
+    try {
+      let dirId = selectedDirector?.id;
+      let castId = selectedCast?.id;
+      if (!dirId && p.director) {
+        const hits = await searchDirectors(p.director, controller.signal);
+        if (hits[0]) {
+          dirId = hits[0].id;
+          selectedDirector = hits[0];
+        }
+      }
+      if (!castId && p.cast) {
+        const hits = await searchPeople(p.cast, controller.signal);
+        if (hits[0]) {
+          castId = hits[0].id;
+          selectedCast = hits[0];
+        }
+      }
+
+      const useDiscover =
+        Boolean(dirId || castId || selectedGenreIds.length > 0 || p.includeGenres.length > 0 || p.excludeGenres.length > 0 || p.yearFrom || p.yearTo || p.minRating !== undefined || p.minVotes !== undefined || p.maxRuntimeMin || p.language || p.sort || hasActiveFacets) &&
+        !p.text;
+
+      if (useDiscover) {
+        const genreByName = new Map(genres.map((g) => [g.name.toLowerCase(), g.id]));
+        const parsedGenreIds = p.includeGenres
+          .map((g) => genreByName.get(g === 'scifi' ? 'science fiction' : g))
+          .filter((id): id is number => typeof id === 'number');
+        const parsedExcludeIds = p.excludeGenres
+          .map((g) => genreByName.get(g === 'scifi' ? 'science fiction' : g))
+          .filter((id): id is number => typeof id === 'number');
+
+        const results = await discoverByFacets(
+          {
+            format: p.format ?? format,
+            genreIds: [...new Set([...selectedGenreIds, ...parsedGenreIds])],
+            excludeGenreIds: parsedExcludeIds,
+            directorId: dirId,
+            castId,
+            yearFrom: p.yearFrom ?? p.year ?? (yearFrom ? Number(yearFrom) : undefined),
+            yearTo: p.yearTo ?? p.year ?? (yearTo ? Number(yearTo) : undefined),
+            minRating: p.minRating ?? (minRating > 0 ? minRating : undefined),
+            minVotes: p.minVotes ?? (minVotes > 0 ? minVotes : undefined),
+            maxRuntimeMin: p.maxRuntimeMin ?? (maxRuntimeMin > 0 ? maxRuntimeMin : undefined),
+            language: p.language ?? (language || undefined),
+            sort: p.sort ?? sort,
+          },
+          controller.signal
+        );
+        if (token !== reqToken) return;
+        titles = results;
+        people = [];
+        phase = results.length > 0 ? 'ready' : 'empty';
+      } else {
+        const text = p.text || query.trim();
+        const [titleRes, peopleRes] = await Promise.all([
+          searchMulti(text, controller.signal),
+          searchPeople(text, controller.signal),
+        ]);
+        if (token !== reqToken) return;
+        const activeFormat = p.format ?? format;
+        let filtered = titleRes.filter((item) => activeFormat === 'both' || item.tmdbType === activeFormat);
+        const effMinRating = p.minRating ?? (minRating > 0 ? minRating : 0);
+        if (effMinRating > 0) filtered = filtered.filter((i) => i.voteAverage >= effMinRating);
+        const effFrom = p.yearFrom ?? p.year ?? (yearFrom ? Number(yearFrom) : 0);
+        const effTo = p.yearTo ?? p.year ?? (yearTo ? Number(yearTo) : 0);
+        if (effFrom > 0) filtered = filtered.filter((i) => !i.year || i.year >= effFrom);
+        if (effTo > 0) filtered = filtered.filter((i) => !i.year || i.year <= effTo);
+        const effLang = p.language ?? language;
+        if (effLang) filtered = filtered.filter((i) => i.language === effLang);
+        const effSort = p.sort ?? sort;
+        if (effSort === 'rating') filtered = [...filtered].sort((a, b) => b.voteAverage - a.voteAverage);
+        else if (effSort === 'year') filtered = [...filtered].sort((a, b) => b.year - a.year);
+        else if (effSort === 'votes') filtered = [...filtered].sort((a, b) => b.voteCount - a.voteCount);
+        else if (effSort === 'popularity') filtered = [...filtered].sort((a, b) => b.popularity - a.popularity);
+
+        titles = filtered;
+        people = peopleRes.slice(0, 8);
+        phase = filtered.length + peopleRes.length > 0 ? 'ready' : 'empty';
+      }
+    } catch (err) {
+      if (token !== reqToken) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      const msg = err instanceof Error ? err.message : 'Search failed.';
+      if (msg.includes('503')) phase = 'config-error';
+      else {
+        errorMessage = msg;
+        phase = 'error';
+      }
+    }
+  }
+
+  async function openTitle(item: CatalogItem) {
+    clearDetail();
+    detailTitle = item;
+    appState.setActiveSearchTarget({ kind: 'title', tmdbType: item.tmdbType, id: item.id });
+    const [credits, similar] = await Promise.all([
+      getCredits(item.id, item.tmdbType).catch(() => null),
+      getSimilarTitles(item.id, item.tmdbType).catch(() => []),
+    ]);
+    if (detailTitle && keyOf(detailTitle) === keyOf(item)) {
+      detailCredits = credits;
+      detailSimilar = similar.slice(0, 12);
+    }
+  }
+
+  async function openPerson(person: PersonSummary) {
+    clearDetail();
+    appState.setActiveSearchTarget({ kind: 'person', id: person.id });
+    const [details, directed, best] = await Promise.all([
+      getPersonDetails(person.id).catch(() => null),
+      getDirectorWork(person.id, 18).catch(() => []),
+      getPersonBestWork(person.id, 12).catch(() => []),
+    ]);
+    const validDetails = details && typeof details.name === 'string' && details.name.trim() ? details : null;
+    detailPerson = validDetails ?? { ...person, biography: '', birthday: null, placeOfBirth: null };
+    detailDirected = directed;
+    const dirKeys = new Set(directed.map((d) => keyOf(d)));
+    detailWork = best.filter((b) => !dirKeys.has(keyOf(b)));
+  }
+
+  function removeChip(id: string) {
+    if (id === 'director-id') selectedDirector = null;
+    else if (id === 'cast-id') selectedCast = null;
+    else query = query.replace(/\S+/g, (tok) => (tok.toLowerCase().includes(id.split('-')[0] ?? '') ? '' : tok)).trim();
+    void runSearch();
+  }
+
+  function clearAllFilters() {
+    format = 'both';
+    selectedGenreIds = [];
+    yearFrom = '';
+    yearTo = '';
+    minRating = 0;
+    minVotes = 0;
+    maxRuntimeMin = 0;
+    language = '';
+    sort = 'relevance';
+    selectedDirector = null;
+    selectedCast = null;
+    query = '';
+    clearDetail();
+    phase = 'idle';
+    titles = [];
+    people = [];
+    syncUrl();
+  }
+
+  $effect(() => {
+    const pending = appState.state.pendingSearchTarget;
+    if (!pending) return;
+    appState.clearPendingSearchTarget();
+    if (pending.kind === 'title') {
+      void getTitleDetails(pending.id, pending.tmdbType).then((t) => {
+        if (t) void openTitle(t);
+      });
+    } else if (pending.kind === 'person') {
+      void getPersonDetails(pending.id).then((p) => {
+        if (p) void openPerson(p);
+      });
+    } else if (pending.kind === 'query') {
+      query = pending.query;
+      void runSearch(true);
+    }
+  });
+
+  onMount(() => {
+    void getGenreList('movie')
+      .then((list) => {
+        genres = list;
+      })
+      .catch(() => {});
+
+    hydrateFromUrl();
+    if (appState.state.pendingSearchTarget) return;
+    if (query.trim() || hasActiveFacets) {
+      void runSearch();
+    } else {
+      inputEl?.focus({ preventScroll: true });
+    }
+  });
+
+  onDestroy(() => {
+    activeAbort?.abort();
+  });
+</script>
+
+<section class="screen search-stage" aria-label="Search catalog">
+  <header class="search-stage-head">
+    <h1 tabindex="-1">Search</h1>
+    <button
+      type="button"
+      class="btn btn-ghost toolbar-btn search-facet-toggle"
+      aria-expanded={facetsOpen}
+      onclick={() => (facetsOpen = !facetsOpen)}
+    >
+      {facetsOpen ? 'Hide filters' : 'Show filters'}
+    </button>
+  </header>
+
+  <SearchInput
+    bind:value={query}
+    loading={phase === 'loading'}
+    {recentSearches}
+    onSubmit={() => void runSearch(true)}
+    onSelectRecent={(q) => {
+      query = q;
+      void runSearch(true);
+    }}
+    onClearRecent={clearRecents}
+    onInputEl={(el) => (inputEl = el)}
+  />
+
+  <FilterChips
+    chips={parsed.chips as ParsedSearchChip[]}
+    activeDirectorName={selectedDirector?.name ?? null}
+    activeCastName={selectedCast?.name ?? null}
+    {hasActiveFacets}
+    onRemoveChip={removeChip}
+    onClearAll={clearAllFilters}
+  />
+
+  <div class={['search-stage-layout', !facetsOpen && 'facets-hidden']}>
+    {#if facetsOpen}
+      <FacetSidebar
+        bind:format
+        bind:selectedGenreIds
+        bind:yearFrom
+        bind:yearTo
+        bind:minRating
+        bind:minVotes
+        bind:maxRuntimeMin
+        bind:language
+        bind:sort
+        {genres}
+        bind:selectedDirector
+        bind:selectedCast
+        onApply={() => void runSearch()}
+      />
+    {/if}
+
+    <div class="search-stage-main">
+      {#if detailTitle}
+        <article class="search-detail-view">
+          <button type="button" class="btn-text" onclick={clearDetail}>← Back to results</button>
+          <div class="search-detail-hero">
+            <PosterImage src={posterUrl(detailTitle.posterPath, 'lg')} alt="" fallbackText={detailTitle.title} />
+            <div>
+              <h2>{detailTitle.title}</h2>
+              <p class="search-hero-meta">
+                {detailTitle.year || '—'} · {detailTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
+                {#if detailTitle.voteCount > 0} · TMDB {detailTitle.voteAverage.toFixed(1)} ({detailTitle.voteCount.toLocaleString()} votes){/if}
+              </p>
+              <p>{detailTitle.overview}</p>
+              <div class="search-detail-actions">
+                <WatchlistButton item={detailTitle} />
+                <a class="btn btn-ghost" href={tmdbDetailsUrl(detailTitle.id, detailTitle.tmdbType)} target="_blank" rel="noopener">
+                  View on TMDB
+                </a>
+              </div>
+              <WatchProviders id={detailTitle.id} tmdbType={detailTitle.tmdbType} />
+            </div>
+          </div>
+          {#if detailCredits}
+            <CreditsRail
+              credits={detailCredits}
+              onPersonClick={(personId) => {
+                void openPerson({ id: personId, name: 'Loading…', profilePath: null, knownForDepartment: '' });
+              }}
+            />
+          {/if}
+          {#if detailSimilar.length > 0}
+            <ResultShelves titles={detailSimilar} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
+          {/if}
+        </article>
+      {:else if detailPerson}
+        <article class="search-detail-view">
+          <button type="button" class="btn-text" onclick={clearDetail}>← Back to results</button>
+          <div class="search-detail-hero">
+            <div class="search-person-avatar lg">
+              {#if detailPerson.profilePath}
+                <img src={personImageUrl(detailPerson.profilePath) ?? ''} alt="" />
+              {:else}
+                <span aria-hidden="true">{(detailPerson.name || '?').charAt(0).toUpperCase()}</span>
+              {/if}
+            </div>
+            <div>
+              <h2>{detailPerson.name}</h2>
+              <p class="search-hero-meta">{detailPerson.knownForDepartment}{detailPerson.birthday ? ` · Born ${detailPerson.birthday}` : ''}</p>
+              {#if detailPerson.biography}<p>{detailPerson.biography.slice(0, 600)}</p>{/if}
+            </div>
+          </div>
+          {#if detailDirected.length > 0}
+            <h3>Directed by {detailPerson.name} ({detailDirected.length})</h3>
+            <ResultShelves titles={detailDirected} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
+          {/if}
+          {#if detailWork.length > 0}
+            <h3>Other notable work</h3>
+            <ResultShelves titles={detailWork} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
+          {/if}
+        </article>
+      {:else if phase === 'ready'}
+        <ResultShelves
+          {titles}
+          {people}
+          {localMatches}
+          {heroTitle}
+          onSelectTitle={(t) => void openTitle(t)}
+          onSelectPerson={(p) => void openPerson(p)}
+        />
+      {:else}
+        <SearchEmptyState {phase} {errorMessage} onRetry={() => void runSearch()} onClearFilters={clearAllFilters} />
+      {/if}
+    </div>
+  </div>
+</section>

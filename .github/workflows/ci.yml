@@ -4,158 +4,174 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
-    name: Audit, lint, typecheck, unit tests & build
+  lint-and-typecheck:
+    name: Lint, typecheck & build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
 
-      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
-      - name: Dependency audit
-        run: npm audit --audit-level=high
+      - name: Typecheck, lint & test in parallel
+        shell: bash
+        run: |
+          set -e
+          npm run typecheck > /tmp/typecheck.log 2>&1 &
+          PID_TC=$!
+          npm run lint > /tmp/lint.log 2>&1 &
+          PID_LINT=$!
+          (
+            set -eo pipefail
+            node --test --test-reporter=tap tests/unit/*.test.ts | tee /tmp/unit.tap
+            pass_count=$(awk '/^# pass /{print $3}' /tmp/unit.tap)
+            echo "Passing unit tests: ${pass_count:-0}"
+            if [ "${pass_count:-0}" -lt 80 ]; then
+              echo "::error::Expected >= 80 passing unit tests, got ${pass_count:-0}"
+              exit 1
+            fi
+          ) > /tmp/test.log 2>&1 &
+          PID_TEST=$!
 
-      - name: Typecheck
-        run: npm run typecheck
+          STATUS=0
+          wait "$PID_TC" || { echo "::group::Typecheck output"; cat /tmp/typecheck.log; echo "::endgroup::"; STATUS=1; }
+          wait "$PID_LINT" || { echo "::group::Lint output"; cat /tmp/lint.log; echo "::endgroup::"; STATUS=1; }
+          wait "$PID_TEST" || { echo "::group::Test output"; cat /tmp/test.log; echo "::endgroup::"; STATUS=1; }
+          if [ "$STATUS" -eq 0 ]; then
+            cat /tmp/typecheck.log
+            cat /tmp/lint.log
+            tail -n 20 /tmp/test.log
+          fi
+          exit "$STATUS"
 
-      - name: Lint (oxlint)
-        run: npm run lint
-
-      - name: Unit tests
-        run: npm run test:unit
-
-      # Build all three static bundles once and share them across parallel
-      # Lighthouse and cross-engine Playwright jobs.
-      - name: Build production dist
+      - name: Build
         run: ./node_modules/.bin/vite build
 
-      - name: Build E2E dist (mocked key)
-        run: npm run build:e2e
+  rust-wasm:
+    name: Rust WASM tests & clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check Rust changes
+        id: changes
         env:
-          VITE_TMDB_KEY: test-fixture-key
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$PR_NUMBER" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SHOULD_RUN=$(python3 -c '
+          import json, os, re, urllib.request
+          repo = os.environ["REPO"]
+          pr = os.environ["PR_NUMBER"]
+          token = os.environ["GH_TOKEN"]
+          pattern = re.compile(r"^(crates/|scripts/build-wasm\.mjs$|public/wasm/|src/lib/wasm/|package\.json$|\.github/workflows/ci\.yml$)")
+          page = 1
+          try:
+              while page <= 5:
+                  url = f"https://api.github.com/repos/{repo}/pulls/{pr}/files?per_page=100&page={page}"
+                  req = urllib.request.Request(url, headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "moodsift-ci",
+                  })
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      files = json.loads(resp.read().decode("utf-8"))
+                  if any(pattern.search(f.get("filename", "")) for f in files):
+                      print("true")
+                      raise SystemExit(0)
+                  if len(files) < 100:
+                      print("false")
+                      raise SystemExit(0)
+                  page += 1
+              print("true")
+          except Exception:
+              print("true")
+          ')
+          echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
 
-      - name: Build E2E dist (no key)
-        run: npm run build:e2e:nokey
-
-      - uses: actions/upload-artifact@v7
+      - name: Checkout
+        if: steps.changes.outputs.should_run == 'true'
+        uses: actions/checkout@v7
         with:
-          name: dist
-          path: dist
-          retention-days: 1
+          persist-credentials: false
 
-      - uses: actions/upload-artifact@v7
+      - name: Setup Node
+        if: steps.changes.outputs.should_run == 'true'
+        uses: actions/setup-node@v7
         with:
-          name: dist-e2e
+          node-version: 26
+
+      - name: Setup Rust
+        if: steps.changes.outputs.should_run == 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Cache Cargo registry & targets
+        if: steps.changes.outputs.should_run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
           path: |
-            dist-e2e
-            dist-e2e-nokey
-          retention-days: 1
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('crates/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
-  lighthouse:
-    name: Lighthouse CI
-    needs: build
+      - name: Run Rust tests & clippy
+        if: steps.changes.outputs.should_run == 'true'
+        run: npm run test:rust
+
+      - name: Verify committed WASM SHA-256 allowlist & TS parity
+        if: steps.changes.outputs.should_run == 'true'
+        run: node --test tests/unit/taste-v2.test.ts
+
+  dependency-audit:
+    name: Dependency advisory gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
-          name: dist
-          path: dist
+          persist-credentials: false
 
-      - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@f7fbad214a576787230bb9581f4137bc3cbef008 # v13
-        with:
-          configPath: ./lighthouserc.json
-          uploadArtifacts: true
-          temporaryPublicStorage: true
-
-  e2e:
-    name: E2E (${{ matrix.project }})
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - project: chromium-desktop
-            browser: chromium
-          - project: chromium-mobile
-            browser: chromium
-          - project: firefox-desktop
-            browser: firefox
-          - project: webkit-desktop
-            browser: webkit
-          - project: webkit-mobile
-            browser: webkit
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
 
-      - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
-
-      - name: Read Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browser
-        id: pw-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ matrix.browser }}-${{ steps.pw.outputs.version }}
-
-      - name: Install Playwright browser
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        env:
-          PW_BROWSER: ${{ matrix.browser }}
-        run: ./node_modules/.bin/playwright install --with-deps "$PW_BROWSER"
-
-      - name: Install Playwright OS deps
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        env:
-          PW_BROWSER: ${{ matrix.browser }}
-        run: ./node_modules/.bin/playwright install-deps "$PW_BROWSER"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist-e2e
-          path: .
-
-      # Reuses the prebuilt dist-e2e and dist-e2e-nokey artifacts from `build`
-      # and keeps workers capped at 3 per runner.
-      - name: Run Playwright project
-        env:
-          PLAYWRIGHT_SKIP_BUILD: '1'
-          PW_PROJECT: ${{ matrix.project }}
-        run: ./node_modules/.bin/playwright test --workers=3 --project="$PW_PROJECT"
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-report-${{ matrix.project }}
-          path: |
-            playwright-report
-            test-results
-          retention-days: 7
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high

@@ -16,6 +16,8 @@ const result = spawnSync(
     stdio: 'inherit',
     env: {
       ...process.env,
+      VITE_TMDB_DISABLED: 'true',
+      VITE_OMDB_DISABLED: 'true',
       VITE_TMDB_KEY: '',
       VITE_TMDB_TOKEN: '',
     },

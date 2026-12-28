@@ -1,0 +1,11 @@
+# Bun configuration for Moodsift
+# Node 26 / npm remain canonical for GitHub Actions CI and Cloudflare Workers.
+# Bun is used locally for fast unit tests (`bun test`), linting (`bun run lint`),
+# typechecking (`bun run typecheck`), and builds (`bun run build`).
+
+[install]
+saveTextLockfile = true
+
+[test]
+root = "tests/unit"
+preload = ["./scripts/bun-preload.ts"]

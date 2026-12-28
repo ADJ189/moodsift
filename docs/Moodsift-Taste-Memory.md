@@ -22,9 +22,10 @@ The record format version (`2`) is independent of the profile schema version ins
 
 `writeProfile()` in `src/lib/profile.ts` serialises, compresses and stores, and its result drives the status line: **Saved on this device** (last write succeeded), **Session only** (storage reachable, last write failed — e.g. full) or **Not saved — storage unavailable** (blocked). If compression ever fails the write is reported as failed; the legacy key is never rewritten (the loader prefers v2, so that would leave a stale copy on top).
 
-## Controls (Settings → Taste memory)
+## Controls (Settings → Profile & Taste)
 
 - **Pause personalization** keeps ratings but stops them influencing new picks. Titles you already rated stay excluded from suggestions; ratings given during the current quiz still count for that quiz.
+- **"Not for me" dismissals** (`dismissedKeys` on `cinematch.profile.v2`) store composite media keys (`movie:123` / `tv:123`) so dismissed titles stay suppressed in Taste Engine v2.
 - **Export backup** → `{"format":"moodsift-taste-memory","formatVersion":1,"profile":{…}}`, readable JSON, never the compressed record.
 - **Import backup** validates and **previews** (rated / imported / watchlist counts, rows skipped) before anything changes. *Merge*: an in-app rating beats an imported one, otherwise the newer rating wins; the same title is never duplicated. *Replace* swaps the whole profile.
 - **Erase** deletes every key above, resets in-memory state and starts a fresh profile. It cannot touch files you exported or browser-level backups.
