@@ -11,18 +11,21 @@
   import { keyOf } from '../../lib/media-key';
   import { fetchExternalRatings, isOmdbConfigured } from '../../lib/omdb';
   import {
+    getDismissedKeys,
     historyAsCatalogItems,
     historyRatingFor,
     isPersonalizationPaused,
     recordRating,
   } from '../../lib/profile';
   import { ResourceGuard } from '../../lib/resource-guard';
-  import type { RichCatalogItem } from '../../lib/taste/spec';
+  import { runShadowComparison, v2ToScoredItem, type EngineMode } from '../../lib/taste/shadow';
+  import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
   import { backdropUrl, discoverCandidates, isTmdbConfigured, posterUrl, TmdbUnavailableError } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, RatingValue, ResultsMode, ScoredItem } from '../../lib/types';
   import { initMoodsiftCore } from '../../lib/wasm/coreBridge';
   import { appState } from '../../state/app.svelte';
+  import { appearanceState } from '../../state/appearance.svelte';
   import { compareState } from '../../state/compare.svelte';
   import { profileState } from '../../state/profile.svelte';
   import { uiState } from '../../state/ui.svelte';
@@ -177,11 +180,53 @@
     return adjusted;
   }
 
+  function getConfiguredEngineMode(): EngineMode {
+    const raw = (appearanceState.prefs as unknown as { engineVersion?: string }).engineVersion;
+    return raw === 'v1' || raw === 'v2' ? raw : 'auto';
+  }
+
   function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
-    const engine = buildEngine();
-    const pool = allCandidates.filter((c) => !(keyOf(c) in resultRatings) && historyRatingFor(c) === undefined);
-    const scored = applyMoodSpaceRanking(engine.getResults(pool, ratingSignals));
-    let unseen = opts.ignoreShown ? scored : scored.filter((r) => !shownKeys.has(keyOf(r)));
+    const dismissed = new Set(getDismissedKeys());
+    const pool = allCandidates.filter(
+      (c) =>
+        !dismissed.has(keyOf(c)) &&
+        !(keyOf(c) in resultRatings) &&
+        historyRatingFor(c) === undefined
+    );
+    const space = workspaceState.activeSpace;
+    const historySignals: RatingSignal[] = isPersonalizationPaused()
+      ? []
+      : historyAsCatalogItems().map(({ item, rating, imported }) => ({
+          key: keyOf(item),
+          value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
+          source: imported ? 'letterboxd' : 'in-app',
+        }));
+    const sessionRatings: RatingSignal[] = Object.entries(resultRatings).map(([key, value]) => ({
+      key,
+      value,
+      source: 'in-app',
+    }));
+    const shadow = runShadowComparison(
+      pool,
+      {
+        quiz: quizAnswers,
+        ratings: [...historySignals, ...sessionRatings],
+        dismissedKeys: [...dismissed],
+        spaceIntent: {
+          label: space.label,
+          boostedGenres: space.boostedGenres,
+          penalizedGenres: space.penalizedGenres,
+        },
+        explorationCount: mode === 'precise' ? 0 : 2,
+      },
+      getConfiguredEngineMode(),
+      Math.max(count * 3, 24)
+    );
+    const rawScored: ScoredItem[] =
+      shadow.activeEngine === 'v2'
+        ? shadow.v2Items.map((v2, idx, arr) => v2ToScoredItem(v2, idx, arr.length))
+        : applyMoodSpaceRanking(shadow.v1Items);
+    let unseen = opts.ignoreShown ? rawScored : rawScored.filter((r) => !shownKeys.has(keyOf(r)));
     if (mode === 'precise' && !opts.ignorePreciseFloor) {
       unseen = unseen.filter((r) => r.matchPct >= PRECISE_MIN_MATCH);
     }
