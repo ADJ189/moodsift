@@ -66,7 +66,9 @@ export async function handleImageProxy(
       redirect: 'error',
       signal,
     });
-  } catch {
+  } catch (err) {
+    const code = err instanceof Error ? err.name : 'unknown';
+    console.error('Image proxy upstream failure:', code);
     return jsonError(request, 502, 'image-upstream-failed', env);
   }
 

@@ -24,8 +24,8 @@ export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
-export const HEALTH_PATH = '/api/health';
-export const WASM_PREFIX = '/wasm/';
+const HEALTH_PATH = '/api/health';
+const WASM_PREFIX = '/wasm/';
 
 const CSP_POLICY = [
   "default-src 'self'",
@@ -49,7 +49,7 @@ const ISOLATION_HEADERS: Record<string, string> = {
   'Content-Security-Policy': CSP_POLICY,
 };
 
-export function handleHealth(request: Request, env: Env): Response {
+function handleHealth(request: Request, env: Env): Response {
   if (request.method === 'OPTIONS') {
     return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
   }

@@ -84,7 +84,9 @@ export async function handleOmdbProxy(
       redirect: 'error',
       signal,
     });
-  } catch {
+  } catch (err) {
+    const code = err instanceof Error ? err.name : 'unknown';
+    console.error('OMDb proxy upstream failure:', code);
     return jsonError(request, 502, 'omdb-upstream-failed', env);
   }
 

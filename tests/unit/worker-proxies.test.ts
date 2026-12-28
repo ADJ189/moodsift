@@ -1,10 +1,12 @@
 // Unit tests for Worker CORS, TMDB proxy, OMDb proxy, and Image proxy relays.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkCorsOrigin, handleCorsPreflight } from '../../worker/cors.ts';
 import { handleImageProxy, parseImagePath } from '../../worker/image-proxy.ts';
 import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
 import { handleTmdbProxy, parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
+import * as workerIndex from '../../worker/index.ts';
 
 const ORIGIN = 'https://moodsift.example';
 
@@ -181,4 +183,67 @@ test('handleImageProxy: validates size/filename, enforces image/* and immutable 
   );
   assert.equal(encoded.status, 200);
   assert.equal(encoded.headers.get('Content-Length'), null);
+});
+
+test('wrangler.jsonc enables fetch_redirect_error for compatibility dates before 2026-12-22', () => {
+  const raw = readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
+  // Strip single-line `//` comments outside string literals before JSON.parse.
+  const stripped = raw.replace(/"(?:\\.|[^"\\])*"|\/\/.*$/gm, (match: string) => (match.startsWith('//') ? '' : match));
+  const cfg = JSON.parse(stripped) as {
+    compatibility_date?: string;
+    compatibility_flags?: string[];
+  };
+  const compatibilityDate = cfg.compatibility_date;
+  assert.ok(compatibilityDate, 'compatibility_date must be set');
+  if (compatibilityDate && compatibilityDate < '2026-12-22') {
+    assert.ok(
+      Array.isArray(cfg.compatibility_flags) && cfg.compatibility_flags.includes('fetch_redirect_error'),
+      `compatibility_date ${compatibilityDate} requires compatibility_flags to include "fetch_redirect_error" for redirect: "error"`
+    );
+  }
+});
+
+test('proxy handlers return 502 without leaking upstream error details on fetch rejection', async () => {
+  const tmdbUrl = new URL(`${ORIGIN}/api/tmdb/discover/movie`);
+  const omdbUrl = new URL(`${ORIGIN}/api/omdb?t=Arrival&y=2016`);
+  const imgUrl = new URL(`${ORIGIN}/api/img/w500/poster_1.jpg`);
+  const throwingFetch = async () => {
+    throw new TypeError('Invalid redirect value: https://www.omdbapi.com/?apikey=super-secret');
+  };
+
+  const tmdbRes = await handleTmdbProxy(
+    new Request(tmdbUrl.toString()),
+    tmdbUrl,
+    { TMDB_TOKEN: 'secret-token' },
+    { fetchImpl: throwingFetch }
+  );
+  assert.equal(tmdbRes.status, 502);
+  const tmdbBody = await tmdbRes.text();
+  assert.equal(tmdbBody.includes('super-secret'), false);
+  assert.equal(tmdbBody.includes('secret-token'), false);
+  assert.deepEqual(JSON.parse(tmdbBody), { error: 'tmdb-upstream-failed' });
+
+  const omdbRes = await handleOmdbProxy(
+    new Request(omdbUrl.toString()),
+    omdbUrl,
+    { OMDB_KEY: 'super-secret' },
+    { fetchImpl: throwingFetch }
+  );
+  assert.equal(omdbRes.status, 502);
+  const omdbBody = await omdbRes.text();
+  assert.equal(omdbBody.includes('super-secret'), false);
+  assert.deepEqual(JSON.parse(omdbBody), { error: 'omdb-upstream-failed' });
+
+  const imgRes = await handleImageProxy(
+    new Request(imgUrl.toString()),
+    imgUrl,
+    {},
+    { fetchImpl: throwingFetch }
+  );
+  assert.equal(imgRes.status, 502);
+  assert.deepEqual(JSON.parse(await imgRes.text()), { error: 'image-upstream-failed' });
+});
+
+test('worker/index.ts only exports default handler (no non-handler string/function entrypoints)', () => {
+  assert.deepEqual(Object.keys(workerIndex), ['default']);
 });
