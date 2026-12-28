@@ -6,6 +6,7 @@ import { checkCorsOrigin, handleCorsPreflight } from '../../worker/cors.ts';
 import { handleImageProxy, parseImagePath } from '../../worker/image-proxy.ts';
 import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
 import { handleTmdbProxy, parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
+import * as workerIndex from '../../worker/index.ts';
 
 const ORIGIN = 'https://moodsift.example';
 
@@ -244,6 +245,5 @@ test('proxy handlers return 502 without leaking upstream error details on fetch 
 });
 
 test('worker/index.ts only exports default handler (no non-handler string/function entrypoints)', () => {
-  const src = readFileSync(new URL('../../worker/index.ts', import.meta.url), 'utf8');
-  assert.equal(/^export\s+(?:const|let|var|function|async\s+function)\s+/m.test(src), false);
+  assert.deepEqual(Object.keys(workerIndex), ['default']);
 });
