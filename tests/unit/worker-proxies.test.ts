@@ -75,6 +75,25 @@ test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, stri
   assert.equal(capturedUrl.includes('attacker'), false);
   assert.equal(capturedUrl.includes('evil'), false);
   assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
+
+  // Legacy runtime secret name fallback (e.g. copied from Build variables)
+  let legacyAuth = '';
+  const legacyRes = await handleTmdbProxy(
+    req,
+    url,
+    { VITE_TMDB_TOKEN: 'legacy-token' },
+    {
+      fetchImpl: async (_input, init) => {
+        legacyAuth = new Headers(init?.headers).get('authorization') ?? '';
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }
+  );
+  assert.equal(legacyRes.status, 200);
+  assert.equal(legacyAuth, 'Bearer legacy-token');
 });
 
 test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns empty HEAD body', async () => {
@@ -99,10 +118,26 @@ test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns e
   assert.equal(headRes.status, 200);
   assert.equal(await headRes.text(), '');
   assert.ok(captured.includes('apikey=server-omdb-key'));
+
+  let legacyUrl = '';
+  const legacyOmdb = await handleOmdbProxy(
+    new Request(url.toString()),
+    url,
+    { VITE_OMDB_KEY: 'legacy-omdb-key' },
+    {
+      fetchImpl: async (input) => {
+        legacyUrl = String(input);
+        return new Response('{"Response":"True"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    }
+  );
+  assert.equal(legacyOmdb.status, 200);
+  assert.ok(legacyUrl.includes('apikey=legacy-omdb-key'));
 });
 
 test('handleImageProxy: validates size/filename, enforces image/* and immutable cache headers', async () => {
   assert.deepEqual(parseImagePath('/api/img/w500/abc_123.jpg'), { ok: true, size: 'w500', filename: 'abc_123.jpg' });
+  assert.deepEqual(parseImagePath('/api/img/w500/abc_123.JPG'), { ok: true, size: 'w500', filename: 'abc_123.JPG' });
   assert.equal(parseImagePath('/api/img/w999/abc.jpg').ok, false);
   assert.equal(parseImagePath('/api/img/w500/../../secret.jpg').ok, false);
   assert.equal(parseImagePath('/api/img/w500/abc.svg').ok, false);
@@ -131,4 +166,19 @@ test('handleImageProxy: validates size/filename, enforces image/* and immutable 
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
   assert.ok(ok.headers.get('Cache-Control')?.includes('immutable'));
+
+  const encoded = await handleImageProxy(
+    new Request(url.toString()),
+    url,
+    {},
+    {
+      fetchImpl: async () =>
+        new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '1', 'Content-Encoding': 'gzip' },
+        }),
+    }
+  );
+  assert.equal(encoded.status, 200);
+  assert.equal(encoded.headers.get('Content-Length'), null);
 });

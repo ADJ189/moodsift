@@ -17,8 +17,8 @@
 import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
-import { handleOmdbProxy, OMDB_PATH, type OmdbProxyEnv } from './omdb-proxy.ts';
-import { handleTmdbProxy, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
+import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
+import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
 export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -62,10 +62,11 @@ export function handleHealth(request: Request, env: Env): Response {
   if (request.method === 'HEAD') {
     return new Response(null, { status: 200, headers });
   }
+  const tmdbAuth = resolveTmdbAuth(env);
   const body = JSON.stringify({
     ok: true,
-    tmdbConfigured: Boolean(env.TMDB_TOKEN?.trim() || env.TMDB_KEY?.trim()),
-    omdbConfigured: Boolean(env.OMDB_KEY?.trim()),
+    tmdbConfigured: Boolean(tmdbAuth.token || tmdbAuth.apiKey),
+    omdbConfigured: Boolean(resolveOmdbKey(env)),
   });
   return new Response(body, { status: 200, headers });
 }

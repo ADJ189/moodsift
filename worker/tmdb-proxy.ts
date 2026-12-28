@@ -14,6 +14,16 @@ const REQUEST_TIMEOUT_MS = 9_000;
 export interface TmdbProxyEnv extends CorsEnv {
   TMDB_TOKEN?: string;
   TMDB_KEY?: string;
+  /** Legacy runtime secret names supported if migrated from Build variables. */
+  VITE_TMDB_TOKEN?: string;
+  VITE_TMDB_KEY?: string;
+}
+
+export function resolveTmdbAuth(env: TmdbProxyEnv): { token: string; apiKey: string } {
+  return {
+    token: env.TMDB_TOKEN?.trim() || env.VITE_TMDB_TOKEN?.trim() || '',
+    apiKey: env.TMDB_KEY?.trim() || env.VITE_TMDB_KEY?.trim() || '',
+  };
 }
 
 const ALLOWED_ROUTE_PATTERNS: readonly RegExp[] = [
@@ -108,8 +118,7 @@ export async function handleTmdbProxy(
     return jsonError(request, parsed.status, parsed.status === 400 ? 'invalid-tmdb-path' : 'tmdb-route-not-allowed', env);
   }
 
-  const token = env.TMDB_TOKEN?.trim() ?? '';
-  const apiKey = env.TMDB_KEY?.trim() ?? '';
+  const { token, apiKey } = resolveTmdbAuth(env);
   if (!token && !apiKey) {
     return jsonError(request, 503, 'tmdb-not-configured', env);
   }

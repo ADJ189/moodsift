@@ -9,7 +9,7 @@ import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type
 export const IMAGE_PREFIX = '/api/img/';
 const IMAGE_ORIGIN = 'https://image.tmdb.org/t/p';
 const ALLOWED_SIZES = new Set(['w92', 'w185', 'w342', 'w500', 'w780', 'original']);
-const SAFE_FILENAME_RE = /^[A-Za-z0-9_-]{1,80}\.(?:jpg|jpeg|png|webp)$/;
+const SAFE_FILENAME_RE = /^[A-Za-z0-9_-]{1,80}\.(?:jpg|jpeg|png|webp)$/i;
 const REQUEST_TIMEOUT_MS = 8_000;
 
 export type ImageFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -83,7 +83,10 @@ export async function handleImageProxy(
     'Cache-Control': upstream.ok ? 'public, max-age=31536000, immutable' : 'no-store',
   });
   const contentLength = upstream.headers.get('content-length');
-  if (contentLength) headers.set('Content-Length', contentLength);
+  // Avoid mismatch if fetch() transparently decoded a compressed upstream body.
+  if (contentLength && !upstream.headers.get('content-encoding')) {
+    headers.set('Content-Length', contentLength);
+  }
   applyCorsHeaders(headers, request, env);
 
   const nullBody = request.method === 'HEAD' || upstream.status === 204 || upstream.status === 304;

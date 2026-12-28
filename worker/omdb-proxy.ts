@@ -11,6 +11,12 @@ const REQUEST_TIMEOUT_MS = 3_500;
 
 export interface OmdbProxyEnv extends CorsEnv {
   OMDB_KEY?: string;
+  /** Legacy runtime secret name supported if migrated from Build variables. */
+  VITE_OMDB_KEY?: string;
+}
+
+export function resolveOmdbKey(env: OmdbProxyEnv): string {
+  return env.OMDB_KEY?.trim() || env.VITE_OMDB_KEY?.trim() || '';
 }
 
 export type OmdbFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -36,7 +42,7 @@ export async function handleOmdbProxy(
     return jsonError(request, 403, 'origin-not-allowed', env);
   }
 
-  const key = env.OMDB_KEY?.trim() ?? '';
+  const key = resolveOmdbKey(env);
   if (!key) {
     return jsonError(request, 503, 'omdb-not-configured', env);
   }

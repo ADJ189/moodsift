@@ -11,8 +11,8 @@ import type { Plugin } from 'vite';
 import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
-import { handleOmdbProxy, OMDB_PATH, type OmdbProxyEnv } from './omdb-proxy.ts';
-import { handleTmdbProxy, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
+import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
+import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
 type Next = (err?: unknown) => void;
 
@@ -95,13 +95,14 @@ function makeMiddleware(env: DevProxySecrets) {
             'Cache-Control': 'no-store',
           });
           applyCorsHeaders(headers, request, env);
+          const tmdbAuth = resolveTmdbAuth(env);
           response = new Response(
             request.method === 'HEAD'
               ? null
               : JSON.stringify({
                   ok: true,
-                  tmdbConfigured: Boolean(env.TMDB_TOKEN?.trim() || env.TMDB_KEY?.trim()),
-                  omdbConfigured: Boolean(env.OMDB_KEY?.trim()),
+                  tmdbConfigured: Boolean(tmdbAuth.token || tmdbAuth.apiKey),
+                  omdbConfigured: Boolean(resolveOmdbKey(env)),
                 }),
             { status: 200, headers }
           );
