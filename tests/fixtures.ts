@@ -25,7 +25,10 @@ export interface Mock {
 
 export async function mockTmdb(page: Page): Promise<Mock> {
   const mock: Mock = { failTitles: new Set() };
-  await page.route('**/api.themoviedb.org/**', async (route: Route) => {
+  await page.route('**/api/health', (route: Route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, tmdbConfigured: true, omdbConfigured: false }) })
+  );
+  await page.route('**/api/tmdb/**', async (route: Route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -42,7 +45,8 @@ export async function mockTmdb(page: Page): Promise<Mock> {
     }
     return json({ page: 1, results: [], genres: [], credits: { cast: [], crew: [] } });
   });
-  await page.route('**/image.tmdb.org/**', (r) => r.fulfill({ status: 404 }));
+  await page.route('**/api/omdb**', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"omdb-not-configured"}' }));
+  await page.route('**/api/img/**', (r) => r.fulfill({ status: 404 }));
   return mock;
 }
 
@@ -83,7 +87,7 @@ export { expect };
  * takes precedence for the two search endpoints only. */
 export async function mockSearchResults(page: Page, opts: { delayMs?: number; fail?: boolean; empty?: boolean } = {}): Promise<{ calls: string[] }> {
   const calls: string[] = [];
-  await page.route(/api\.themoviedb\.org\/3\/search\/(multi|person)/, async (route: Route) => {
+  await page.route(/\/api\/tmdb\/search\/(multi|person)/, async (route: Route) => {
     const url = new URL(route.request().url());
     calls.push(`${url.pathname}?${url.searchParams.get('query') ?? ''}`);
     if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
