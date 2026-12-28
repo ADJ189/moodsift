@@ -24,8 +24,11 @@
   },
   "observability": {
     "enabled": true,
+    "redact_query_string": true,
+    // Keep traces disabled until outbound fetch-span URL query-string redaction
+    // is verified: OMDb passes apikey and TMDB falls back to api_key in query params.
     "traces": {
-      "enabled": true
+      "enabled": false
     }
   }
 }
