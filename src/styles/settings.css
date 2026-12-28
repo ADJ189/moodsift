@@ -2224,7 +2224,7 @@
 .stg-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--z-modal);
   background: rgba(5, 4, 12, 0.68);
   display: grid;
   place-items: center;
@@ -2485,7 +2485,7 @@
 .stg-seg-btn.active {
   background: var(--violet);
   border-color: var(--violet);
-  color: #0b0714;
+  color: var(--on-accent);
   font-weight: 600;
 }
 

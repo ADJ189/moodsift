@@ -15,7 +15,7 @@
   let searchQuery = $state('');
   let recentlyChanged = $state('');
   let dialogEl = $state<HTMLElement | null>(null);
-  let mobileDrillIn = $state(false);
+  let mobileDrillIn = $state(uiState.settingsInitial !== 'appearance');
 
   const p = $derived(appearanceState.prefs);
   const persisted = $derived.by(() => {
@@ -37,14 +37,19 @@
     uiState.closeAppearancePanel();
   }
 
-  function selectSection(id: SettingsSectionId) {
+  function selectSection(id: SettingsSectionId, fromKeyboard = false) {
     activeSection = id;
-    mobileDrillIn = true;
+    if (!fromKeyboard) mobileDrillIn = true;
     searchQuery = '';
   }
 
   onMount(() => {
-    const release = dialogEl ? trapFocus(dialogEl, { onEscape: close }) : () => {};
+    const release = dialogEl
+      ? trapFocus(dialogEl, {
+          onEscape: close,
+          also: () => [document.querySelector<HTMLElement>('.toast-host')],
+        })
+      : () => {};
     return () => {
       release();
     };

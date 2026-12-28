@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { AI_MODE_OPTIONS, getAiMode, setAiMode } from '../../lib/ai-settings';
+  import { onDestroy, onMount } from 'svelte';
+  import { AI_MODE_OPTIONS, getAiMode, setAiMode, subscribeAiMode, type AiMode } from '../../lib/ai-settings';
   import {
     applyStarterPreset,
     DEFAULT_PREFERENCES,
@@ -39,7 +40,18 @@
   const descriptors = $derived(SETTINGS_SCHEMA.filter((s) => s.section === section));
   let telemetryOn = $state(isTelemetryEnabled());
   let regionValue = $state(getRegionOverride() ?? '');
-  let aiMode = $state(getAiMode());
+  let aiMode = $state<AiMode>(getAiMode());
+  let unsubAiMode: () => void = () => {};
+
+  onMount(() => {
+    unsubAiMode = subscribeAiMode((m) => {
+      aiMode = m;
+    });
+  });
+
+  onDestroy(() => {
+    unsubAiMode();
+  });
   let exportText = $state('');
   let importText = $state('');
   let ioMsg = $state('');
@@ -137,25 +149,18 @@
           </select>
         </div>
       {:else if desc.id === 'ai.mode'}
-        <div class="stg-row">
-          <div class="stg-row-meta">
-            <label for={desc.id} class="stg-label">{desc.label}</label>
-            {#if desc.description}<p class="stg-desc">{desc.description}</p>{/if}
-          </div>
-          <select
-            id={desc.id}
-            class="facet-select"
-            bind:value={aiMode}
-            onchange={() => {
-              setAiMode(aiMode);
-              onMarkChanged(desc.id);
-            }}
-          >
-            {#each AI_MODE_OPTIONS as opt (opt.id)}
-              <option value={opt.id}>{opt.label}</option>
-            {/each}
-          </select>
-        </div>
+        <Segmented
+          label={desc.label}
+          description={desc.description}
+          value={aiMode}
+          options={AI_MODE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+          onChange={(next) => {
+            const mode = next as AiMode;
+            aiMode = mode;
+            setAiMode(mode);
+            onMarkChanged(desc.id);
+          }}
+        />
       {:else if desc.type === 'toggle' && desc.prefKey}
         <Toggle
           id={desc.id}
