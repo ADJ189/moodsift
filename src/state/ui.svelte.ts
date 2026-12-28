@@ -1,7 +1,11 @@
 // src/state/ui.svelte.ts — Svelte 5 overlay & keyboard-shortcut coordinator
-// for Settings Drawer, Command Palette, and Shortcut Help.
+// for the 8-section Settings UI, Command Palette, and Shortcut Help.
 
-export type SettingsSection =
+import type { SettingsSectionId } from '../lib/settings-schema';
+
+export type SettingsSection = SettingsSectionId;
+
+type LegacyTab =
   | 'overview'
   | 'cards'
   | 'search'
@@ -10,21 +14,51 @@ export type SettingsSection =
   | 'motion'
   | 'ai'
   | 'memory'
-  | 'advanced';
+  | 'advanced'
+  | 'themes'
+  | 'typography'
+  | 'layout'
+  | 'accessibility';
 
-type LegacyTab = 'themes' | 'typography' | 'layout' | 'accessibility';
-const LEGACY: Record<LegacyTab, SettingsSection> = {
-  themes: 'theme',
-  typography: 'readability',
-  layout: 'cards',
-  accessibility: 'readability',
+const LEGACY_MAP: Record<LegacyTab, SettingsSection> = {
+  overview: 'appearance',
+  cards: 'appearance',
+  search: 'browsing',
+  theme: 'appearance',
+  readability: 'accessibility',
+  motion: 'accessibility',
+  ai: 'ai-performance',
+  memory: 'profile-taste',
+  advanced: 'about-advanced',
+  themes: 'appearance',
+  typography: 'accessibility',
+  layout: 'browsing',
+  accessibility: 'accessibility',
 };
+
+const VALID_NEW = new Set<SettingsSection>([
+  'profile-taste',
+  'appearance',
+  'browsing',
+  'discovery',
+  'accessibility',
+  'ai-performance',
+  'privacy-data',
+  'about-advanced',
+]);
+
+export function resolveSettingsSection(raw: string | undefined): SettingsSection {
+  if (!raw) return 'appearance';
+  if (VALID_NEW.has(raw as SettingsSection)) return raw as SettingsSection;
+  if (raw in LEGACY_MAP) return LEGACY_MAP[raw as LegacyTab];
+  return 'appearance';
+}
 
 function createUiState() {
   let settingsOpen = $state(false);
   let settingsClosing = $state(false);
   let settingsSession = $state(0);
-  let settingsInitial = $state<SettingsSection>('overview');
+  let settingsInitial = $state<SettingsSection>('appearance');
   let commandPaletteOpen = $state(false);
   let shortcutHelpOpen = $state(false);
   let shortcutsBound = false;
@@ -43,10 +77,9 @@ function createUiState() {
     return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
   }
 
-  function openAppearancePanel(initial: SettingsSection | LegacyTab = 'overview'): void {
+  function openAppearancePanel(initial: SettingsSection | LegacyTab = 'appearance'): void {
     if (settingsOpen && !settingsClosing) return;
-    settingsInitial =
-      initial in LEGACY ? LEGACY[initial as LegacyTab] : (initial as SettingsSection);
+    settingsInitial = resolveSettingsSection(initial);
     settingsClosing = false;
     settingsOpen = true;
     settingsSession += 1;

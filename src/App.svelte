@@ -8,9 +8,11 @@
   import LandingScreen from './components/landing/LandingScreen.svelte';
   import MobileNavBar from './components/shell/MobileNavBar.svelte';
   import SpatialSidebar from './components/shell/SpatialSidebar.svelte';
+  import TelemetryNotice from './components/shell/TelemetryNotice.svelte';
   import TopNavBar from './components/shell/TopNavBar.svelte';
   import ToastHost from './components/ui/ToastHost.svelte';
   import { appearanceState } from './state/appearance.svelte';
+  import { resolveSettingsSection } from './state/ui.svelte';
 
   type SvelteScreenComponent = typeof LandingScreen;
 
@@ -20,7 +22,7 @@
     quiz: () => import('./components/quiz/QuizScreen.svelte').then((m) => m.default),
     rating: () => import('./components/rating/RatingScreen.svelte').then((m) => m.default),
     results: () => import('./components/results/ResultsScreen.svelte').then((m) => m.default),
-    search: () => import('./components/search/SearchScreen.svelte').then((m) => m.default),
+    search: () => import('./components/search/SearchStage.svelte').then((m) => m.default),
   };
 
   let hostEl = $state<HTMLElement | null>(null);
@@ -31,15 +33,15 @@
   let firstScreen = true;
   let ActiveSvelteScreen = $state<SvelteScreenComponent | null>(null);
   let svelteLoadToken = 0;
-  let SettingsDrawerComp = $state<typeof import('./components/settings/SettingsDrawer.svelte').default | null>(null);
+  let SettingsShellComp = $state<typeof import('./components/settings/SettingsShell.svelte').default | null>(null);
   let CommandPaletteComp = $state<typeof import('./components/modals/CommandPalette.svelte').default | null>(null);
   let ShortcutHelpComp = $state<typeof import('./components/modals/ShortcutHelpModal.svelte').default | null>(null);
   let isMobile = $state(typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 860px)').matches ?? false));
 
   $effect(() => {
-    if (uiState.settingsOpen && !SettingsDrawerComp) {
-      void import('./components/settings/SettingsDrawer.svelte').then((m) => {
-        SettingsDrawerComp = m.default;
+    if (uiState.settingsOpen && !SettingsShellComp) {
+      void import('./components/settings/SettingsShell.svelte').then((m) => {
+        SettingsShellComp = m.default;
       });
     }
   });
@@ -61,18 +63,6 @@
   const screen = $derived(appState.screen);
   const navLayout = $derived(appearanceState.prefs.navLayout);
 
-  const VALID_SETTINGS_SECTIONS = new Set<SettingsSection>([
-    'overview',
-    'cards',
-    'search',
-    'theme',
-    'readability',
-    'motion',
-    'ai',
-    'memory',
-    'advanced',
-  ]);
-
   let syncingFromPopstate = false;
   let routerReady = false;
   let pushedSettingsRoute = false;
@@ -80,7 +70,7 @@
   function routeForCurrentState(): AppRoute {
     if (uiState.settingsOpen) {
       const section = uiState.settingsInitial;
-      return section && section !== 'overview' ? { name: 'settings', section } : { name: 'settings' };
+      return section && section !== 'appearance' ? { name: 'settings', section } : { name: 'settings' };
     }
     if (screen === 'search') {
       const target = appState.activeSearchTarget;
@@ -98,7 +88,7 @@
   }
 
   function validateSettingsSection(raw: string | undefined): SettingsSection {
-    return raw && VALID_SETTINGS_SECTIONS.has(raw as SettingsSection) ? (raw as SettingsSection) : 'overview';
+    return resolveSettingsSection(raw);
   }
 
   function applyRoute(route: AppRoute) {
@@ -298,10 +288,11 @@
 </div>
 
 <ToastHost />
+<TelemetryNotice />
 
-{#if uiState.settingsOpen && SettingsDrawerComp}
+{#if uiState.settingsOpen && SettingsShellComp}
   {#key uiState.settingsSession}
-    <SettingsDrawerComp />
+    <SettingsShellComp />
   {/key}
 {/if}
 
