@@ -32,7 +32,7 @@ interface ShowcaseOptions {
 
 async function mockShowcase(page: Page, opts: ShowcaseOptions = {}): Promise<{ discover: string[] }> {
   const seen = { discover: [] as string[] };
-  await page.route('**/api.themoviedb.org/3/discover/**', async (route: Route) => {
+  await page.route('**/api/tmdb/discover/**', async (route: Route) => {
     seen.discover.push(new URL(route.request().url()).pathname);
     if (opts.gate) await opts.gate;
     const tv = route.request().url().includes('/discover/tv');
@@ -48,7 +48,7 @@ async function mockShowcase(page: Page, opts: ShowcaseOptions = {}): Promise<{ d
       /* the page navigated away and aborted the request — expected in the cancellation test */
     }
   });
-  await page.route('**/image.tmdb.org/**', (route) => {
+  await page.route('**/api/img/**', (route) => {
     if (opts.failImages) return route.fulfill({ status: 404 });
     return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: poster('poster') });
   });
@@ -124,7 +124,7 @@ test.describe('landing gallery — data and loading', () => {
     const loadedBox = await page.locator('.lc').boundingBox();
     expect(Math.abs((loadedBox?.height ?? 0) - (skeletonBox?.height ?? 0))).toBeLessThanOrEqual(1);
     // One movie request + one TV request — not the multi-page recommendation pipeline.
-    expect(seen.discover.sort()).toEqual(['/3/discover/movie', '/3/discover/tv']);
+    expect(seen.discover.sort()).toEqual(['/api/tmdb/discover/movie', '/api/tmdb/discover/tv']);
     // Honest labelling: popular, not personalised, and no invented match score.
     await expect(page.locator('.lc')).toContainText('Popular picks');
     await expect(page.locator('.lc')).toContainText('Not personalised');
@@ -140,7 +140,7 @@ test.describe('landing gallery — data and loading', () => {
     expect(labels[0]).toBe('1 of 8: Movie 1, 2001, movie');
     expect(labels[1]).toBe('2 of 8: Show 1, 2001, series');
     expect(labels.filter((l) => l?.endsWith('movie'))).toHaveLength(4);
-    await expect(page.locator('.lc-slide.is-active img.poster-img')).toHaveAttribute('src', /image\.tmdb\.org\/t\/p\/w342\/pm1\.jpg/);
+    await expect(page.locator('.lc-slide.is-active img.poster-img')).toHaveAttribute('src', /\/api\/img\/w342\/pm1\.jpg/);
   });
 
   for (const [label, opts] of [
@@ -195,7 +195,7 @@ test.describe('landing gallery — data and loading', () => {
     await expect(page.locator('.lc-pause')).toBeHidden();
     await expect(title(page)).toHaveText('Movie 1');
     await page.locator('.lc-slide.is-active').click();
-    await expect(page.locator('.search-screen')).toBeVisible();
+    await expect(page.locator('.search-stage')).toBeVisible();
   });
 
   test('a missing poster image falls back per slide, with no broken image', async ({ page, mock }) => {
@@ -321,7 +321,7 @@ test.describe('landing gallery — navigation', () => {
 
   test('Explore title opens the existing title flow', async ({ page }) => {
     await page.getByRole('button', { name: /^Explore title: Movie 1/ }).click();
-    await expect(page.locator('.search-screen')).toBeVisible();
+    await expect(page.locator('.search-stage')).toBeVisible();
     await expect(page.locator('.lc')).toHaveCount(0);
   });
 });
@@ -404,7 +404,7 @@ test.describe('landing gallery — gestures', () => {
     await expect(page.locator('.lc')).toBeVisible(); // still on the landing page
     // a tap without travel works normally
     await page.locator('.lc-slide.is-active').click();
-    await expect(page.locator('.search-screen')).toBeVisible();
+    await expect(page.locator('.search-stage')).toBeVisible();
   });
 });
 
@@ -471,7 +471,7 @@ test.describe('landing gallery — touch', () => {
     await page.touchscreen.tap(point!.x, point!.y);
     await expect(page.locator('.lc-slide.is-active')).toHaveAttribute('data-index', '1');
     await page.getByRole('button', { name: /^Explore title:/ }).tap();
-    await expect(page.locator('.search-screen')).toBeVisible();
+    await expect(page.locator('.search-stage')).toBeVisible();
   });
 });
 

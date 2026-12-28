@@ -114,10 +114,17 @@ export async function mockSearchResults(page: Page, opts: { delayMs?: number; fa
   return { calls };
 }
 
+/** Switches to a Settings tab, backing out of mobile drill-in first if needed. */
+export async function selectSettingsTab(page: Page, section: string): Promise<void> {
+  const backBtn = page.getByRole('button', { name: /Sections/ });
+  if (await backBtn.isVisible()) await backBtn.click();
+  await page.getByRole('tab', { name: section, exact: true }).click();
+}
+
 /** Opens the Settings workspace, optionally on a section tab. */
 export async function openSettings(page: Page, section?: string): Promise<void> {
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
-  if (section) await page.getByRole('tab', { name: section }).click();
+  if (section) await selectSettingsTab(page, section);
 }
 
 /** "Saved looks" and other secondary controls live in closed disclosures. */
