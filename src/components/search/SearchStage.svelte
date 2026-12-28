@@ -324,7 +324,8 @@
       getDirectorWork(person.id, 18).catch(() => []),
       getPersonBestWork(person.id, 12).catch(() => []),
     ]);
-    detailPerson = details ?? { ...person, biography: '', birthday: null, placeOfBirth: null };
+    const validDetails = details && typeof details.name === 'string' && details.name.trim() ? details : null;
+    detailPerson = validDetails ?? { ...person, biography: '', birthday: null, placeOfBirth: null };
     detailDirected = directed;
     const dirKeys = new Set(directed.map((d) => keyOf(d)));
     detailWork = best.filter((b) => !dirKeys.has(keyOf(b)));
@@ -492,7 +493,7 @@
               {#if detailPerson.profilePath}
                 <img src={personImageUrl(detailPerson.profilePath) ?? ''} alt="" />
               {:else}
-                <span aria-hidden="true">{detailPerson.name.charAt(0).toUpperCase()}</span>
+                <span aria-hidden="true">{(detailPerson.name || '?').charAt(0).toUpperCase()}</span>
               {/if}
             </div>
             <div>

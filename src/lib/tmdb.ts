@@ -854,13 +854,13 @@ export async function getTitleDetails(id: number, tmdbType: 'movie' | 'tv'): Pro
  * same reasoning discoverCandidates() already applies elsewhere.
  */
 export async function getPersonBestWork(id: number, limit = 12): Promise<CatalogItem[]> {
-  const data = await tmdbFetch<{ cast: TmdbCombinedCreditRaw[]; crew: TmdbCombinedCreditRaw[] }>(
+  const data = await tmdbFetch<{ cast?: TmdbCombinedCreditRaw[]; crew?: TmdbCombinedCreditRaw[] }>(
     `/person/${id}/combined_credits`,
     {}
   );
   const seen = new Set<string>();
   const items: CatalogItem[] = [];
-  for (const raw of [...data.cast, ...data.crew]) {
+  for (const raw of [...(data.cast ?? []), ...(data.crew ?? [])]) {
     if ((raw.media_type !== 'movie' && raw.media_type !== 'tv') || raw.vote_count < 50) continue;
     const key = mediaKey(raw.media_type, raw.id);
     if (seen.has(key)) continue;
