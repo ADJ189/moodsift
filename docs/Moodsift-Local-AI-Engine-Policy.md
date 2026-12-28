@@ -1,7 +1,7 @@
 # Moodsift Local AI Engine Policy
 
-**Applies to:** Moodsift v1.14.2 (originally written for the UI 1.10.2 local-AI optimizer patch; the v1.13.5, v1.13.8 and v1.14.0 sections below extend it)  
-**Cloudflare Workers AI:** intentionally deferred; the existing `/api/recommend` endpoint remains unchanged and is not called by the frontend.
+**Applies to:** Moodsift v1.14.2 (updated for Svelte 5 shell & unified Worker relays)  
+**Cloudflare Workers AI:** removed (the former unused `/api/recommend` route was deleted; ranking is 100% deterministic client-side).
 
 ## Product decision
 
@@ -159,10 +159,10 @@ v1.13.8 adds: `worker/model-proxy.ts` (same-origin relay), `worker/dev-proxy.ts`
 v1.13.5 adds: `src/lib/ai-engine.ts` (decision logic with injected environment), `src/lib/ai-diagnostics.ts`, `src/lib/ai-diagnostics-ui.ts`, `src/lib/ai-integrity.ts`, `src/lib/sha256.ts`, `src/data/ai-manifest.json`, `scripts/generate-ai-manifest.mjs`; `src/lib/ai-worker.ts` is now only the wiring. Earlier areas:
 
 - `src/lib/ai-settings.ts`: saved priority options and user-facing mode descriptions.
-- `src/lib/settings-panel.ts`: the AI engine settings tab.
+- `src/components/settings/SettingsSectionView.svelte` & `AiDiagnosticsCard.svelte`: the AI & Performance settings section.
 - `src/lib/ai-worker.ts`: resource-first candidate order, exact model IDs/dtypes, loading stages, smoke check, deterministic generation, output checks, and serial worker queue.
 - `src/lib/llm.ts`: staged loading status, longer hard timeout for downloads, timeout recovery, cache bounds, and worker reset on mode changes.
-- `src/screens/results.ts` and `src/screens/search.ts`: progress text, data-saver behavior, button status synchronization, and sequential card updates.
+- `src/components/results/ResultsScreen.svelte` and `src/components/search/SearchStage.svelte`: progress text, data-saver behavior, button status synchronization, and sequential card updates.
 - `src/styles/settings.css`: mode-selector layout.
 - `tests/local-ai-settings.spec.ts`: persistence and no-download data-saver checks.
 
