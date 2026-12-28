@@ -38,8 +38,9 @@ other design styles keep their shipped behaviour.
 
 ## What was deliberately preserved
 
-- All **8 palettes**, **5 design styles**, **4 card types**, **4 search types**
-  and **8 font presets**.
+- All **8 palettes**, **5 design styles**, **4 card types**, and **8 font presets**.
+- Unified `SearchStage` with IMDb-style structured facets (genre, director, cast, year range, rating, votes, runtime, language, sort), replacing the 4 legacy `searchType` variants.
+- 8-section schema-generated Settings UI (`SettingsShell.svelte`) replacing the legacy 9-tab monolith drawer, plus small toast-style `TelemetryNotice.svelte` (no full-width banner).
 - Reduced Motion ("Off always wins"), Reduced transparency, High contrast,
   text scale, density, width, poster size and shape.
 - Deterministic ranking: no design change touches `engine.ts`.
