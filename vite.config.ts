@@ -10,14 +10,19 @@ export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const sentryAuthToken = env.SENTRY_AUTH_TOKEN || process.env.SENTRY_AUTH_TOKEN;
   const sentryRelease = env.VITE_SENTRY_RELEASE || process.env.VITE_SENTRY_RELEASE || `moodsift@${pkg.version}`;
+  const proxySecrets = {
+    TMDB_TOKEN: env.TMDB_TOKEN || process.env.TMDB_TOKEN || env.VITE_TMDB_TOKEN || process.env.VITE_TMDB_TOKEN,
+    TMDB_KEY: env.TMDB_KEY || process.env.TMDB_KEY || env.VITE_TMDB_KEY || process.env.VITE_TMDB_KEY,
+    OMDB_KEY: env.OMDB_KEY || process.env.OMDB_KEY || env.VITE_OMDB_KEY || process.env.VITE_OMDB_KEY,
+    ALLOWED_ORIGINS: env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGINS,
+  };
 
   return {
-    // /models/ must be handled server-side in dev and preview too. The plugin
-    // calls worker/model-proxy.ts (the production handler), so the browser never
-    // receives a Hugging Face redirect to follow directly.
+    // /api/* and /models/* run through the exact production Worker handlers in
+    // dev and preview, keeping secrets server-side and off client bundles.
     plugins: [
       svelte(),
-      modelProxyPlugin(),
+      modelProxyPlugin(proxySecrets),
       ...(command === 'build' && sentryAuthToken
         ? [
             sentryVitePlugin({

@@ -28,19 +28,21 @@ the fix's changelog entry unless you'd prefer to stay anonymous.
   user-supplied files (the Letterboxd and IMDb CSV importers and the
   taste-memory backup import, which rejects oversized files and
   sanitises every field on load).
-- The optional on-device AI runtime is loaded from a CDN at runtime and never
-  sends user data anywhere. Model files are fetched through the same-origin
-  `/models/` relay (`worker/model-proxy.ts`), not directly by the browser.
-  The relay is deliberately narrow: only the repositories and full pinned
-  commit SHAs in `src/lib/ai-policy.ts`, only HTTPS Hugging Face / HF storage
-  hosts on each redirect hop, only `GET` and `HEAD`, no client credentials,
-  cookies or query strings forwarded, and path traversal/encoded separators
-  rejected. It streams responses and does not buffer files. Eligible downloads
-  recorded in the committed manifest are checked against its sizes and SHA-256
-  checksums; a mismatch fails closed. Unmanifested files and cached files without
-  a verification record may be accepted without hashing, with a not-verified
-  result. The former unused `worker/index.ts` `/api/recommend` route was removed.
-- The Worker enforces `frame-ancestors 'self'`; the full Content Security
-  Policy currently ships as Report-Only until it has been validated in a
-  real browser.
+- **Same-origin Cloudflare Worker relays (`worker/`):**
+  - `worker/tmdb-proxy.ts` (`/api/tmdb/*`), `worker/omdb-proxy.ts` (`/api/omdb`),
+    `worker/image-proxy.ts` (`/api/img/*`), and `worker/model-proxy.ts`
+    (`/models/*`) keep `TMDB_TOKEN`, `TMDB_KEY`, and `OMDB_KEY` strictly in
+    Cloudflare Worker secrets (never baked into `dist/`).
+  - Every relay enforces route/parameter allowlists, rejects traversal and
+    encoded separators, forwards only `GET`/`HEAD`/`OPTIONS`, strips upstream
+    cookies, enforces timeouts, and preserves empty `HEAD` bodies.
+  - `worker/cors.ts` allows same-origin unconditionally and cross-origin only
+    for exact entries in `ALLOWED_ORIGINS` (never wildcard `*` with credentials).
+  - `/wasm/*.wasm` serves with `Content-Type: application/wasm`,
+    `Cross-Origin-Resource-Policy: same-origin`, and SHA-256 verification before
+    instantiation (`src/lib/wasm/verifiedWasm.ts`).
+  - The former unused `/api/recommend` Workers AI route was removed.
+- **CSP:** Enforces `frame-ancestors 'self'` and tightens `img-src 'self' data: blob:`
+  and `connect-src` (no direct TMDB/OMDb/image.tmdb.org origins needed); full
+  CSP ships enforced once verified across the 5-project Playwright matrix.
 - CI runs `npm audit --audit-level=high`, CodeQL (`javascript-typescript`, `actions`, and `rust`), and Dependabot is configured for weekly npm, GitHub Actions, and Cargo checks.

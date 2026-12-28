@@ -8,3 +8,4 @@ saveTextLockfile = true
 
 [test]
 root = "tests/unit"
+preload = ["./scripts/bun-preload.ts"]

@@ -39,7 +39,7 @@ bun run dev                          # Vite dev server on :5173 (mounts /models/
 bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
 bun run build                        # npm run typecheck && vite build → dist/
-bun test tests/unit                  # fast local unit, chaos, perf & hallmark runner (~250 ms, 15 files / 78 tests)
+bun test tests/unit                  # fast local unit, chaos, perf & hallmark runner (~350 ms, 18 files / 93 tests with scripts/bun-preload.ts)
 npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (baseline + SIMD + SHA-256 allowlist)
 npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
@@ -104,7 +104,7 @@ What CI actually runs (independent workflows mirroring CompressZ):
 - **Browser Profiles & Telemetry:** `src/lib/browser-profile.ts` (6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe), `src/lib/sentry.ts` (`@sentry/svelte`, env-only DSN, default-ON crash-only, live opt-out), `src/lib/sentry-privacy.ts` (CompressZ-style strict allowlist scrubber).
 - **Taste Engine v2 & Rust/WASM:** `src/lib/taste/{spec,features,reference-v2,eval}.ts`, `crates/moodsift-core/` (`score`, `rank`, `eval`, `import`, `artwork`, `search`), `scripts/build-wasm.mjs`, `src/lib/wasm/{verifiedWasm,wasmChecksums,coreBridge}.ts` (`1,040 B` gzipped).
 - **Phase 2–4 Domain Modules:** `src/lib/resource-guard.ts`, `src/lib/catalog-cache.ts`, `src/lib/content-filters.ts`, `src/lib/link-resolver.ts`, `src/lib/query-parser.ts`, `src/lib/router.ts`, `src/lib/mood-spaces.ts`, `src/lib/up-next.ts`, `src/lib/adaptive-theme.ts`, `src/lib/settings-schema.ts`.
-- **Unit, Chaos, Perf & Hallmark Suites:** `tests/unit/` (15 files / 78 tests incl. `chaos-monkey.test.ts`, `perf-budgets.test.ts`, `taste-v2.test.ts`, `phase2-3-4.test.ts`, `browser-profile.test.ts`, `sentry-privacy.test.ts`, `hallmark.test.ts`).
+- **Unit, Chaos, Perf & Hallmark Suites:** `tests/unit/` (18 files / 93 tests incl. `chaos-monkey.test.ts`, `perf-budgets.test.ts`, `taste-v2.test.ts`, `phase2-3-4.test.ts`, `browser-profile.test.ts`, `sentry-privacy.test.ts`, `hallmark.test.ts`, `worker-proxies.test.ts`, `preload-guard.test.ts`, `search-facets.test.ts`).
 
 ```
 index.html                      HTML shell + theme-color split meta
@@ -115,11 +115,17 @@ tsconfig.json                   strict TS 7, allowImportingTsExtensions, noEmit,
 .oxlintrc.json                  oxlint plugins: typescript, unicorn, oxc, import
 lighthouserc.json               Lighthouse CI assertions
 worker/
-  index.ts                      Worker entry: ASSETS + COOP/COEP + CSP + /models/ + optional /api/recommend
+  index.ts                      Worker entry: ASSETS + COOP/COEP + CSP + /api/* + /wasm/*.wasm + /models/
+  cors.ts                       strict CORS origin validator + preflight handler
+  tmdb-proxy.ts                 same-origin allowlisted TMDB v3 relay (TMDB_TOKEN/TMDB_KEY Worker secrets)
+  omdb-proxy.ts                 optional same-origin OMDb relay (OMDB_KEY Worker secret)
+  image-proxy.ts                same-origin allowlisted TMDB artwork relay (/api/img/{size}/{file})
   model-proxy.ts                strict same-origin Hugging Face relay (allow-listed repos + 40-char SHAs)
-  dev-proxy.ts                  Vite dev/preview middleware wrapping worker/model-proxy.ts
+  dev-proxy.ts                  Vite dev/preview middleware wrapping all Worker relays
 scripts/
-  build-e2e-nokey.mjs           cross-platform keyless build wrapper (clears VITE_TMDB_KEY/TOKEN)
+  bun-preload.ts                deterministic Bun preload (env defaults, fetch guard, DOM stubs)
+  build-e2e-nokey.mjs           cross-platform keyless build wrapper (sets VITE_TMDB_DISABLED/VITE_OMDB_DISABLED)
+  build-wasm.mjs                pure-Cargo Rust/WASM build + SHA-256 allowlist generator
   generate-ai-manifest.mjs      regenerates/verifies src/data/ai-manifest.json from upstream HF commits
 src/
   main.ts                       app bootstrap
@@ -201,7 +207,7 @@ Architecture section, update `README.md` (and this map) in the same change.
 
 ## Hard constraints (do not violate)
 
-1. **No framework, no new UI dependency.** Build UI with `el()` from `src/lib/dom.ts` and shared markup modules in `src/lib/*-ui.ts`. State lives in `src/lib/store.ts`.
+1. **Svelte 5 runes architecture, zero React.** Build UI with Svelte 5 components under `src/components/` and runes state bridges under `src/state/*.svelte.ts`. Keep pure domain modules in `src/lib/` free of Svelte imports and Node 26 strip-only safe (explicit `.ts` extensions on relative runtime imports).
 2. **Strict TypeScript, zero new `any`.** `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch` are on. Don't add casts beyond the existing isolated worker boundaries.
 3. **Shared markup goes in `src/lib/*-ui.ts`** whenever more than one screen uses it (`providers-ui.ts`, `credits-ui.ts`, `rating-ui.ts`, `card-ui.ts`, `match-ui.ts`, `taste-memory-ui.ts`).
 4. **Deterministic ranking.** `src/lib/engine.ts` owns all scoring and ordering. On-device AI only rewords supplied rule-based reasons.

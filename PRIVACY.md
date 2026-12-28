@@ -49,16 +49,14 @@ rather than pretending otherwise.
 
 ## What's sent over the network, and to whom
 
-- **TMDB** (`api.themoviedb.org`) — nearly every action (browsing,
-  rating, searching a title/person, checking streaming availability)
-  sends a request to TMDB with whatever's needed for that specific
-  query (e.g. a title id, a search string, a genre filter). TMDB's own
-  [privacy policy](https://www.themoviedb.org/privacy-policy) governs
-  what they do with request data, including your IP address as seen by
-  their servers — this project doesn't control that.
-- **OMDb** (`omdbapi.com`) — optional; only called if you've configured
-  `VITE_OMDB_KEY`. Same IP-address caveat as above, governed by
-  [OMDb's terms](https://www.omdbapi.com/legal.htm).
+- **TMDB** (`api.themoviedb.org`), **OMDb** (`omdbapi.com`, optional), and
+  **TMDB artwork** (`image.tmdb.org`) — every call is proxied through
+  Moodsift's own Cloudflare Worker (`/api/tmdb/*`, `/api/omdb`, `/api/img/*`).
+  API keys live strictly as Worker secrets (never in the client bundle).
+  Cloudflare sees the normal request metadata including your IP address as
+  the site host; upstream TMDB/OMDb/image.tmdb.org receive the Worker's
+  request rather than a direct connection from your browser. Their own
+  privacy policies govern what they do with API traffic.
 - **JustWatch data via TMDB** — streaming/watch-provider availability
   is fetched through the same TMDB request path, not a separate call to
   JustWatch directly.
@@ -85,15 +83,18 @@ rather than pretending otherwise.
   error classifications only — no titles, ratings, quiz answers or
   profile data.
 - **Anonymous crash diagnostics (Sentry)** (`src/lib/sentry.ts`,
-  `src/lib/sentry-privacy.ts`) — enabled by default when `VITE_SENTRY_DSN` is
-  configured at build time (stays completely inactive when unset or on
-  localhost preview), and can be **opted out live without a reload** in
-  **Settings → Advanced → Anonymous crash diagnostics**
-  (`cinematch-telemetry:v1`). Crash-only: **no Session Replay**, **no DOM,
-  fetch, XHR, or console breadcrumbs**, **no browser session tracking**, and
-  a strict allowlist `beforeSend` sanitizer that drops `user`, `ip_address`,
-  `headers`, `cookies`, `extra`, and `tags`, keeps only the root origin for
-  request URLs, and redacts local paths, API keys, and quoted titles.
+  `src/lib/sentry-privacy.ts`, full disclosure in
+  [docs/TELEMETRY_POLICY.md](./docs/TELEMETRY_POLICY.md)) — enabled by default
+  when `VITE_SENTRY_DSN` is configured at build time (stays completely inactive
+  when unset or on localhost preview), introduces a **small toast-style notice**
+  once (`TelemetryNotice.svelte`, never a full-width banner), and can be
+  **opted out live without a reload** in **Settings → Privacy & Data →
+  Anonymous crash diagnostics** (`cinematch-telemetry:v1`). Crash-only: **no
+  Session Replay**, **no DOM, fetch, XHR, or console breadcrumbs**, **no browser
+  session tracking**, and a strict allowlist `beforeSend` sanitizer that drops
+  `user`, `ip_address`, `headers`, `cookies`, `extra`, and `tags`, keeps only
+  the root origin for request URLs, and redacts local paths, API keys, and
+  quoted titles.
   **Payload vs. transport IP disclosure:** the JSON event payload contains no
   IP address; however, as with any HTTPS request, the TCP/IP socket reaching
   Sentry's ingest endpoint (`*.ingest.us.sentry.io`) carries transient client

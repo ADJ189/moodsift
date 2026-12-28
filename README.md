@@ -12,7 +12,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 [![Build](https://img.shields.io/badge/build-Vite%208-7c5cf0?style=flat-square)](https://vitejs.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square)](https://www.typescriptlang.org)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](./LICENSE)
-[![No framework](https://img.shields.io/badge/framework-none-22d3ee?style=flat-square)](#tech-stack)
+[![Svelte 5](https://img.shields.io/badge/framework-Svelte%205-ff3e00?style=flat-square)](#tech-stack)
 [![Deploy](https://img.shields.io/badge/deploy-Cloudflare%20Workers-f38020?style=flat-square)](#deployment)
 
 </div>
@@ -66,7 +66,8 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ### Appearance — make it yours
 
-- **Settings workspace / Theme Studio** (Overview · Cards & layout · Search · Theme · Readability · Motion & performance · AI engine · Taste memory · Advanced). Pick a **card type** (Interactive, Poster gallery, Editorial, Compact), a **design style** (Cinematic, Minimal, Film journal, Glass, Neon noir) and a **search type** (Grouped, Compact, Expanded, Full page) independently, or start from a preset. These change presentation only. The theme tools: System/Dark/Light, 8 hand-tuned palettes (each with separate, contrast-checked dark and light maps), custom accent, 8 self-hosted font pairings, text size, line spacing, content width, density, poster size, card corners, results layout, motion profile, and particle level. Live preview, undo/redo, up to three saved looks, versioned export/import, and reset (appearance only — never ratings or watchlist).
+- **IMDb-style Search (`SearchStage`)** — search by title, **director**, **cast**, **genre multi-select**, year/decade range, min rating/votes, runtime ceiling, language, and sort order (`director:"Denis Villeneuve" genre:scifi year:2010-2024 rating>=8`). Filters sync to the URL, and local WASM fuzzy matching searches your history and watchlist.
+- **8-section schema-generated Settings (`SettingsShell`)** (Profile & Taste · Appearance · Browsing · Discovery · Accessibility & Motion · AI & Performance · Privacy & Data · About & Advanced) generated from `src/lib/settings-schema.ts`, with desktop preview rail, mobile drill-in pages, instant search, presets/looks, undo/redo, and appearance export/import (never touching ratings or watchlist).
 - **Command menu** (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> or <kbd>/</kbd>) and shortcut help (<kbd>?</kbd>).
 - **Accessible by default.** Keyboard- and screen-reader-operable, axe-tested, WCAG AA text contrast across every palette, and Motion: Off always wins.
 
@@ -80,7 +81,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ### Privacy
 
-- **No tracking, no server account.** Network requests include TMDB/OMDb API calls and optional AI downloads. Runtime files are downloaded directly from public CDNs, whose hosts receive those requests; only model files are relayed through the app's own Worker. On builds configured with `VITE_SENTRY_DSN`, optional anonymous crash-only Sentry diagnostics are enabled by default outside localhost preview and can be turned off live under **Settings → Advanced → Anonymous crash diagnostics** (zero Session Replay, zero behavioral/network/console breadcrumbs, strict allowlist scrubber). The local profile lives entirely in your browser's `localStorage`. Details in [PRIVACY.md](./PRIVACY.md).
+- **No tracking, no server account, no exposed API keys.** All TMDB, OMDb, image, WASM, and model requests flow through Moodsift's own Cloudflare Worker (`/api/tmdb/*`, `/api/omdb`, `/api/img/*`, `/wasm/*.wasm`, `/models/*`), keeping API keys strictly server-side as Worker secrets. On builds configured with `VITE_SENTRY_DSN`, optional anonymous crash-only Sentry diagnostics default ON outside localhost with a small first-run toast notice (`Keep on` / `Turn off`) and live opt-out under **Settings → Privacy & Data**. See [PRIVACY.md](./PRIVACY.md), [CREDITS.md](./CREDITS.md), and [docs/TELEMETRY_POLICY.md](./docs/TELEMETRY_POLICY.md).
 
 ## Screenshots
 
