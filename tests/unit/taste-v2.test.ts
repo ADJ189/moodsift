@@ -1,5 +1,6 @@
-// Phase 1 tests: Taste Engine v2 determinism, expanded genres, Rocchio learning,
-// MMR diversity, exploration slice labelling, holdout evaluation, and Rust ≡ TS WASM parity.
+// Phase 1/2 tests: Taste Engine v2 determinism, expanded genres, Rocchio learning,
+// MMR diversity, exploration slice labelling, holdout evaluation, shadow promotion,
+// and Rust ≡ TS WASM ABI v3 batch kernel parity.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -7,7 +8,10 @@ import { test } from 'node:test';
 import { evaluateHoldout } from '../../src/lib/taste/eval.ts';
 import { bayesianQuality, extractExpandedGenres } from '../../src/lib/taste/features.ts';
 import { calibrateMatchV2, rankCandidatesV2, seededHash } from '../../src/lib/taste/reference-v2.ts';
+import { runShadowComparison } from '../../src/lib/taste/shadow.ts';
 import type { RatingSignal, RichCatalogItem } from '../../src/lib/taste/spec.ts';
+import type { CatalogItem } from '../../src/lib/types.ts';
+import { fuzzyMatchScoreTs } from '../../src/lib/wasm/coreBridge.ts';
 import { verifyWasmBytes } from '../../src/lib/wasm/verifiedWasm.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -81,7 +85,40 @@ test('Taste Engine v2: Rocchio online learning & holdout evaluation run determin
   assert.ok(metrics.ndcgAtK >= 0.5, `expected ndcgAtK >= 0.5, got ${metrics.ndcgAtK}`);
 });
 
-test('Rust WASM parity & SHA-256 verification: moodsift_core.wasm matches TS reference exactly', async () => {
+test('Shadow mode comparator: v1/v2 holdout metrics and explicit fallback toggle', () => {
+  const pool: CatalogItem[] = [];
+  const ratings: RatingSignal[] = [];
+  for (let i = 1; i <= 32; i++) {
+    const isSciFi = i % 2 === 0;
+    pool.push({
+      id: i,
+      title: `Title ${i}`,
+      year: 2020,
+      type: 'movie',
+      tmdbType: 'movie',
+      posterPath: null,
+      backdropPath: null,
+      genreIds: [isSciFi ? 878 : 27],
+      genres: [isSciFi ? 'scifi' : 'horror'],
+      vibe: [isSciFi ? 'intellectual' : 'dark'],
+      language: 'en',
+      era: 'recent',
+      voteAverage: isSciFi ? 8.2 : 5.4,
+      voteCount: 1500,
+      popularity: 80,
+      overview: 'Fixture.',
+    });
+    ratings.push({ key: `movie:${i}`, value: isSciFi ? 5 : 1, source: 'in-app' });
+  }
+  const shadowAuto = runShadowComparison(pool, { quiz: { mood: 'scifi', era: 'any' }, ratings }, 'auto', 10);
+  const shadowV1 = runShadowComparison(pool, { quiz: { mood: 'scifi', era: 'any' }, ratings }, 'v1', 10);
+  assert.equal(shadowV1.activeEngine, 'v1');
+  assert.equal(shadowAuto.activeEngine, shadowAuto.v2BeatsV1 ? 'v2' : 'v1');
+  assert.ok(shadowAuto.overlapAtK >= 0 && shadowAuto.overlapAtK <= 1);
+  assert.ok(shadowAuto.v2Holdout.ndcgAtK >= 0);
+});
+
+test('Rust WASM parity & SHA-256 verification: ABI v3 scalars, batch scoring, and fuzzy search match TS', async () => {
   const wasmPath = resolve(ROOT, 'public/wasm/moodsift_core.wasm');
   const simdPath = resolve(ROOT, 'public/wasm/moodsift_core_simd.wasm');
   const wasmBytes = new Uint8Array(readFileSync(wasmPath));
@@ -97,11 +134,18 @@ test('Rust WASM parity & SHA-256 verification: moodsift_core.wasm matches TS ref
 
   const inst = await WebAssembly.instantiate(wasmBytes, {});
   const ex = inst.instance.exports as {
+    memory: WebAssembly.Memory;
     moodsift_abi_version(): number;
+    moodsift_alloc(len: number): number;
+    moodsift_free(ptr: number, len: number): void;
     moodsift_calibrate_match(x: number): number;
     moodsift_bayesian_quality(avg: number, votes: number): number;
+    moodsift_fuzzy_match(qp: number, ql: number, cp: number, cl: number): number;
+    moodsift_score_batch(
+      n: number, d: number, mp: number, sp: number, pp: number, conf: number, qp: number, bp: number, op: number
+    ): void;
   };
-  assert.equal(ex.moodsift_abi_version(), 2);
+  assert.equal(ex.moodsift_abi_version(), 3);
 
   for (const s of [-5, -1, 0, 0.2, 0.5, 1.0, 3.0, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(ex.moodsift_calibrate_match(s), calibrateMatchV2(s), `calibration mismatch for ${s}`);
@@ -115,5 +159,52 @@ test('Rust WASM parity & SHA-256 verification: moodsift_core.wasm matches TS ref
   ] as const) {
     assert.ok(Math.abs(ex.moodsift_bayesian_quality(avg, votes) - bayesianQuality(avg, votes)) < 1e-12);
   }
+
+  // Fuzzy match parity
+  const enc = new TextEncoder();
+  const q = enc.encode('dune');
+  const c = enc.encode('Dune: Part Two');
+  const qp = ex.moodsift_alloc(q.byteLength);
+  const cp = ex.moodsift_alloc(c.byteLength);
+  try {
+    new Uint8Array(ex.memory.buffer, qp, q.byteLength).set(q);
+    new Uint8Array(ex.memory.buffer, cp, c.byteLength).set(c);
+    assert.equal(ex.moodsift_fuzzy_match(qp, q.byteLength, cp, c.byteLength), fuzzyMatchScoreTs('dune', 'Dune: Part Two'));
+  } finally {
+    ex.moodsift_free(cp, c.byteLength);
+    ex.moodsift_free(qp, q.byteLength);
+  }
+
+  // Batch score kernel check (2 items, 2 dims)
+  const matrix = new Float64Array([1, 0, 0, 1]);
+  const session = new Float64Array([1, 0]);
+  const profile = new Float64Array([1, 0]);
+  const quality = new Float64Array([0.8, 0.5]);
+  const bonus = new Float64Array([0.1, 0.0]);
+  const mp = ex.moodsift_alloc(matrix.byteLength);
+  const sp = ex.moodsift_alloc(session.byteLength);
+  const pp = ex.moodsift_alloc(profile.byteLength);
+  const qap = ex.moodsift_alloc(quality.byteLength);
+  const bp = ex.moodsift_alloc(bonus.byteLength);
+  const op = ex.moodsift_alloc(2 * 8);
+  try {
+    new Float64Array(ex.memory.buffer, mp, 4).set(matrix);
+    new Float64Array(ex.memory.buffer, sp, 2).set(session);
+    new Float64Array(ex.memory.buffer, pp, 2).set(profile);
+    new Float64Array(ex.memory.buffer, qap, 2).set(quality);
+    new Float64Array(ex.memory.buffer, bp, 2).set(bonus);
+    ex.moodsift_score_batch(2, 2, mp, sp, pp, 1.0, qap, bp, op);
+    const out = new Float64Array(ex.memory.buffer, op, 2);
+    assert.ok(out[0]! > out[1]!, 'matching genre vector must outscore orthogonal vector');
+    assert.ok(Math.abs(out[0]! - (0.55 + 0.35 + (0.8 - 0.5) * 0.7 + 0.1)) < 1e-12);
+  } finally {
+    ex.moodsift_free(op, 16);
+    ex.moodsift_free(bp, bonus.byteLength);
+    ex.moodsift_free(qap, quality.byteLength);
+    ex.moodsift_free(pp, profile.byteLength);
+    ex.moodsift_free(sp, session.byteLength);
+    ex.moodsift_free(mp, matrix.byteLength);
+  }
+
   assert.equal(seededHash(42, 'movie:123'), seededHash(42, 'movie:123'));
 });

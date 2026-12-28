@@ -1,0 +1,134 @@
+// Unit tests for Worker CORS, TMDB proxy, OMDb proxy, and Image proxy relays.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { checkCorsOrigin, handleCorsPreflight } from '../../worker/cors.ts';
+import { handleImageProxy, parseImagePath } from '../../worker/image-proxy.ts';
+import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
+import { handleTmdbProxy, parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
+
+const ORIGIN = 'https://moodsift.example';
+
+test('CORS: allows same-origin and explicit allowlisted origins, blocks unknown origins', () => {
+  const sameOrigin = new Request(`${ORIGIN}/api/tmdb/trending/movie/week`, {
+    headers: { Origin: ORIGIN },
+  });
+  assert.deepEqual(checkCorsOrigin(sameOrigin, {}), { allowed: true, crossOrigin: false, origin: ORIGIN });
+
+  const allowedCross = new Request(`${ORIGIN}/api/tmdb/trending/movie/week`, {
+    headers: { Origin: 'https://preview.example' },
+  });
+  assert.deepEqual(checkCorsOrigin(allowedCross, { ALLOWED_ORIGINS: 'https://preview.example, https://other.example' }), {
+    allowed: true,
+    crossOrigin: true,
+    origin: 'https://preview.example',
+  });
+
+  const blockedCross = new Request(`${ORIGIN}/api/tmdb/trending/movie/week`, {
+    headers: { Origin: 'https://evil.example' },
+  });
+  assert.equal(checkCorsOrigin(blockedCross, { ALLOWED_ORIGINS: 'https://preview.example' }).allowed, false);
+  assert.equal(handleCorsPreflight(blockedCross, { ALLOWED_ORIGINS: 'https://preview.example' }).status, 403);
+  const okPreflight = handleCorsPreflight(allowedCross, { ALLOWED_ORIGINS: 'https://preview.example' });
+  assert.equal(okPreflight.status, 204);
+  assert.equal(okPreflight.headers.get('Access-Control-Allow-Origin'), 'https://preview.example');
+});
+
+test('TMDB route parser: accepts allowlisted paths and rejects traversal / unknown endpoints', () => {
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/discover/movie'), { ok: true, routePath: '/discover/movie' });
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/person/525/combined_credits'), { ok: true, routePath: '/person/525/combined_credits' });
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/movie/603/watch/providers'), { ok: true, routePath: '/movie/603/watch/providers' });
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/find/tt1375666'), { ok: true, routePath: '/find/tt1375666' });
+
+  assert.equal(parseTmdbRoute('/api/tmdb/account/123').ok, false);
+  assert.equal(parseTmdbRoute('/api/tmdb/movie/603/../account').ok, false);
+  assert.equal(parseTmdbRoute('/api/tmdb/search/%2e%2e').ok, false);
+  assert.equal(parseTmdbRoute('/api/tmdb/authentication/token/new').ok, false);
+});
+
+test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, strips unknown params', async () => {
+  const url = new URL(`${ORIGIN}/api/tmdb/search/person?query=Nolan&api_key=attacker&evil=1`);
+  const req = new Request(url.toString());
+
+  const missing = await handleTmdbProxy(req, url, {});
+  assert.equal(missing.status, 503);
+
+  let capturedUrl = '';
+  let capturedAuth = '';
+  const ok = await handleTmdbProxy(
+    req,
+    url,
+    { TMDB_TOKEN: 'server-secret-token' },
+    {
+      fetchImpl: async (input, init) => {
+        capturedUrl = String(input);
+        capturedAuth = new Headers(init?.headers).get('authorization') ?? '';
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }
+  );
+  assert.equal(ok.status, 200);
+  assert.equal(capturedAuth, 'Bearer server-secret-token');
+  assert.ok(capturedUrl.includes('query=Nolan'));
+  assert.equal(capturedUrl.includes('attacker'), false);
+  assert.equal(capturedUrl.includes('evil'), false);
+  assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
+});
+
+test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns empty HEAD body', async () => {
+  const badUrl = new URL(`${ORIGIN}/api/omdb?i=not-an-id`);
+  assert.equal((await handleOmdbProxy(new Request(badUrl.toString()), badUrl, { OMDB_KEY: 'k' })).status, 400);
+
+  const url = new URL(`${ORIGIN}/api/omdb?t=Arrival&y=2016`);
+  assert.equal((await handleOmdbProxy(new Request(url.toString()), url, {})).status, 503);
+
+  let captured = '';
+  const headRes = await handleOmdbProxy(
+    new Request(url.toString(), { method: 'HEAD' }),
+    url,
+    { OMDB_KEY: 'server-omdb-key' },
+    {
+      fetchImpl: async (input) => {
+        captured = String(input);
+        return new Response('{"Response":"True"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    }
+  );
+  assert.equal(headRes.status, 200);
+  assert.equal(await headRes.text(), '');
+  assert.ok(captured.includes('apikey=server-omdb-key'));
+});
+
+test('handleImageProxy: validates size/filename, enforces image/* and immutable cache headers', async () => {
+  assert.deepEqual(parseImagePath('/api/img/w500/abc_123.jpg'), { ok: true, size: 'w500', filename: 'abc_123.jpg' });
+  assert.equal(parseImagePath('/api/img/w999/abc.jpg').ok, false);
+  assert.equal(parseImagePath('/api/img/w500/../../secret.jpg').ok, false);
+  assert.equal(parseImagePath('/api/img/w500/abc.svg').ok, false);
+
+  const url = new URL(`${ORIGIN}/api/img/w500/poster_1.jpg`);
+  const htmlSpoof = await handleImageProxy(
+    new Request(url.toString()),
+    url,
+    {},
+    { fetchImpl: async () => new Response('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } }) }
+  );
+  assert.equal(htmlSpoof.status, 502);
+
+  const ok = await handleImageProxy(
+    new Request(url.toString()),
+    url,
+    {},
+    {
+      fetchImpl: async () =>
+        new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '3' },
+        }),
+    }
+  );
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
+  assert.ok(ok.headers.get('Cache-Control')?.includes('immutable'));
+});
