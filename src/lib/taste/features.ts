@@ -41,15 +41,23 @@ export function extractExpandedGenres(item: RichCatalogItem): ExpandedGenre[] {
   return [...out];
 }
 
-export function extractFeatureVector(item: RichCatalogItem): TasteFeatureVector {
+export interface FeatureVectorWithMeta {
+  vec: TasteFeatureVector;
+  primaryGenre: ExpandedGenre | undefined;
+  genreNorm: number;
+}
+
+export function extractFeatureVectorWithMeta(item: RichCatalogItem): FeatureVectorWithMeta {
   const genres = new Float64Array(EXPANDED_GENRES.length);
   const expanded = extractExpandedGenres(item);
+  let genreNorm = 0;
   if (expanded.length > 0) {
     const weight = 1 / Math.sqrt(expanded.length);
     for (const g of expanded) {
       const idx = GENRE_INDEX.get(g);
       if (idx !== undefined) genres[idx] = weight;
     }
+    genreNorm = 1;
   }
 
   const year = Number.isFinite(item.year) ? item.year : 2000;
@@ -60,13 +68,21 @@ export function extractFeatureVector(item: RichCatalogItem): TasteFeatureVector 
   const popularityNorm = Math.max(0, Math.min(1, Math.log1p(pop) / Math.log1p(400)));
 
   return {
-    genres,
-    bayesianQuality: bayesianQuality(item.voteAverage, item.voteCount),
-    popularityNorm,
-    decadeNorm,
-    runtimeNorm,
-    isSeries: item.tmdbType === 'tv' || item.type === 'series' ? 1 : 0,
+    vec: {
+      genres,
+      bayesianQuality: bayesianQuality(item.voteAverage, item.voteCount),
+      popularityNorm,
+      decadeNorm,
+      runtimeNorm,
+      isSeries: item.tmdbType === 'tv' || item.type === 'series' ? 1 : 0,
+    },
+    primaryGenre: expanded[0],
+    genreNorm,
   };
+}
+
+export function extractFeatureVector(item: RichCatalogItem): TasteFeatureVector {
+  return extractFeatureVectorWithMeta(item).vec;
 }
 
 export function cosineSimilarity(a: Float64Array, b: Float64Array): number {

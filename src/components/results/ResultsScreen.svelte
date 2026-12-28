@@ -85,7 +85,7 @@
   let compareOpen = $state(false);
   let compareOpener = $state<HTMLElement | null>(null);
   let featuredEl = $state<HTMLElement | null>(null);
-  let familySafeFilter = $state(false);
+  let familySafeFilter = $state(workspaceState.activeSpace.familySafeOnly);
   let shortRuntimeFilter = $state(false);
   let unwatchedFilter = $state(false);
 
@@ -152,10 +152,35 @@
     return engine;
   }
 
+  function applyMoodSpaceRanking(items: ScoredItem[]): ScoredItem[] {
+    const space = workspaceState.activeSpace;
+    const boosted = new Set<string>(space.boostedGenres);
+    const penalized = new Set<string>(space.penalizedGenres);
+    if (boosted.size === 0 && penalized.size === 0) return items;
+    const adjusted = items.map((item) => {
+      let delta = 0;
+      for (const g of item.genres) {
+        const norm = g.toLowerCase();
+        if (boosted.has(norm)) delta += 6;
+        if (penalized.has(norm)) delta -= 12;
+      }
+      if (delta === 0) return item;
+      const matchPct = Math.max(1, Math.min(99, item.matchPct + delta));
+      return {
+        ...item,
+        score: item.score + delta,
+        matchPct,
+        fit: (matchPct >= 85 ? 'strong' : matchPct >= 68 ? 'good' : 'stretch') as ScoredItem['fit'],
+      };
+    });
+    adjusted.sort((a, b) => (b.score !== a.score ? b.score - a.score : keyOf(a).localeCompare(keyOf(b))));
+    return adjusted;
+  }
+
   function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
     const engine = buildEngine();
     const pool = allCandidates.filter((c) => !(keyOf(c) in resultRatings) && historyRatingFor(c) === undefined);
-    const scored = engine.getResults(pool, ratingSignals);
+    const scored = applyMoodSpaceRanking(engine.getResults(pool, ratingSignals));
     let unseen = opts.ignoreShown ? scored : scored.filter((r) => !shownKeys.has(keyOf(r)));
     if (mode === 'precise' && !opts.ignorePreciseFloor) {
       unseen = unseen.filter((r) => r.matchPct >= PRECISE_MIN_MATCH);
@@ -434,8 +459,10 @@
         if (pal) {
           const guarded1 = guardArtworkAccent(pal[0]);
           const guarded2 = guardArtworkAccent(pal[1]);
-          node.style.setProperty('--art-1', guarded1 ? guarded1.accent : pal[0]);
-          node.style.setProperty('--art-2', guarded2 ? guarded2.accent : pal[1]);
+          if (guarded1?.safe) node.style.setProperty('--art-1', guarded1.accent);
+          else node.style.removeProperty('--art-1');
+          if (guarded2?.safe) node.style.setProperty('--art-2', guarded2.accent);
+          else node.style.removeProperty('--art-2');
         }
         node.dataset.art = pal ? 'extracted' : 'fallback';
       });
@@ -570,8 +597,8 @@
         <h2>Your matches</h2>
         <p class="results-subline">
           {mode === 'precise'
-            ? `${currentResults.length} tightly-matched titles (${PRECISE_MIN_MATCH}%+ match).`
-            : `${currentResults.length} titles, scored against your answers.`}
+            ? `${filteredResults.length} tightly-matched titles (${PRECISE_MIN_MATCH}%+ match).`
+            : `${filteredResults.length} titles, scored against your answers.`}
           {ratedResultCount > 0
             ? ` You've rated ${ratedResultCount} result${ratedResultCount === 1 ? '' : 's'} — picks keep adjusting.`
             : ''}
@@ -647,7 +674,11 @@
                 aria-pressed={workspaceState.activeSpaceId === space ? 'true' : 'false'}
                 onclick={() => {
                   workspaceState.setActiveSpace(space);
-                  familySafeFilter = space === 'family';
+                  familySafeFilter = workspaceState.activeSpace.familySafeOnly;
+                  if (allCandidates.length > 0 && viewStatus === 'ready') {
+                    shownKeys.clear();
+                    void onDifferentPicks();
+                  }
                 }}
               >
                 {space.charAt(0).toUpperCase() + space.slice(1)}
@@ -695,18 +726,36 @@
       </div>
 
       <div class="results-body">
-        {#if currentResults.length === 0}
+        {#if filteredResults.length === 0}
           <div class="state-message state-message-inline stagger-in">
-            <h3>Nothing new left for this exact combination</h3>
-            <p>You’ve been through everything the live pool had. Try another batch, or loosen the era, language or mode.</p>
-            <div class="state-message-actions">
-              <button class="btn btn-primary" type="button" onclick={() => void onDifferentPicks()}>
-                Give me another
-              </button>
-              <button class="btn btn-ghost" type="button" onclick={() => appState.setScreen('quiz')}>
-                ← Change answers
-              </button>
-            </div>
+            {#if currentResults.length > 0}
+              <h3>No picks match the active filters</h3>
+              <p>Try clearing a quick filter or switching Mood space to see all {currentResults.length} scored picks.</p>
+              <div class="state-message-actions">
+                <button
+                  class="btn btn-primary"
+                  type="button"
+                  onclick={() => {
+                    familySafeFilter = false;
+                    shortRuntimeFilter = false;
+                    unwatchedFilter = false;
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            {:else}
+              <h3>Nothing new left for this exact combination</h3>
+              <p>You’ve been through everything the live pool had. Try another batch, or loosen the era, language or mode.</p>
+              <div class="state-message-actions">
+                <button class="btn btn-primary" type="button" onclick={() => void onDifferentPicks()}>
+                  Give me another
+                </button>
+                <button class="btn btn-ghost" type="button" onclick={() => appState.setScreen('quiz')}>
+                  ← Change answers
+                </button>
+              </div>
+            {/if}
           </div>
         {:else}
           {#if grouped.featured}

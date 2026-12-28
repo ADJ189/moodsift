@@ -12,7 +12,7 @@
 
 import { keyOf } from '../media-key.ts';
 import type { QuizAnswers } from '../types.ts';
-import { bayesianQuality, extractExpandedGenres, genreIndex } from './features.ts';
+import { extractFeatureVectorWithMeta, genreIndex } from './features.ts';
 import {
   DEFAULT_EXPLORATION_COUNT,
   DEFAULT_SLICE_SIZE,
@@ -46,37 +46,6 @@ function dot(a: Float64Array, b: Float64Array): number {
   let sum = 0;
   for (let i = 0; i < GENRE_DIM; i++) sum += a[i]! * b[i]!;
   return sum;
-}
-
-function fastFeatureVector(item: RichCatalogItem): { vec: TasteFeatureVector; primaryGenre: string | undefined; genreNorm: number } {
-  const genres = new Float64Array(GENRE_DIM);
-  const expanded = extractExpandedGenres(item);
-  let genreNorm = 0;
-  if (expanded.length > 0) {
-    const weight = 1 / Math.sqrt(expanded.length);
-    for (const g of expanded) {
-      const idx = genreIndex(g);
-      if (idx !== undefined) genres[idx] = weight;
-    }
-    genreNorm = 1; // unit-normalized when all expanded genres map into GENRE_DIM
-  }
-
-  const year = Number.isFinite(item.year) ? item.year : 2000;
-  const runtime = Number.isFinite(item.runtimeMin) && (item.runtimeMin ?? 0) > 0 ? item.runtimeMin! : 105;
-  const pop = Number.isFinite(item.popularity) && item.popularity > 0 ? item.popularity : 0;
-
-  return {
-    vec: {
-      genres,
-      bayesianQuality: bayesianQuality(item.voteAverage, item.voteCount),
-      popularityNorm: Math.max(0, Math.min(1, Math.log1p(pop) / Math.log1p(400))),
-      decadeNorm: Math.max(0, Math.min(1, (year - 1920) / 110)),
-      runtimeNorm: Math.max(0, Math.min(1, runtime / 240)),
-      isSeries: item.tmdbType === 'tv' || item.type === 'series' ? 1 : 0,
-    },
-    primaryGenre: expanded[0],
-    genreNorm,
-  };
 }
 
 /** Deterministic mulberry32 hash/PRNG for reproducible exploration selection. */
@@ -236,7 +205,7 @@ export function rankCandidatesV2(
     const key = keyOf({ id: item.id, tmdbType });
     if (deduped.has(key)) continue;
     const normalizedItem: RichCatalogItem = item.tmdbType === tmdbType ? item : { ...item, tmdbType };
-    const { vec, primaryGenre, genreNorm } = fastFeatureVector(normalizedItem);
+    const { vec, primaryGenre, genreNorm } = extractFeatureVectorWithMeta(normalizedItem);
     deduped.set(key, { item: normalizedItem, vec, primaryGenre, genreNorm });
   }
 
@@ -382,9 +351,15 @@ export function rankCandidatesV2(
         Math.abs(b.score - a.score) > FLOAT_EPS ? b.score - a.score : compareKeys(a.entry.key, b.entry.key)
       );
 
-    const pickedExplore = (
-      candidatesExplore.length > 0 ? candidatesExplore.map((c) => c.entry) : remaining.map((r) => r.entry)
-    ).slice(0, explorationTarget);
+    const fallbackExplore =
+      candidatesExplore.length > 0
+        ? candidatesExplore.map((c) => c.entry)
+        : remaining
+            .map((r) => r.entry)
+            .sort((a, b) =>
+              Math.abs(b.rawScore - a.rawScore) > FLOAT_EPS ? b.rawScore - a.rawScore : compareKeys(a.key, b.key)
+            );
+    const pickedExplore = fallbackExplore.slice(0, explorationTarget);
     for (const ex of pickedExplore) {
       ex.isExploration = true;
       ex.bucketLabel = 'Something different';

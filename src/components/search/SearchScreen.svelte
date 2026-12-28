@@ -1,15 +1,20 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { subscribeAiMode } from '../../lib/ai-settings';
+  import { applyContentFilters } from '../../lib/content-filters';
   import { hasRating } from '../../lib/card-format';
   import { ICON } from '../../lib/icons';
   import { resolveExternalLink } from '../../lib/link-resolver';
   import { describeLlm, enableLocalAi, generateExplanation, getLlmStatus, subscribeLlm } from '../../lib/llm';
   import { keyOf } from '../../lib/media-key';
   import { recordRating } from '../../lib/profile';
-  import { parseNaturalQuery } from '../../lib/query-parser';
+  import { parseNaturalQuery, type ParsedSearchQuery } from '../../lib/query-parser';
+  import { extractExpandedGenres } from '../../lib/taste/features';
+  import type { ExpandedGenre, RichCatalogItem } from '../../lib/taste/spec';
   import {
     backdropUrl,
+    findByImdbId,
+    findPersonByImdbId,
     getCredits,
     getPersonBestWork,
     getPersonDetails,
@@ -122,6 +127,7 @@
   let scrollTabIndex = $state<number | undefined>(undefined);
   let parsedLinkNote = $state<string | null>(null);
   let dismissedChipIds = $state<string[]>([]);
+  let dismissedForQuery = $state('');
 
   let inputEl = $state<HTMLInputElement | null>(null);
   let fieldEl = $state<HTMLElement | null>(null);
@@ -191,11 +197,76 @@
     return describeLlm('✨ Summarize with on-device AI');
   });
 
+  function activeParsedFor(raw: string, dismissed: readonly string[]): ParsedSearchQuery & { searchText: string } {
+    const parsed = parseNaturalQuery(raw);
+    if (dismissed.length === 0) {
+      return { ...parsed, searchText: parsed.text || raw.trim() };
+    }
+    const dismissedSet = new Set(dismissed);
+    const activeChips = parsed.chips.filter((c) => !dismissedSet.has(c.id));
+    const includeGenres = parsed.includeGenres.filter((g) => !dismissedSet.has(`in-${g}`));
+    const excludeGenres = parsed.excludeGenres.filter((g) => !dismissedSet.has(`ex-${g}`));
+    const format = parsed.format && !dismissedSet.has(`fmt-${parsed.format}`) ? parsed.format : undefined;
+    const era = parsed.era && !dismissedSet.has(`era-${parsed.era}`) ? parsed.era : undefined;
+    const year = parsed.year !== undefined && !dismissedSet.has(`year-${parsed.year}`) ? parsed.year : undefined;
+    const maxRuntimeMin = parsed.maxRuntimeMin !== undefined && !dismissedSet.has('rt-max') ? parsed.maxRuntimeMin : undefined;
+    const familySafe = parsed.familySafe && !dismissedSet.has('family') ? true : undefined;
+    const restoredTerms = parsed.chips
+      .filter((c) => dismissedSet.has(c.id) && (c.kind === 'genre' || c.kind === 'format' || c.kind === 'year' || c.kind === 'era'))
+      .map((c) => c.label);
+    const baseText = [parsed.text, ...restoredTerms].filter(Boolean).join(' ').trim();
+    return {
+      text: parsed.text,
+      searchText: baseText || raw.trim(),
+      chips: activeChips,
+      includeGenres,
+      excludeGenres,
+      ...(format ? { format } : {}),
+      ...(era ? { era } : {}),
+      ...(year !== undefined ? { year } : {}),
+      ...(maxRuntimeMin !== undefined ? { maxRuntimeMin } : {}),
+      ...(familySafe ? { familySafe } : {}),
+    };
+  }
+
+  function filterSearchTitles(items: CatalogItem[], active: ParsedSearchQuery): CatalogItem[] {
+    if (
+      !active.era &&
+      !active.year &&
+      !active.format &&
+      !active.maxRuntimeMin &&
+      !active.familySafe &&
+      active.excludeGenres.length === 0 &&
+      active.includeGenres.length === 0
+    ) {
+      return items;
+    }
+    const allowed = new Set(
+      applyContentFilters(items as unknown as RichCatalogItem[], {
+        era: active.era,
+        excludedGenres: active.excludeGenres,
+        maxRuntimeMin: active.maxRuntimeMin,
+        familySafeOnly: active.familySafe,
+      }).map((r) => keyOf(r))
+    );
+    const requiredGenres = new Set<ExpandedGenre>(active.includeGenres);
+    return items.filter((item) => {
+      if (!allowed.has(keyOf(item))) return false;
+      if (active.format && item.tmdbType !== active.format) return false;
+      if (active.year !== undefined && item.year !== active.year) return false;
+      if (requiredGenres.size > 0) {
+        const genres = extractExpandedGenres(item as unknown as RichCatalogItem);
+        if (!genres.some((g) => requiredGenres.has(g))) return false;
+      }
+      return true;
+    });
+  }
+
   const parsedChips = $derived.by(() => {
     const q = inputValue.trim();
     if (q.length < MIN_QUERY || resolveExternalLink(q)) return [];
-    const parsed = parseNaturalQuery(q);
-    return parsed.chips.filter((c) => !dismissedChipIds.includes(c.id));
+    const activeDismissed = dismissedForQuery === q ? dismissedChipIds : [];
+    return activeParsedFor(q, activeDismissed).chips;
   });
 
   $effect(() => {
@@ -236,7 +307,7 @@
     });
   });
 
-  function resetSearch(clearInput: boolean) {
+  function resetSearch(clearInput: boolean, keepLinkNote = false) {
     searchToken += 1;
     searchAbort?.abort();
     if (debounceTimer !== null) window.clearTimeout(debounceTimer);
@@ -249,7 +320,12 @@
     fullOpen = false;
     category = 'all';
     activeIdx = -1;
-    if (clearInput) inputValue = '';
+    if (clearInput) {
+      inputValue = '';
+      dismissedChipIds = [];
+      dismissedForQuery = '';
+    }
+    if (!keepLinkNote) parsedLinkNote = null;
   }
 
   function pickTitle(item: CatalogItem) {
@@ -288,46 +364,96 @@
   async function runSearch(query: string, force = false) {
     const trimmed = query.trim();
     if (trimmed.length < MIN_QUERY) {
-      parsedLinkNote = null;
       resetSearch(false);
       return;
+    }
+
+    if (dismissedForQuery !== trimmed) {
+      dismissedForQuery = trimmed;
+      dismissedChipIds = [];
     }
 
     const link = resolveExternalLink(trimmed);
     if (link) {
       if (link.source === 'tmdb') {
+        resetSearch(true, true);
         parsedLinkNote = `Opened TMDB ${link.mediaType} link`;
-        resetSearch(true);
         if (link.mediaType === 'person') void selectPerson(link.id);
         else void selectTitleById(link.id, link.mediaType);
         return;
       }
       if (link.source === 'imdb') {
-        parsedLinkNote = `Parsed IMDb ${link.kind} ID: ${link.imdbId}`;
-      } else {
-        parsedLinkNote = `Parsed Letterboxd title: ${link.slug.replace(/-/g, ' ')}`;
+        const token = ++searchToken;
+        searchAbort?.abort();
+        const ctrl = new AbortController();
+        searchAbort = ctrl;
+        currentQuery = link.imdbId;
+        phase = 'loading';
+        panelOpen = !fullOpen;
+        activeIdx = -1;
+        parsedLinkNote = `Looking up IMDb ${link.kind} ID: ${link.imdbId}`;
+        try {
+          if (link.kind === 'title') {
+            const match = await findByImdbId(link.imdbId, false, ctrl.signal);
+            if (cancelled || token !== searchToken) return;
+            if (match) {
+              resetSearch(true, true);
+              parsedLinkNote = `Opened IMDb title: ${match.title}`;
+              void selectTitle(match);
+              return;
+            }
+          } else {
+            const person = await findPersonByImdbId(link.imdbId, ctrl.signal);
+            if (cancelled || token !== searchToken) return;
+            if (person) {
+              resetSearch(true, true);
+              parsedLinkNote = `Opened IMDb person: ${person.name}`;
+              void selectPerson(person.id);
+              return;
+            }
+          }
+          parsedLinkNote = `No TMDB match found for IMDb ID: ${link.imdbId}`;
+          titles = [];
+          people = [];
+          phase = 'ready';
+        } catch (err) {
+          if ((err instanceof DOMException && err.name === 'AbortError') || cancelled || token !== searchToken) return;
+          titles = [];
+          people = [];
+          phase = 'error';
+        }
+        return;
       }
+      parsedLinkNote = `Parsed Letterboxd title: ${link.slug.replace(/-/g, ' ')}`;
     } else {
       parsedLinkNote = null;
     }
 
+    const activeDismissed = dismissedForQuery === trimmed ? dismissedChipIds : [];
+    const activeParsed = link?.source === 'letterboxd' ? null : activeParsedFor(trimmed, activeDismissed);
     const searchQuery =
-      link?.source === 'letterboxd' ? link.slug.replace(/-/g, ' ') : link?.source === 'imdb' ? link.imdbId : trimmed;
+      link?.source === 'letterboxd'
+        ? link.slug.replace(/-/g, ' ')
+        : activeParsed!.searchText;
+    const stateKey = activeParsed
+      ? `${searchQuery}|${activeParsed.chips.map((c) => c.id).join(',')}`
+      : searchQuery;
 
-    if (!force && searchQuery === currentQuery && (phase === 'ready' || phase === 'loading')) {
+    if (!force && stateKey === currentQuery && (phase === 'ready' || phase === 'loading')) {
       return;
     }
     const token = ++searchToken;
     searchAbort?.abort();
     const ctrl = new AbortController();
     searchAbort = ctrl;
-    currentQuery = searchQuery;
+    currentQuery = stateKey;
     phase = 'loading';
     panelOpen = !fullOpen;
     activeIdx = -1;
+    appState.setActiveSearchTarget({ kind: 'query', query: trimmed });
 
     try {
-      const [t, pe] = await Promise.all([
+      const [rawTitles, pe] = await Promise.all([
         searchMulti(searchQuery, ctrl.signal),
         searchPeople(searchQuery, ctrl.signal).catch((err) => {
           if (ctrl.signal.aborted) throw err;
@@ -335,7 +461,7 @@
         }),
       ]);
       if (cancelled || token !== searchToken) return;
-      titles = t;
+      titles = activeParsed ? filterSearchTitles(rawTitles, activeParsed) : rawTitles;
       people = pe;
       phase = 'ready';
     } catch (err) {
@@ -348,6 +474,7 @@
 
   async function selectPerson(id: number) {
     const token = ++detailToken;
+    appState.setActiveSearchTarget({ kind: 'person', id });
     detail = { kind: 'loading', message: 'Loading…' };
     try {
       const [person, work] = await Promise.all([getPersonDetails(id), getPersonBestWork(id)]);
@@ -388,6 +515,7 @@
 
   async function selectTitle(item: CatalogItem) {
     const token = ++detailToken;
+    appState.setActiveSearchTarget({ kind: 'title', id: item.id, tmdbType: item.tmdbType });
     resultRatings = {};
     aiReasons = {};
     detail = { kind: 'loading', message: `Finding titles similar to ${item.title}…` };
@@ -452,7 +580,12 @@
 
   function onInput() {
     if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-    if (inputValue.trim().length < MIN_QUERY) {
+    const trimmed = inputValue.trim();
+    if (dismissedForQuery !== trimmed) {
+      dismissedForQuery = trimmed;
+      dismissedChipIds = [];
+    }
+    if (trimmed.length < MIN_QUERY) {
       debounceTimer = null;
       resetSearch(false);
       return;
@@ -609,7 +742,14 @@
                 class="chip chip-btn parsed-chip"
                 aria-label={`Remove ${chip.label}`}
                 onclick={() => {
-                  dismissedChipIds = [...dismissedChipIds, chip.id];
+                  const trimmed = inputValue.trim();
+                  if (dismissedForQuery !== trimmed) {
+                    dismissedForQuery = trimmed;
+                    dismissedChipIds = [chip.id];
+                  } else {
+                    dismissedChipIds = [...dismissedChipIds, chip.id];
+                  }
+                  void runSearch(inputValue, true);
                 }}
               >
                 {chip.label} ×
@@ -645,7 +785,7 @@
                       <button
                         class="btn btn-ghost toolbar-btn"
                         type="button"
-                        onclick={() => void runSearch(currentQuery, true)}
+                        onclick={() => void runSearch(inputValue, true)}
                       >
                         Retry
                       </button>

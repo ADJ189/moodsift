@@ -49,7 +49,7 @@
   import { ensureFontLoaded, FONT_PRESETS } from '../../lib/fonts';
   import { ICON } from '../../lib/icons';
   import { disableTelemetry, enableTelemetry, isSentryConfigured, isTelemetryEnabled } from '../../lib/sentry';
-  import { searchSettings, type SettingsSectionId } from '../../lib/settings-schema';
+  import { searchSettings } from '../../lib/settings-schema';
   import { showToast } from '../../lib/toast';
   import { appearanceState } from '../../state/appearance.svelte';
   import { uiState, type SettingsSection } from '../../state/ui.svelte';
@@ -122,18 +122,31 @@
   let settingsQuery = $state('');
   let telemetryOn = $state(isTelemetryEnabled());
 
-  const SCHEMA_TO_TAB: Record<SettingsSectionId, SettingsSection> = {
-    'profile-taste': 'memory',
-    appearance: 'theme',
-    browsing: 'cards',
-    discovery: 'advanced',
-    accessibility: 'readability',
-    'ai-performance': 'ai',
-    'privacy-data': 'advanced',
-    'about-advanced': 'advanced',
+  const SETTING_TO_TAB: Record<string, SettingsSection> = {
+    'profile.name': 'memory',
+    'profile.memoryPaused': 'memory',
+    'appearance.mode': 'theme',
+    'appearance.palette': 'theme',
+    'browsing.navLayout': 'advanced',
+    'browsing.density': 'cards',
+    'a11y.textScale': 'readability',
+    'a11y.contrast': 'readability',
+    'a11y.transparency': 'readability',
+    'a11y.motion': 'motion',
+    'ai.mode': 'ai',
+    'perf.browserEngine': 'advanced',
+    'privacy.diagnostics': 'advanced',
+    'privacy.resetPersonal': 'memory',
+    'advanced.exportAppearance': 'advanced',
   };
 
-  const settingsMatches = $derived(settingsQuery.trim() ? searchSettings(settingsQuery).slice(0, 6) : []);
+  const settingsMatches = $derived(
+    settingsQuery.trim()
+      ? searchSettings(settingsQuery)
+          .filter((m) => m.id in SETTING_TO_TAB)
+          .slice(0, 6)
+      : []
+  );
   const sentryConfigured = isSentryConfigured();
   const detectedProfileLabel = BROWSER_PROFILES[detectBrowserProfileId()].shortLabel;
   let exportJson = $state('');
@@ -496,20 +509,25 @@
           />
         </div>
 
-        {#if settingsMatches.length > 0}
+        {#if settingsQuery.trim()}
           <div class="ap-search-results" role="region" aria-label="Matching settings">
-            {#each settingsMatches as match (match.id)}
-              <button
-                type="button"
-                class="chip chip-btn"
-                onclick={() => {
-                  showSection(SCHEMA_TO_TAB[match.section], true);
-                  settingsQuery = '';
-                }}
-              >
-                {match.label} →
-              </button>
-            {/each}
+            {#if settingsMatches.length > 0}
+              {#each settingsMatches as match (match.id)}
+                <button
+                  type="button"
+                  class="chip chip-btn"
+                  onclick={() => {
+                    const target = SETTING_TO_TAB[match.id];
+                    if (target) showSection(target, true);
+                    settingsQuery = '';
+                  }}
+                >
+                  {match.label} →
+                </button>
+              {/each}
+            {:else}
+              <p class="setting-hint" role="status">No settings found.</p>
+            {/if}
           </div>
         {/if}
 

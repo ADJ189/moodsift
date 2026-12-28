@@ -8,6 +8,7 @@ function createAppBridge() {
   let current = $state<AppState>(store.getState());
   let sidebarCollapsed = $state(false);
   let compactMode = $state(false);
+  let activeSearchTarget = $state<SearchTarget | null>(null);
 
   store.subscribe((next) => {
     current = next;
@@ -26,6 +27,12 @@ function createAppBridge() {
     get compactMode(): boolean {
       return compactMode;
     },
+    get activeSearchTarget(): SearchTarget | null {
+      return activeSearchTarget;
+    },
+    setActiveSearchTarget(target: SearchTarget | null): void {
+      activeSearchTarget = target;
+    },
     toggleSidebar(): void {
       sidebarCollapsed = !sidebarCollapsed;
     },
@@ -39,6 +46,7 @@ function createAppBridge() {
       compactMode = value;
     },
     setScreen(screen: Screen): void {
+      if (screen !== 'search') activeSearchTarget = null;
       store.setScreen(screen);
     },
     setQuizAnswers(answers: QuizAnswers): void {
@@ -66,12 +74,14 @@ function createAppBridge() {
       store.setResults(results);
     },
     openInSearch(target: SearchTarget): void {
+      activeSearchTarget = target;
       store.openInSearch(target);
     },
     clearPendingSearchTarget(): void {
       store.clearPendingSearchTarget();
     },
     reset(): void {
+      activeSearchTarget = null;
       store.reset();
     },
   };

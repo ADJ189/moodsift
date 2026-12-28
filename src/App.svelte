@@ -4,7 +4,7 @@
   import { safeGet, safeSet } from './lib/storage';
   import type { Screen } from './lib/types';
   import { appState } from './state/app.svelte';
-  import { uiState } from './state/ui.svelte';
+  import { uiState, type SettingsSection } from './state/ui.svelte';
   import LandingScreen from './components/landing/LandingScreen.svelte';
   import MobileNavBar from './components/shell/MobileNavBar.svelte';
   import SpatialSidebar from './components/shell/SpatialSidebar.svelte';
@@ -61,30 +61,76 @@
   const screen = $derived(appState.screen);
   const navLayout = $derived(appearanceState.prefs.navLayout);
 
+  const VALID_SETTINGS_SECTIONS = new Set<SettingsSection>([
+    'overview',
+    'cards',
+    'search',
+    'theme',
+    'readability',
+    'motion',
+    'ai',
+    'memory',
+    'advanced',
+  ]);
+
   let syncingFromPopstate = false;
   let routerReady = false;
+  let pushedSettingsRoute = false;
 
-  function routeForScreen(s: Screen): AppRoute {
-    return { name: s };
+  function routeForCurrentState(): AppRoute {
+    if (uiState.settingsOpen) {
+      const section = uiState.settingsInitial;
+      return section && section !== 'overview' ? { name: 'settings', section } : { name: 'settings' };
+    }
+    if (screen === 'search') {
+      const target = appState.activeSearchTarget;
+      if (target?.kind === 'title') {
+        return { name: 'title', mediaType: target.tmdbType, id: target.id };
+      }
+      if (target?.kind === 'person') {
+        return { name: 'person', id: target.id };
+      }
+      if (target?.kind === 'query' && target.query.trim()) {
+        return { name: 'search', query: target.query.trim() };
+      }
+    }
+    return { name: screen };
+  }
+
+  function validateSettingsSection(raw: string | undefined): SettingsSection {
+    return raw && VALID_SETTINGS_SECTIONS.has(raw as SettingsSection) ? (raw as SettingsSection) : 'overview';
   }
 
   function applyRoute(route: AppRoute) {
     syncingFromPopstate = true;
     try {
+      if (route.name === 'settings') {
+        uiState.openAppearancePanel(validateSettingsSection(route.section));
+        return;
+      }
+      if (uiState.isAppearanceOpen()) {
+        pushedSettingsRoute = false;
+        uiState.closeAppearancePanel();
+      }
       if (route.name === 'landing' || route.name === 'quiz' || route.name === 'rating') {
+        appState.setActiveSearchTarget(null);
         appState.setScreen(route.name);
       } else if (route.name === 'results') {
+        appState.setActiveSearchTarget(null);
         appState.setScreen(appState.state.results.length > 0 ? 'results' : 'landing');
       } else if (route.name === 'search') {
-        if (route.query) appState.openInSearch({ kind: 'query', query: route.query });
-        else appState.setScreen('search');
+        if (route.query) {
+          appState.openInSearch({ kind: 'query', query: route.query });
+        } else {
+          appState.setActiveSearchTarget(null);
+          appState.setScreen('search');
+        }
       } else if (route.name === 'title') {
         appState.openInSearch({ kind: 'title', tmdbType: route.mediaType, id: route.id });
       } else if (route.name === 'person') {
         appState.openInSearch({ kind: 'person', id: route.id });
-      } else if (route.name === 'settings') {
-        uiState.openAppearancePanel('overview');
       } else {
+        appState.setActiveSearchTarget(null);
         appState.setScreen('landing');
       }
     } finally {
@@ -125,8 +171,30 @@
 
   $effect(() => {
     const s = screen;
+    const settingsOpen = uiState.settingsOpen;
+    const settingsSection = uiState.settingsInitial;
+    const activeTarget = appState.activeSearchTarget;
+    void settingsSection;
+    void activeTarget;
     if (!routerReady || syncingFromPopstate) return;
-    navigateToRoute(routeForScreen(s), s === 'landing' && window.location.pathname === '/');
+    if (settingsOpen) {
+      const next = routeForCurrentState();
+      if (!window.location.pathname.startsWith('/settings')) {
+        pushedSettingsRoute = true;
+        navigateToRoute(next, false);
+      } else {
+        navigateToRoute(next, true);
+      }
+      return;
+    }
+    if (pushedSettingsRoute && window.location.pathname.startsWith('/settings')) {
+      pushedSettingsRoute = false;
+      window.history.back();
+      return;
+    }
+    const next = routeForCurrentState();
+    const isInitialLanding = s === 'landing' && window.location.pathname === '/';
+    navigateToRoute(next, isInitialLanding || window.location.pathname.startsWith('/settings'));
   });
 
   function arrive(initial: boolean) {

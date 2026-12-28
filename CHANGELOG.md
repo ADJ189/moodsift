@@ -22,7 +22,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
-- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript` and `actions` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule, with PR concurrency cancellation.
+- **GitHub CodeQL workflow** (`.github/workflows/codeql.yml`): scans `javascript-typescript`, `actions`, and `rust` with `github/codeql-action@v4` (`build-mode: none`) on pushes/PRs to `main` and a weekly schedule, with PR concurrency cancellation.
 - **Node/Bun pure-logic unit suite** (`tests/unit/*.test.ts`): replaced the old pure-logic suite with 8 `node:test` + `node:assert/strict` files (47 tests) running natively on both Bun (`bun test tests/unit`) and Node 26 (`npm run test:unit`).
 - **E2E build scripts** (`package.json`, `scripts/build-e2e-nokey.mjs`): `build:e2e` and a cross-platform keyless wrapper `build:e2e:nokey` that explicitly clears `VITE_TMDB_KEY` and `VITE_TMDB_TOKEN` even if set in a local `.env`.
 

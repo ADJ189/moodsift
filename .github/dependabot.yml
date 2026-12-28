@@ -13,7 +13,6 @@ updates:
       - "ADJ189"
     labels:
       - "dependencies"
-      - "automated"
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
@@ -47,8 +46,7 @@ updates:
       - "ADJ189"
     labels:
       - "dependencies"
-      - "github-actions"
-      - "automated"
+      - "github_actions"
     commit-message:
       prefix: "chore(ci)"
       include: "scope"
@@ -66,8 +64,6 @@ updates:
       - "ADJ189"
     labels:
       - "dependencies"
-      - "rust"
-      - "automated"
     commit-message:
       prefix: "chore(rust)"
       include: "scope"

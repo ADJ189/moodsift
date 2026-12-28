@@ -80,7 +80,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ### Privacy
 
-- **No tracking, no server account.** Network requests include TMDB/OMDb API calls and optional AI downloads. Runtime files are downloaded directly from public CDNs, whose hosts receive those requests; only model files are relayed through the app's own Worker. The local profile lives entirely in your browser's `localStorage`. Details in [PRIVACY.md](./PRIVACY.md).
+- **No tracking, no server account.** Network requests include TMDB/OMDb API calls and optional AI downloads. Runtime files are downloaded directly from public CDNs, whose hosts receive those requests; only model files are relayed through the app's own Worker. On builds configured with `VITE_SENTRY_DSN`, optional anonymous crash-only Sentry diagnostics are enabled by default outside localhost preview and can be turned off live under **Settings → Advanced → Anonymous crash diagnostics** (zero Session Replay, zero behavioral/network/console breadcrumbs, strict allowlist scrubber). The local profile lives entirely in your browser's `localStorage`. Details in [PRIVACY.md](./PRIVACY.md).
 
 ## Screenshots
 
@@ -195,8 +195,9 @@ results flow, rating a result, movie/TV id collisions, library re-import
 semantics, compare, the command menu, keyboard/focus rules, profile storage
 and taste-memory controls, the local-AI policy/engine/integrity/diagnostics
 logic (including a 3 families × 2 backends × 4 modes × 7 device-profile
-matrix with injected fakes — no model is downloaded), the `/api/recommend`
-Worker route, the same-origin `/models/` proxy (allow-list, redirects,
+matrix with injected fakes — no model is downloaded), Worker isolation/CSP
+headers and null-body asset responses (the unused `/api/recommend` route was
+removed), the same-origin `/models/` proxy (allow-list, redirects,
 Range/HEAD, traversal rejection), viewport/zoom/forced-colors/reduced-motion
 behaviour, blocked and unreadable storage, and axe accessibility scans across
 every palette, card type, design style and search type.
@@ -216,7 +217,7 @@ typecheck, oxlint, and unit tests, then fans out to Lighthouse CI (`v13`) and
 five parallel Playwright runners (`chromium-desktop`, `chromium-mobile`,
 `firefox-desktop`, `webkit-desktop`, and `webkit-mobile`, with per-engine
 browser caching and at most 3 workers per runner). CodeQL scans
-`javascript-typescript` and `actions`.
+`javascript-typescript`, `actions`, and `rust`.
 
 ## Deployment
 
@@ -273,7 +274,7 @@ worker/
 public/wasm/         moodsift_core.wasm & moodsift_core_simd.wasm (1,040 B gzipped each)
 tests/               Playwright E2E/a11y/matrix specs (workers: 3)
 tests/unit/          15 pure-logic suites (83 tests): engine, taste-v2, chaos-monkey, perf-budgets, hallmark, privacy
-.github/workflows/   ci.yml (single-pass Node 26 unit + build + Lighthouse + 5 Playwright jobs), rust.yml (path-filtered), codeql.yml, lighthouse.yml
+.github/workflows/   ci.yml (Node 26 unit + build, path-filtered rust-wasm, audit), e2e.yml (5 Playwright runners), codeql.yml (JS/TS, actions, Rust), lighthouse.yml
 ```
 
 **Deterministic & self-sufficient.** All ranking runs client-side with zero required server compute; the former unused `/api/recommend` Worker route and Worker Sentry SDK were removed.

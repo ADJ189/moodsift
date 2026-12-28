@@ -610,6 +610,8 @@ body {
   align-items: center;
   gap: 8px;
   margin-top: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .workspace-filter-bar {
@@ -627,6 +629,10 @@ body {
 
 .parsed-query-bar .parsed-chip {
   font-size: 0.78rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .workspace-filter-bar .chip-btn.active {
@@ -644,6 +650,7 @@ body {
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
   color: var(--text-primary);
+  font-family: var(--font-body);
   font-size: 0.8125rem;
 }
 

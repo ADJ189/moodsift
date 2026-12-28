@@ -39,11 +39,8 @@ the fix's changelog entry unless you'd prefer to stay anonymous.
   recorded in the committed manifest are checked against its sizes and SHA-256
   checksums; a mismatch fails closed. Unmanifested files and cached files without
   a verification record may be accepted without hashing, with a not-verified
-  result. The optional `worker/index.ts`
-  `/api/recommend` route is off by default (no AI binding) and only ever
-  forwards a pre-filtered candidate list, never raw user input, to Cloudflare
-  Workers AI.
+  result. The former unused `worker/index.ts` `/api/recommend` route was removed.
 - The Worker enforces `frame-ancestors 'self'`; the full Content Security
   Policy currently ships as Report-Only until it has been validated in a
   real browser.
-- CI runs `npm audit --audit-level=high`, CodeQL (`javascript-typescript` and `actions`), and Dependabot is configured for weekly npm and monthly GitHub Actions checks.
+- CI runs `npm audit --audit-level=high`, CodeQL (`javascript-typescript`, `actions`, and `rust`), and Dependabot is configured for weekly npm, GitHub Actions, and Cargo checks.

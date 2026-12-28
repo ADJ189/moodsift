@@ -546,7 +546,7 @@ export async function findCatalogItem(title: string, year: number, signal?: Abor
  * the connector's retry. An aborted uncached request rejects with AbortError.
  */
 export async function findByImdbId(imdbId: string, preferTv: boolean, signal?: AbortSignal): Promise<CatalogItem | null> {
-  if (!/^tt\d{6,10}$/.test(imdbId)) return null;
+  if (!/^tt\d{5,12}$/.test(imdbId)) return null;
   const data = await tmdbFetch<{ movie_results?: TmdbRawResult[]; tv_results?: TmdbRawResult[] }>(
     `/find/${imdbId}`,
     { external_source: 'imdb_id' },
@@ -555,6 +555,32 @@ export async function findByImdbId(imdbId: string, preferTv: boolean, signal?: A
   const movie = (data.movie_results ?? []).map((r) => toCatalogItem(r, 'movie')).find((i): i is CatalogItem => i !== null) ?? null;
   const tv = (data.tv_results ?? []).map((r) => toCatalogItem(r, 'tv')).find((i): i is CatalogItem => i !== null) ?? null;
   return preferTv ? (tv ?? movie) : (movie ?? tv);
+}
+
+/**
+ * Resolves an IMDb `nm…` person id to a TMDB PersonSummary via TMDB's
+ * external-id lookup. Returns null when no matching person exists or the id is invalid.
+ */
+export async function findPersonByImdbId(imdbId: string, signal?: AbortSignal): Promise<PersonSummary | null> {
+  if (!/^nm\d{5,12}$/.test(imdbId)) return null;
+  const data = await tmdbFetch<{ person_results?: TmdbPersonSearchRaw[] }>(
+    `/find/${imdbId}`,
+    { external_source: 'imdb_id' },
+    signal
+  );
+  const hit = (data.person_results ?? []).find((p) => Number.isSafeInteger(p.id) && p.id > 0 && !!p.name);
+  if (!hit) return null;
+  const knownFor = (Array.isArray(hit.known_for) ? hit.known_for : [])
+    .map((k) => (typeof k.title === 'string' ? k.title : typeof k.name === 'string' ? k.name : ''))
+    .filter(Boolean)
+    .slice(0, 3);
+  return {
+    id: hit.id,
+    name: hit.name,
+    profilePath: hit.profile_path ?? null,
+    knownForDepartment: hit.known_for_department ?? '',
+    ...(knownFor.length ? { knownFor } : {}),
+  };
 }
 
 interface TmdbMultiSearchRaw extends TmdbRawResult {
