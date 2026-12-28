@@ -11,6 +11,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
     // The Worker must run before static-asset serving for every request:
     //   - /models/* is the same-origin model-file relay implemented in
     //     worker/index.ts + worker/model-proxy.ts; a future file in dist/models/
