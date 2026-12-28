@@ -13,6 +13,8 @@
 // persists dark/light: a plain localStorage string, read fresh each call
 // so it stays in sync with whatever the region selector last set.
 
+import { safeGet, safeRemove, safeSet } from './storage.ts';
+
 export interface RegionOption {
   code: string;
   name: string;
@@ -103,23 +105,14 @@ export function getRegion(): string {
  * (i.e. still on the auto-detected region). Used by the region selector
  * to show "Auto-detected" vs a specific chosen country. */
 export function getRegionOverride(): string | null {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored && REGIONS.some((r) => r.code === stored) ? stored : null;
-  } catch {
-    return null;
-  }
+  const stored = safeGet(STORAGE_KEY);
+  return stored && REGIONS.some((r) => r.code === stored) ? stored : null;
 }
 
 /** Pass null to clear the override and go back to auto-detecting. */
 export function setRegion(code: string | null): void {
-  try {
-    if (code) localStorage.setItem(STORAGE_KEY, code);
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage blocked (private mode, etc.) — the pick just won't survive
-    // a reload this session, same degradation as profile.ts and theme.ts.
-  }
+  if (code) safeSet(STORAGE_KEY, code);
+  else safeRemove(STORAGE_KEY);
 }
 
 export function regionName(code: string): string {

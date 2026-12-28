@@ -1,14 +1,11 @@
 // src/lib/omdb.ts
 //
-// Optional secondary connector. TMDB gives us the catalog; OMDb (free key at
-// omdbapi.com/apikey.aspx) adds Rotten Tomatoes / Metacritic / IMDb scores
-// as an extra quality signal. Entirely optional — every call fails soft.
+// Optional secondary connector. Calls Moodsift's same-origin `/api/omdb`
+// Worker relay so OMDB_KEY stays strictly server-side. Fails soft on 503.
 
 import type { ExternalRatings } from './types';
 
-const KEY = import.meta.env.VITE_OMDB_KEY ?? '';
-
-export const isOmdbConfigured = Boolean(KEY);
+export const isOmdbConfigured = import.meta.env.VITE_OMDB_DISABLED !== 'true';
 
 const OMDB_TIMEOUT_MS = 3500;
 
@@ -18,19 +15,22 @@ export async function fetchExternalRatings(
   title: string,
   year: number
 ): Promise<ExternalRatings | null> {
-  if (!KEY) return null;
+  if (!isOmdbConfigured) return null;
 
   const cacheKey = `${title}:${year}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
 
   try {
-    const url = new URL('https://www.omdbapi.com/');
-    url.searchParams.set('apikey', KEY);
-    url.searchParams.set('t', title);
-    url.searchParams.set('y', String(year));
+    const params = new URLSearchParams({
+      t: title,
+      y: String(year),
+    });
 
     // A hung request must never hold the results screen hostage.
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(OMDB_TIMEOUT_MS) });
+    const res = await fetch(`/api/omdb?${params.toString()}`, {
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(OMDB_TIMEOUT_MS),
+    });
     if (!res.ok) throw new Error(`OMDb ${res.status}`);
     const data = (await res.json()) as {
       Response: string;

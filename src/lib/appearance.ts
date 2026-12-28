@@ -43,6 +43,8 @@ export type SearchType = 'grouped' | 'compact' | 'expanded' | 'full-page';
 /** Desktop shell navigation layout. Top bar is the default. */
 export type NavLayout = 'topbar' | 'sidebar' | 'dock';
 
+export type EngineVersionPref = 'auto' | 'v2' | 'v1';
+
 export interface AppearancePreferences {
   version: 1;
   mode: Mode;
@@ -59,12 +61,15 @@ export interface AppearancePreferences {
   transparency: 'standard' | 'reduced';
   motion: MotionProfile;
   particles: ParticleLevel;
-  // Visual direction — three independent presentation choices.
+  // Visual direction — independent presentation choices.
   cardType: CardType;
   designStyle: DesignStyle;
   searchType: SearchType;
-  // Shell navigation & browser-engine optimization preset
+  // Shell navigation, compact chrome, adaptive artwork tint & engine preference
   navLayout: NavLayout;
+  compactMode: boolean;
+  adaptiveTint: boolean;
+  engineVersion: EngineVersionPref;
   browserEngine: BrowserProfileSetting;
   // Layout extras
   resultLayout: 'grid' | 'list' | 'spotlight';
@@ -123,6 +128,9 @@ export const DEFAULT_PREFERENCES: AppearancePreferences = {
   designStyle: 'cinematic',
   searchType: 'grouped',
   navLayout: 'topbar',
+  compactMode: false,
+  adaptiveTint: true,
+  engineVersion: 'auto',
   browserEngine: 'auto',
   resultLayout: 'grid',
   shadows: 'standard',
@@ -176,6 +184,9 @@ const FIELD_OPTIONS = {
   designStyle: ['cinematic', 'minimal', 'film-journal', 'glass', 'neon-noir'],
   searchType: ['grouped', 'compact', 'expanded', 'full-page'],
   navLayout: ['topbar', 'sidebar', 'dock'],
+  compactMode: ['true', 'false'],
+  adaptiveTint: ['true', 'false'],
+  engineVersion: ['auto', 'v2', 'v1'],
   browserEngine: ['auto', ...BROWSER_PROFILE_IDS],
   resultLayout: ['grid', 'list', 'spotlight'],
   shadows: ['minimal', 'standard', 'expressive'],
@@ -204,7 +215,18 @@ export function sanitizePreferences(raw: unknown): AppearancePreferences {
   if (r.version !== 1) return { ...d };
   const out: Record<string, unknown> = { version: 1 };
   for (const key of OPTION_KEYS) {
-    out[key] = oneOf(r[key], FIELD_OPTIONS[key] as readonly (string | number)[], d[key] as string | number);
+    if (key === 'compactMode') {
+      out[key] = typeof r[key] === 'boolean' ? r[key] : d.compactMode;
+    } else if (key === 'adaptiveTint') {
+      out[key] = typeof r[key] === 'boolean' ? r[key] : d.adaptiveTint;
+    } else {
+      out[key] = oneOf(r[key], FIELD_OPTIONS[key] as readonly (string | number)[], d[key] as string | number);
+    }
+  }
+  // Legacy v1.14.2 migration: searchType 'compact' maps to browsing density 'compact'
+  // when no explicit density preference was recorded.
+  if (r.density === undefined && r.searchType === 'compact') {
+    out.density = 'compact';
   }
   const prefs = out as unknown as AppearancePreferences;
   if (isValidHex(r.customAccent)) prefs.customAccent = r.customAccent.toLowerCase();
@@ -222,6 +244,10 @@ export function validatePreferencesStrict(raw: unknown): { ok: true; prefs: Appe
   for (const k of Object.keys(r)) if (!allowed.has(k)) return { ok: false, error: `Unknown setting “${k.slice(0, 40)}”.` };
   for (const key of OPTION_KEYS) {
     if (r[key] === undefined) continue; // older exports may lack newer settings; defaults fill in
+    if (key === 'compactMode' || key === 'adaptiveTint') {
+      if (typeof r[key] !== 'boolean') return { ok: false, error: `Invalid value for “${key}”.` };
+      continue;
+    }
     if (!(FIELD_OPTIONS[key] as readonly (string | number)[]).includes(r[key] as string | number)) return { ok: false, error: `Invalid value for “${key}”.` };
   }
   if (r.customAccent !== undefined && !isValidHex(r.customAccent)) return { ok: false, error: 'Invalid accent colour.' };
@@ -431,6 +457,8 @@ export function applyPreferences(p: AppearancePreferences = prefs): void {
   root.setAttribute('data-design-style', p.designStyle);
   root.setAttribute('data-search-type', p.searchType);
   root.setAttribute('data-nav-layout', p.navLayout);
+  root.setAttribute('data-compact-mode', p.compactMode ? 'true' : 'false');
+  root.setAttribute('data-adaptive-tint', p.adaptiveTint ? 'true' : 'false');
   applyBrowserProfileDom(resolveBrowserProfile(p.browserEngine));
   root.setAttribute('data-shadows', p.shadows);
   root.setAttribute('data-grain', p.grain);

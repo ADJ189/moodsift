@@ -4,31 +4,31 @@
 // query hits TMDB's /discover endpoints so results actually change with the
 // user's answers instead of re-sorting the same fixed list.
 //
-// Auth: set VITE_TMDB_TOKEN (v4 read access token, preferred) or
-// VITE_TMDB_KEY (v3 api key) in a local .env file. Neither is committed.
+// Auth: TMDB_TOKEN (v4 read access token) or TMDB_KEY (v3 api key) live on
+// the Cloudflare Worker (or local .env via worker/dev-proxy.ts). Zero keys are
+// ever shipped inside the client bundle.
 
 import type { CastMember, CatalogItem, Credits, ContentType, CrewMember, Era, Format, Genre, Language, PersonDetails, PersonSummary, Vibe } from './types';
 import { mediaKey } from './media-key';
 import { getRegion } from './region';
 
-const API_BASE = 'https://api.themoviedb.org/3';
-const IMAGE_BASE = 'https://image.tmdb.org/t/p/';
+const API_BASE = '/api/tmdb';
+const IMAGE_BASE = '/api/img/';
 const SIZES = { xs: 'w92', sm: 'w185', md: 'w342', lg: 'w500', xl: 'w780' } as const;
 const REQUEST_TIMEOUT_MS = 9_000;
 
-const TOKEN = import.meta.env.VITE_TMDB_TOKEN ?? '';
-const KEY = import.meta.env.VITE_TMDB_KEY ?? '';
-
-export const isTmdbConfigured = Boolean(TOKEN || KEY);
+export const isTmdbConfigured = import.meta.env.VITE_TMDB_DISABLED !== 'true';
 
 export function posterUrl(path: string | null, size: keyof typeof SIZES = 'lg'): string | null {
   if (!path) return null;
-  return `${IMAGE_BASE}${SIZES[size]}${path}`;
+  const clean = path.startsWith('/') ? path.slice(1) : path;
+  return `${IMAGE_BASE}${SIZES[size]}/${clean}`;
 }
 
 export function backdropUrl(path: string | null): string | null {
   if (!path) return null;
-  return `${IMAGE_BASE}${SIZES.xl}${path}`;
+  const clean = path.startsWith('/') ? path.slice(1) : path;
+  return `${IMAGE_BASE}${SIZES.xl}/${clean}`;
 }
 
 /** Public TMDB page for a title — used by the "check before you watch" detail view. */
@@ -56,10 +56,9 @@ const CACHE_MAX = 300; // bounds memory on a very long session; oldest entries d
  * indefinitely even though five other requests already came back fine.
  */
 async function tmdbFetch<T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
-  const url = new URL(`${API_BASE}${path}`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  if (!TOKEN && KEY) url.searchParams.set('api_key', KEY);
-  const cacheKey = url.toString();
+  const sp = new URLSearchParams(params);
+  const qs = sp.toString();
+  const cacheKey = `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
 
   const cached = responseCache.get(cacheKey);
   if (cached !== undefined) return cached as T;
@@ -95,7 +94,7 @@ async function tmdbFetchUncached<T>(url: string, signal?: AbortSignal): Promise<
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
       const res = await fetch(url, {
-        headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {},
+        credentials: 'same-origin',
         signal: controller.signal,
       });
       clearTimeout(timer);
@@ -716,12 +715,14 @@ export async function getWatchProviders(id: number, tmdbType: 'movie' | 'tv'): P
 
 export function providerLogoUrl(logoPath: string | null): string | null {
   if (!logoPath) return null;
-  return `${IMAGE_BASE}w92${logoPath}`;
+  const clean = logoPath.startsWith('/') ? logoPath.slice(1) : logoPath;
+  return `${IMAGE_BASE}w92/${clean}`;
 }
 
 export function personImageUrl(profilePath: string | null): string | null {
   if (!profilePath) return null;
-  return `${IMAGE_BASE}w185${profilePath}`;
+  const clean = profilePath.startsWith('/') ? profilePath.slice(1) : profilePath;
+  return `${IMAGE_BASE}w185/${clean}`;
 }
 
 interface TmdbPersonSearchRaw {
@@ -815,6 +816,7 @@ interface TmdbPersonDetailsRaw {
 
 interface TmdbCombinedCreditRaw extends TmdbRawResult {
   media_type: 'movie' | 'tv';
+  job?: string;
 }
 
 export async function getPersonDetails(id: number): Promise<PersonDetails> {
@@ -867,4 +869,127 @@ export async function getPersonBestWork(id: number, limit = 12): Promise<Catalog
     if (item) items.push(item);
   }
   return items.sort((a, b) => b.voteAverage - a.voteAverage).slice(0, limit);
+}
+
+/** Searches people prioritizing directors (`known_for_department === 'Directing'`). */
+export async function searchDirectors(query: string, signal?: AbortSignal): Promise<PersonSummary[]> {
+  const people = await searchPeople(query, signal);
+  return [...people].sort((a, b) => {
+    const aDir = a.knownForDepartment === 'Directing' ? 0 : 1;
+    const bDir = b.knownForDepartment === 'Directing' ? 0 : 1;
+    return aDir - bDir;
+  });
+}
+
+/** Returns titles specifically directed by this person (crew.job === 'Director'),
+ * deduped by composite media key (`movie:123` / `tv:123`). */
+export async function getDirectorWork(id: number, limit = 24): Promise<CatalogItem[]> {
+  const data = await tmdbFetch<{ crew?: TmdbCombinedCreditRaw[] }>(
+    `/person/${id}/combined_credits`,
+    {}
+  );
+  const seen = new Set<string>();
+  const items: CatalogItem[] = [];
+  for (const raw of data.crew ?? []) {
+    if (raw.job !== 'Director' || (raw.media_type !== 'movie' && raw.media_type !== 'tv')) continue;
+    const key = mediaKey(raw.media_type, raw.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const item = toCatalogItem(raw, raw.media_type);
+    if (item) items.push(item);
+  }
+  return items.sort((a, b) => b.voteAverage - a.voteAverage || b.voteCount - a.voteCount).slice(0, limit);
+}
+
+export interface TmdbGenreOption {
+  id: number;
+  name: string;
+}
+
+export async function getGenreList(tmdbType: 'movie' | 'tv', signal?: AbortSignal): Promise<TmdbGenreOption[]> {
+  const data = await tmdbFetch<{ genres?: TmdbGenreOption[] }>(`/genre/${tmdbType}/list`, {}, signal);
+  return data.genres ?? [];
+}
+
+export interface SearchFacetSpec {
+  format?: 'movie' | 'tv' | 'both';
+  genreIds?: number[];
+  excludeGenreIds?: number[];
+  directorId?: number;
+  castId?: number;
+  yearFrom?: number;
+  yearTo?: number;
+  minRating?: number;
+  minVotes?: number;
+  maxRuntimeMin?: number;
+  language?: string;
+  sort?: 'relevance' | 'rating' | 'year' | 'popularity' | 'votes';
+  page?: number;
+}
+
+const FACET_SORT_MAP: Record<NonNullable<SearchFacetSpec['sort']>, string> = {
+  relevance: 'popularity.desc',
+  popularity: 'popularity.desc',
+  rating: 'vote_average.desc',
+  year: 'primary_release_date.desc',
+  votes: 'vote_count.desc',
+};
+
+/** IMDb-style structured discover query via the same-origin `/api/tmdb/discover/*` proxy. */
+export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSignal): Promise<CatalogItem[]> {
+  const types: ('movie' | 'tv')[] =
+    facets.format === 'movie' ? ['movie'] : facets.format === 'tv' ? ['tv'] : ['movie', 'tv'];
+
+  const requests = types.map(async (tmdbType) => {
+    const params: Record<string, string> = {
+      include_adult: 'false',
+      page: String(Math.max(1, facets.page ?? 1)),
+      sort_by:
+        tmdbType === 'tv' && facets.sort === 'year'
+          ? 'first_air_date.desc'
+          : FACET_SORT_MAP[facets.sort ?? 'popularity'],
+    };
+    if (facets.genreIds && facets.genreIds.length > 0) params.with_genres = facets.genreIds.join(',');
+    if (facets.excludeGenreIds && facets.excludeGenreIds.length > 0) {
+      params.without_genres = facets.excludeGenreIds.join(',');
+    }
+    if (facets.directorId) params.with_crew = String(facets.directorId);
+    if (facets.castId) params.with_cast = String(facets.castId);
+    if (facets.yearFrom) {
+      params[tmdbType === 'tv' ? 'first_air_date.gte' : 'primary_release_date.gte'] = `${facets.yearFrom}-01-01`;
+    }
+    if (facets.yearTo) {
+      params[tmdbType === 'tv' ? 'first_air_date.lte' : 'primary_release_date.lte'] = `${facets.yearTo}-12-31`;
+    }
+    if (typeof facets.minRating === 'number' && facets.minRating > 0) {
+      params['vote_average.gte'] = String(facets.minRating);
+    }
+    if (typeof facets.minVotes === 'number' && facets.minVotes > 0) {
+      params['vote_count.gte'] = String(facets.minVotes);
+    } else if (facets.sort === 'rating') {
+      params['vote_count.gte'] = '200';
+    }
+    if (typeof facets.maxRuntimeMin === 'number' && facets.maxRuntimeMin > 0) {
+      params['with_runtime.lte'] = String(facets.maxRuntimeMin);
+    }
+    if (facets.language) {
+      params.with_original_language = facets.language;
+    }
+
+    const data = await tmdbFetch<{ results?: TmdbRawResult[] }>(`/discover/${tmdbType}`, params, signal);
+    return (data.results ?? []).map((r) => toCatalogItem(r, tmdbType)).filter((x): x is CatalogItem => x !== null);
+  });
+
+  const chunks = await Promise.all(requests);
+  const seen = new Set<string>();
+  const combined: CatalogItem[] = [];
+  for (const list of chunks) {
+    for (const item of list) {
+      const k = mediaKey(item.tmdbType, item.id);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      combined.push(item);
+    }
+  }
+  return combined;
 }

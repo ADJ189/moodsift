@@ -19,7 +19,7 @@
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
 import { safeGet, safeRemove, safeSet, storageAccessible } from './storage';
 import { decodeProfileRecord, encodeProfileRecord } from './profile-codec';
-import { keyOf, type TmdbMediaType } from './media-key';
+import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key';
 
 /** Anything with a TMDB id + media type identifies a title. */
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
@@ -85,6 +85,7 @@ export interface LocalProfile {
   lastVisitAt: number;
   history: HistoryEntry[];
   watchlist: WatchlistEntry[];
+  dismissedKeys?: string[];
 }
 
 const AVATAR_COLORS = [
@@ -200,6 +201,9 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     for (const r of rows) m.set(keyOf(r), r);
     return [...m.values()];
   };
+  const dismissedKeys = Array.isArray(raw.dismissedKeys)
+    ? [...new Set(raw.dismissedKeys.filter((k): k is string => typeof k === 'string' && parseMediaKey(k) !== null))].slice(-500)
+    : [];
   return {
     version: 1,
     id: str(raw.id) || base.id,
@@ -210,6 +214,7 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     lastVisitAt: num(raw.lastVisitAt, base.lastVisitAt),
     history: dedupe(history).slice(-MAX_HISTORY),
     watchlist: dedupe(watchlist),
+    ...(dismissedKeys.length > 0 ? { dismissedKeys } : {}),
   };
 }
 
@@ -603,6 +608,28 @@ export function removeFromWatchlist(ref: TitleRef): void {
   const k = keyOf(ref);
   p.watchlist = p.watchlist.filter((w) => keyOf(w) !== k);
   writeProfile(p);
+}
+
+/** Records a "Not for me" dismissal using composite media keys (`movie:123` / `tv:123`). */
+export function dismissTitle(ref: TitleRef): void {
+  const p = getProfile();
+  const key = keyOf(ref);
+  const current = p.dismissedKeys ?? [];
+  if (current.includes(key)) return;
+  p.dismissedKeys = [...current, key].slice(-500);
+  writeProfile(p);
+}
+
+export function undismissTitle(ref: TitleRef): void {
+  const p = getProfile();
+  const key = keyOf(ref);
+  if (!p.dismissedKeys) return;
+  p.dismissedKeys = p.dismissedKeys.filter((k) => k !== key);
+  writeProfile(p);
+}
+
+export function getDismissedKeys(): string[] {
+  return [...(getProfile().dismissedKeys ?? [])];
 }
 
 export function getStats(): { ratedCount: number; watchlistCount: number; sinceDays: number } {
