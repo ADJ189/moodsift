@@ -88,7 +88,7 @@ async function importRuntime(): Promise<RuntimeModule> {
 
 const ctx = (typeof self !== 'undefined' ? self : undefined) as unknown as {
   postMessage: (message: unknown) => void;
-  onmessage: ((ev: { data: InMsg }) => void) | null;
+  onmessage: ((ev: { data: InMsg; origin?: string }) => void) | null;
   navigator?: Navigator & DeviceNavigator & { onLine?: boolean };
   crossOriginIsolated?: boolean;
   caches?: CacheStorage;
@@ -96,7 +96,15 @@ const ctx = (typeof self !== 'undefined' ? self : undefined) as unknown as {
   location?: { origin: string };
 } | undefined;
 
-if (ctx && typeof ctx.postMessage === 'function' && ctx.location?.origin) {
+const workerScope = (typeof globalThis !== 'undefined' ? globalThis : undefined) as
+  | { DedicatedWorkerGlobalScope?: abstract new (...args: unknown[]) => unknown }
+  | undefined;
+const isDedicatedWorker =
+  typeof workerScope?.DedicatedWorkerGlobalScope === 'function' &&
+  ctx instanceof workerScope.DedicatedWorkerGlobalScope;
+
+if (ctx && isDedicatedWorker && typeof ctx.postMessage === 'function' && ctx.location?.origin) {
+  const expectedOrigin = ctx.location.origin;
   const detect = (coarsePointer: boolean) =>
     detectDevice(ctx.navigator, ctx.crossOriginIsolated === true, coarsePointer);
 
@@ -110,12 +118,15 @@ if (ctx && typeof ctx.postMessage === 'function' && ctx.location?.origin) {
     // Same-origin model downloads: worker/index.ts (and the Vite dev/preview
     // middleware) serve /models/ by validating the pinned repository/revision
     // and relaying Hugging Face server-side. Inference stays in this worker.
-    modelHost: new URL('/models/', ctx.location.origin).href,
+    modelHost: new URL('/models/', expectedOrigin).href,
     now: () => Date.now(),
     isOffline: () => ctx.navigator?.onLine === false,
   });
 
   ctx.onmessage = (e) => {
+    // Dedicated workers receive parent messages over an internal port where
+    // MessageEvent.origin is '' (empty string); reject any other origin.
+    if (e.origin !== expectedOrigin && e.origin !== '') return;
     void engine.handle(e.data);
   };
 }
