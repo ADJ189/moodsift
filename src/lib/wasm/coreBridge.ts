@@ -1,6 +1,7 @@
 // src/lib/wasm/coreBridge.ts
 //
-// Lazy, fail-safe bridge to `moodsift-core` WASM with seamless TS fallback.
+// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v3) with seamless TS
+// fallback and optional off-main-thread Web Worker batch execution.
 // Selects `+simd128` variant via `browser-profile.ts`'s zero-network probe.
 
 import { supportsWasmSimd } from '../browser-profile.ts';
@@ -9,13 +10,20 @@ import { calibrateMatchV2 } from '../taste/reference-v2.ts';
 import { loadVerifiedWasm } from './verifiedWasm.ts';
 
 interface CoreExports {
+  memory: WebAssembly.Memory;
   moodsift_abi_version(): number;
+  moodsift_alloc(len: number): number;
+  moodsift_free(ptr: number, len: number): void;
   moodsift_calibrate_match(rawScore: number): number;
   moodsift_bayesian_quality(voteAverage: number, voteCount: number): number;
+  moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
 }
 
 let corePromise: Promise<CoreExports | null> | null = null;
 let loadedCore: CoreExports | null = null;
+let worker: Worker | null = null;
+let nextReqId = 1;
+const pending = new Map<number, (data: Record<string, unknown>) => void>();
 
 export function getLoadedCoreExports(): CoreExports | null {
   return loadedCore;
@@ -30,7 +38,7 @@ export async function initMoodsiftCore(): Promise<boolean> {
       const ex = inst.instance.exports as unknown as Partial<CoreExports>;
       if (
         typeof ex.moodsift_abi_version !== 'function' ||
-        ex.moodsift_abi_version() !== 2 ||
+        ex.moodsift_abi_version() !== 3 ||
         typeof ex.moodsift_calibrate_match !== 'function' ||
         typeof ex.moodsift_bayesian_quality !== 'function'
       ) {
@@ -43,6 +51,32 @@ export async function initMoodsiftCore(): Promise<boolean> {
   return (await corePromise) !== null;
 }
 
+function getWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null;
+  if (!worker) {
+    try {
+      worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module' });
+      worker.addEventListener('message', (event: MessageEvent<Record<string, unknown>>) => {
+        const id = event.data?.id;
+        if (typeof id !== 'number') return;
+        const resolve = pending.get(id);
+        if (resolve) {
+          pending.delete(id);
+          resolve(event.data);
+        }
+      });
+      worker.addEventListener('error', () => {
+        for (const resolve of pending.values()) resolve({ ok: false, error: 'worker-error' });
+        pending.clear();
+        worker = null;
+      });
+    } catch {
+      return null;
+    }
+  }
+  return worker;
+}
+
 export function calibrateMatchFast(rawScore: number): number {
   return loadedCore ? loadedCore.moodsift_calibrate_match(rawScore) : calibrateMatchV2(rawScore);
 }
@@ -51,4 +85,81 @@ export function bayesianQualityFast(voteAverage: number, voteCount: number): num
   return loadedCore
     ? loadedCore.moodsift_bayesian_quality(voteAverage, voteCount)
     : bayesianQuality(voteAverage, voteCount);
+}
+
+/** Pure-TS fallback matching `crates/moodsift-core/src/search.rs`. */
+export function fuzzyMatchScoreTs(query: string, candidate: string): number {
+  if (!query) return 0;
+  const q = query.toLowerCase();
+  const c = candidate.toLowerCase();
+  let qi = 0;
+  let score = 0;
+  let streak = 0;
+  for (let ci = 0; ci < c.length; ci++) {
+    if (c.charCodeAt(ci) === q.charCodeAt(qi)) {
+      streak += 1;
+      score += 10 + streak * 4 + (ci === 0 ? 15 : 0);
+      qi += 1;
+      if (qi === q.length) return score;
+    } else {
+      streak = 0;
+    }
+  }
+  return 0;
+}
+
+/** Batch local fuzzy search via WASM Worker with instant TS fallback. */
+export async function fuzzyMatchBatch(query: string, candidates: readonly string[]): Promise<number[]> {
+  if (!query || candidates.length === 0) return candidates.map(() => 0);
+  const w = getWorker();
+  if (!w) return candidates.map((c) => fuzzyMatchScoreTs(query, c));
+
+  const id = nextReqId++;
+  return new Promise<number[]>((resolve) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      resolve(candidates.map((c) => fuzzyMatchScoreTs(query, c)));
+    }, 1500);
+    pending.set(id, (data) => {
+      clearTimeout(timer);
+      if (data.ok && data.scores instanceof Uint32Array) {
+        resolve([...data.scores]);
+      } else {
+        resolve(candidates.map((c) => fuzzyMatchScoreTs(query, c)));
+      }
+    });
+    w.postMessage({ id, kind: 'fuzzy-batch', query, candidates: [...candidates] });
+  });
+}
+
+/** Batch raw scoring via WASM Worker (typed-array transfer), TS fallback on error. */
+export async function scoreBatchWasm(payload: {
+  nItems: number;
+  dims: number;
+  matrix: Float64Array;
+  session: Float64Array;
+  profile: Float64Array;
+  profileConf: number;
+  quality: Float64Array;
+  bonus: Float64Array;
+}): Promise<Float64Array | null> {
+  const w = getWorker();
+  if (!w || payload.nItems === 0) return null;
+
+  const id = nextReqId++;
+  return new Promise<Float64Array | null>((resolve) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      resolve(null);
+    }, 2500);
+    pending.set(id, (data) => {
+      clearTimeout(timer);
+      if (data.ok && data.scores instanceof Float64Array) {
+        resolve(data.scores);
+      } else {
+        resolve(null);
+      }
+    });
+    w.postMessage({ id, kind: 'score-batch', ...payload });
+  });
 }
