@@ -1,34 +1,40 @@
 // worker/index.ts
 //
-// Moodsift's Cloudflare Worker entry point. Deploys as a real Worker
-// (Workers Static Assets) with two responsibilities:
+// Moodsift's Cloudflare Worker entry point (Workers Static Assets, run_worker_first: true).
+// Every external API, image, WASM, and model request flows through this origin:
 //
-//   1. Serve built `dist/` static assets via the `ASSETS` binding while
-//      stamping COOP/COEP (`credentialless`) and CSP headers for every
-//      response (enabling SharedArrayBuffer for multi-threaded on-device WASM).
-//   2. Relay approved, pinned model files under /models/ from Hugging Face
-//      through the Moodsift origin (worker/model-proxy.ts).
+//   1. /api/health        -> JSON status (never exposes secrets)
+//   2. /api/tmdb/*        -> allowlisted TMDB v3 relay (worker/tmdb-proxy.ts)
+//   3. /api/omdb          -> optional OMDb relay (worker/omdb-proxy.ts)
+//   4. /api/img/*         -> allowlisted TMDB image relay (worker/image-proxy.ts)
+//   5. /models/*          -> pinned Hugging Face model relay (worker/model-proxy.ts)
+//   6. /wasm/*.wasm       -> self-hosted WASM with strict MIME & immutable cache
+//   7. /*                 -> static assets via env.ASSETS with COOP/COEP + CSP
 //
-// The unused Workers AI re-ranking route was intentionally removed:
-// all ranking runs deterministically on the user's device.
-//
-// TMDB/OMDb keys are VITE_-prefixed build-time variables baked into the client
-// bundle at `npm run build` — never Worker secrets.
+// Secrets (`TMDB_TOKEN` or `TMDB_KEY`, optional `OMDB_KEY`) live in Cloudflare
+// Worker Secrets — never baked into the client bundle.
 
+import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
+import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
+import { handleOmdbProxy, OMDB_PATH, type OmdbProxyEnv } from './omdb-proxy.ts';
+import { handleTmdbProxy, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
-export interface Env {
+export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
-const CSP_REPORT_ONLY = [
+export const HEALTH_PATH = '/api/health';
+export const WASM_PREFIX = '/wasm/';
+
+const CSP_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://image.tmdb.org",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://api.themoviedb.org https://www.omdbapi.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+  "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -40,30 +46,93 @@ const ISOLATION_HEADERS: Record<string, string> = {
   'Cross-Origin-Embedder-Policy': 'credentialless',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Content-Security-Policy': "frame-ancestors 'self'",
-  'Content-Security-Policy-Report-Only': CSP_REPORT_ONLY,
+  'Content-Security-Policy': CSP_POLICY,
 };
+
+export function handleHealth(request: Request, env: Env): Response {
+  if (request.method === 'OPTIONS') {
+    return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+  }
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  applyCorsHeaders(headers, request, env);
+  if (request.method === 'HEAD') {
+    return new Response(null, { status: 200, headers });
+  }
+  const body = JSON.stringify({
+    ok: true,
+    tmdbConfigured: Boolean(env.TMDB_TOKEN?.trim() || env.TMDB_KEY?.trim()),
+    omdbConfigured: Boolean(env.OMDB_KEY?.trim()),
+  });
+  return new Response(body, { status: 200, headers });
+}
+
+function isNullBodyStatus(status: number): boolean {
+  return status === 101 || status === 204 || status === 205 || status === 304;
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Model files must reach the Worker before static assets; /models/ is
-    // not a directory in dist/.
+    if (url.pathname === HEALTH_PATH) {
+      return handleHealth(request, env);
+    }
+
+    if (url.pathname.startsWith(TMDB_PREFIX)) {
+      return handleTmdbProxy(request, url, env);
+    }
+
+    if (url.pathname === OMDB_PATH) {
+      return handleOmdbProxy(request, url, env);
+    }
+
+    if (url.pathname.startsWith(IMAGE_PREFIX)) {
+      return handleImageProxy(request, url, env);
+    }
+
     if (url.pathname.startsWith(MODEL_PREFIX)) {
-      return handleModelProxy(request, url);
+      if (request.method === 'OPTIONS') {
+        return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+      }
+      const res = await handleModelProxy(request, url);
+      const headers = new Headers(res.headers);
+      applyCorsHeaders(headers, request, env);
+      return new Response(request.method === 'HEAD' || isNullBodyStatus(res.status) ? null : res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+    }
+
+    if (url.pathname.startsWith(WASM_PREFIX) && url.pathname.endsWith('.wasm')) {
+      if (request.method === 'OPTIONS') {
+        return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+      }
+      const wasmRes = await env.ASSETS.fetch(request);
+      const headers = new Headers(wasmRes.headers);
+      for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+      if (wasmRes.ok) {
+        headers.set('Content-Type', 'application/wasm');
+        headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+      applyCorsHeaders(headers, request, env);
+      return new Response(isNullBodyStatus(wasmRes.status) ? null : wasmRes.body, {
+        status: wasmRes.status,
+        statusText: wasmRes.statusText,
+        headers,
+      });
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
     const headers = new Headers(assetResponse.headers);
     for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
     // Fetch Standard forbids passing a non-null body with null-body status codes.
-    const nullBody =
-      assetResponse.status === 101 ||
-      assetResponse.status === 204 ||
-      assetResponse.status === 205 ||
-      assetResponse.status === 304;
-    return new Response(nullBody ? null : assetResponse.body, {
+    return new Response(isNullBodyStatus(assetResponse.status) ? null : assetResponse.body, {
       status: assetResponse.status,
       statusText: assetResponse.statusText,
       headers,

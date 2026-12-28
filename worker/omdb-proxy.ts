@@ -1,0 +1,100 @@
+// worker/omdb-proxy.ts
+//
+// Same-origin Cloudflare Worker relay for the optional OMDb API (`/api/omdb`).
+// Keeps OMDB_KEY strictly server-side as a Worker secret.
+
+import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
+
+export const OMDB_PATH = '/api/omdb';
+const OMDB_ORIGIN = 'https://www.omdbapi.com/';
+const REQUEST_TIMEOUT_MS = 3_500;
+
+export interface OmdbProxyEnv extends CorsEnv {
+  OMDB_KEY?: string;
+}
+
+export type OmdbFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export interface OmdbProxyOptions {
+  fetchImpl?: OmdbFetchLike;
+}
+
+export async function handleOmdbProxy(
+  request: Request,
+  url: URL,
+  env: OmdbProxyEnv,
+  options: OmdbProxyOptions = {}
+): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonError(request, 405, 'method-not-allowed', env, { Allow: 'GET, HEAD, OPTIONS' });
+  }
+  const originCheck = checkCorsOrigin(request, env);
+  if (!originCheck.allowed) {
+    return jsonError(request, 403, 'origin-not-allowed', env);
+  }
+
+  const key = env.OMDB_KEY?.trim() ?? '';
+  if (!key) {
+    return jsonError(request, 503, 'omdb-not-configured', env);
+  }
+
+  const title = url.searchParams.get('t')?.trim();
+  const imdbId = url.searchParams.get('i')?.trim();
+  const year = url.searchParams.get('y')?.trim();
+  const type = url.searchParams.get('type')?.trim();
+
+  if (!title && !imdbId) {
+    return jsonError(request, 400, 'missing-query', env);
+  }
+  if (imdbId && !/^tt\d{5,12}$/.test(imdbId)) {
+    return jsonError(request, 400, 'invalid-imdb-id', env);
+  }
+  if (year && !/^\d{4}$/.test(year)) {
+    return jsonError(request, 400, 'invalid-year', env);
+  }
+  if (type && type !== 'movie' && type !== 'series') {
+    return jsonError(request, 400, 'invalid-type', env);
+  }
+
+  const upstreamUrl = new URL(OMDB_ORIGIN);
+  upstreamUrl.searchParams.set('apikey', key);
+  if (imdbId) upstreamUrl.searchParams.set('i', imdbId);
+  if (title) upstreamUrl.searchParams.set('t', title.slice(0, 150));
+  if (year) upstreamUrl.searchParams.set('y', year);
+  if (type) upstreamUrl.searchParams.set('type', type);
+
+  const fetchImpl: OmdbFetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
+
+  let upstream: Response;
+  try {
+    upstream = await fetchImpl(upstreamUrl.toString(), {
+      method: request.method,
+      headers: { Accept: 'application/json' },
+      redirect: 'error',
+      signal,
+    });
+  } catch {
+    return jsonError(request, 502, 'omdb-upstream-failed', env);
+  }
+
+  const headers = new Headers({
+    'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Cache-Control': upstream.ok ? 'public, max-age=86400, s-maxage=86400' : 'no-store',
+  });
+  applyCorsHeaders(headers, request, env);
+
+  const nullBody = request.method === 'HEAD' || upstream.status === 204 || upstream.status === 304;
+  return new Response(nullBody ? null : upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers,
+  });
+}
