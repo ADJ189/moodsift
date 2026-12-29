@@ -208,9 +208,46 @@ export function parseNaturalQuery(rawInput: string): ParsedSearchQuery {
     return ' ';
   });
 
-  // Structured sort: sort:rating|year|popularity|votes
+  // Hyprland launcher shorthand prefixes: p:"Nolan" / g:scifi / y:2014
+  working = working.replace(/\bp:(?:"([^"]+)"|'([^']+)'|([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9.'-]*))/gi, (_full, dq: string, sq: string, bare: string) => {
+    const val = (dq || sq || bare || '').trim();
+    if (val) {
+      cast = val;
+      chips.push({ id: 'cast', label: `Person: ${val}`, kind: 'cast', value: val });
+    }
+    return ' ';
+  });
+
+  working = working.replace(/\bg:([a-z-]+)\b/gi, (_full, rawG: string) => {
+    const g = rawG.toLowerCase();
+    if (GENRE_SET.has(g)) {
+      includeGenres.add(g as ExpandedGenre);
+      chips.push({ id: `in-${g}`, label: g, kind: 'genre', value: g });
+      return ' ';
+    }
+    return ' ';
+  });
+
+  working = working.replace(/\by:(\d{4})(?:-(\d{4}))?\b/gi, (_full, y1: string, y2: string) => {
+    const n1 = Number(y1);
+    const n2 = y2 ? Number(y2) : 0;
+    if (n1 >= 1900 && n1 <= 2035) {
+      if (n2 >= 1900 && n2 <= 2035) {
+        yearFrom = Math.min(n1, n2);
+        yearTo = Math.max(n1, n2);
+        chips.push({ id: 'year-range', label: `${yearFrom}–${yearTo}`, kind: 'year-range', value: `${yearFrom}-${yearTo}` });
+      } else {
+        year = n1;
+        chips.push({ id: `year-${n1}`, label: String(n1), kind: 'year', value: String(n1) });
+      }
+    }
+    return ' ';
+  });
+
+  // Structured sort: sort:rating|year|popularity|votes (L-02: Object.hasOwn guards prototype keys)
   working = working.replace(/\bsort:([a-z]+)\b/gi, (_full, rawSort: string) => {
-    const mapped = SORT_MAP[rawSort.toLowerCase()];
+    const key = rawSort.toLowerCase();
+    const mapped = Object.hasOwn(SORT_MAP, key) ? SORT_MAP[key] : undefined;
     if (mapped) {
       sort = mapped;
       chips.push({ id: 'sort', label: `Sort: ${mapped}`, kind: 'sort', value: mapped });

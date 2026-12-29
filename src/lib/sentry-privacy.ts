@@ -8,9 +8,10 @@
 //     query strings / API keys from TMDB & OMDb URLs
 // Kept dependency-free and Node 26 strip-only safe for direct unit testing.
 
-const THIRD_PARTY_API_URL_RE = /https?:\/\/(?:api\.themoviedb\.org|www\.omdbapi\.com|omdbapi\.com)\/[^\s"'`<>)]+/gi;
+const ANY_QUERY_URL_RE = /https?:\/\/[^\s"'`<>)]+/gi;
 const WIN_PATH_RE = /[A-Za-z]:\\(?:[^\\\s"'<>|]+\\)*[^\\\s"'<>|]*/g;
-const UNIX_PATH_RE = /(?:^|[\s"'`(])(\/(?:Users|home|var|tmp|opt|mnt)\/[^\s"'`<>)]+)/g;
+const UNC_PATH_RE = /\\\\[^\s"'<>|]+\\[^\s"'<>|]+/g;
+const UNIX_PATH_RE = /(?:^|[\s"'`(])(\/(?:Users|home|var|tmp|opt|mnt|etc|root)\/[^\s"'`<>)]+)/g;
 const QUOTED_RE = /(["'`])(?:\\.|(?!\1)[^\\]){1,180}\1/g;
 const SECRET_PARAM_RE = /(?:api[_-]?key|apikey|token|authorization|bearer)=[^\s&"'`<>)]+/gi;
 
@@ -26,7 +27,7 @@ function stripQueryAndFragment(url: string): string {
 
 /** Strips query strings and fragments from TMDB/OMDb URLs inside arbitrary text. */
 export function scrubThirdPartyQueryUrls(text: string): string {
-  return text.replace(THIRD_PARTY_API_URL_RE, (raw) => {
+  return text.replace(ANY_QUERY_URL_RE, (raw) => {
     try {
       const u = new URL(raw);
       if (!u.search && !u.hash) return raw;
@@ -39,11 +40,12 @@ export function scrubThirdPartyQueryUrls(text: string): string {
   });
 }
 
-/** Redacts paths, API-key query parameters, quoted strings, and third-party URLs. */
+/** Redacts paths, API-key query parameters, quoted strings, and URL query strings. */
 export function scrubSensitiveText(text: string): string {
   return scrubThirdPartyQueryUrls(text)
     .replace(SECRET_PARAM_RE, '[redacted-param]')
     .replace(WIN_PATH_RE, '[path]')
+    .replace(UNC_PATH_RE, '[path]')
     .replace(UNIX_PATH_RE, (match, p1: string) => match.replace(p1, '[path]'))
     .replace(QUOTED_RE, '"[redacted]"')
     .slice(0, 500);
@@ -54,6 +56,7 @@ export function sanitizeRequestUrl(raw: string | undefined): string | undefined 
   if (!raw || typeof raw !== 'string') return undefined;
   try {
     const u = new URL(raw);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return undefined;
     return `${u.origin}/`;
   } catch {
     return stripQueryAndFragment(raw);
@@ -111,7 +114,7 @@ function sanitizeFrames(frames: unknown): MinimalStackFrame[] | undefined {
     if (!isRecord(raw)) continue;
     const clean: MinimalStackFrame = {};
     if (typeof raw.filename === 'string') clean.filename = scrubSensitiveText(stripQueryAndFragment(raw.filename));
-    if (typeof raw.function === 'string') clean.function = raw.function.slice(0, 120);
+    if (typeof raw.function === 'string') clean.function = scrubSensitiveText(raw.function).slice(0, 120);
     if (typeof raw.lineno === 'number' && Number.isFinite(raw.lineno)) clean.lineno = raw.lineno;
     if (typeof raw.colno === 'number' && Number.isFinite(raw.colno)) clean.colno = raw.colno;
     if (typeof raw.in_app === 'boolean') clean.in_app = raw.in_app;
@@ -150,12 +153,13 @@ export function sanitizeErrorEvent<T extends SanitizeErrorEventInput>(
   if (Array.isArray(event.exception?.values)) {
     const values: MinimalExceptionValue[] = [];
     for (const ex of event.exception.values.slice(0, 5)) {
+      if (!isRecord(ex)) continue;
       const entry: MinimalExceptionValue = {};
       if (typeof ex.type === 'string') entry.type = ex.type.slice(0, 80);
       if (typeof ex.value === 'string') entry.value = scrubSensitiveText(ex.value);
-      const frames = sanitizeFrames(ex.stacktrace?.frames);
+      const frames = isRecord(ex.stacktrace) ? sanitizeFrames(ex.stacktrace.frames) : undefined;
       if (frames) entry.stacktrace = { frames };
-      if (ex.mechanism && typeof ex.mechanism.type === 'string') {
+      if (isRecord(ex.mechanism) && typeof ex.mechanism.type === 'string') {
         entry.mechanism = {
           type: ex.mechanism.type.slice(0, 60),
           ...(typeof ex.mechanism.handled === 'boolean' ? { handled: ex.mechanism.handled } : {}),
@@ -170,11 +174,17 @@ export function sanitizeErrorEvent<T extends SanitizeErrorEventInput>(
 }
 
 export function isLocalPreviewHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
   return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname === '[::1]' ||
-    hostname.endsWith('.local')
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h === '127.0.0.1' ||
+    h === '::1' ||
+    h === '[::1]' ||
+    h === '::ffff:127.0.0.1' ||
+    h.endsWith('.local') ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(h)
   );
 }

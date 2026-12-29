@@ -100,6 +100,15 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
     ],
     keywords: ['card', 'poster', 'editorial', 'interactive'],
   },
+  {
+    id: 'appearance.surfaceStyle', section: 'appearance', label: 'Surface material', description: 'Glass (refraction on Chromium desktop, vibrancy on Safari/Firefox), calmer Translucent, or opaque Solid.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'surfaceStyle', defaultValue: 'solid', resetScope: 'appearance',
+    options: [
+      { value: 'solid', label: 'Solid' },
+      { value: 'translucent', label: 'Translucent' },
+      { value: 'glass', label: 'Liquid Glass' },
+    ],
+    keywords: ['glass', 'liquid', 'translucent', 'frosted', 'solid', 'material', 'blur', 'refraction'],
+  },
   { id: 'appearance.adaptiveTint', section: 'appearance', label: 'Adaptive artwork theme', description: 'Subtly tint surfaces using WCAG-checked poster tones.', type: 'toggle', storageKey: 'cinematch-appearance:v1', prefKey: 'adaptiveTint', defaultValue: true, resetScope: 'appearance', keywords: ['artwork', 'dynamic', 'tint', 'poster'] },
   {
     id: 'browsing.navLayout', section: 'browsing', label: 'Navigation layout', description: 'Choose how primary navigation appears on desktop.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'navLayout', defaultValue: 'topbar', resetScope: 'browsing',
@@ -118,7 +127,7 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
   },
   { id: 'discovery.region', section: 'discovery', label: 'Streaming region', description: 'Selects which country’s JustWatch provider list is shown.', type: 'select', storageKey: 'cinematch-region', defaultValue: 'US', resetScope: 'discovery', keywords: ['region', 'country', 'streaming', 'justwatch', 'providers'] },
   {
-    id: 'discovery.engineVersion', section: 'discovery', label: 'Taste Engine', description: 'Auto runs Taste v2 when it beats or ties v1 on holdout evaluation, with v1 fallback.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'engineVersion', defaultValue: 'auto', resetScope: 'discovery',
+    id: 'discovery.engineVersion', section: 'discovery', label: 'Taste Engine', description: 'Auto runs Taste v2 only when holdout evidence supports it, with v1 fallback.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'engineVersion', defaultValue: 'auto', resetScope: 'none',
     options: [{ value: 'auto', label: 'Auto (v2)' }, { value: 'v2', label: 'Taste v2' }, { value: 'v1', label: 'v1 fallback' }],
     keywords: ['engine', 'scoring', 'v1', 'v2', 'ranking', 'taste'],
   },
@@ -163,15 +172,43 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
   { id: 'advanced.exportAppearance', section: 'about-advanced', label: 'Export appearance JSON', type: 'action', storageKey: 'cinematch-appearance:v1', defaultValue: null, resetScope: 'none', keywords: ['export', 'backup', 'json', 'share', 'look'] },
 ];
 
+function fuzzyScore(needle: string, haystack: string): number {
+  const idx = haystack.indexOf(needle);
+  if (idx !== -1) return 1000 - idx;
+  let ni = 0;
+  let score = 0;
+  let streak = 0;
+  for (let hi = 0; hi < haystack.length; hi++) {
+    if (haystack.charCodeAt(hi) === needle.charCodeAt(ni)) {
+      streak += 1;
+      score += 10 + streak * 4;
+      ni += 1;
+      if (ni === needle.length) return score;
+    } else {
+      streak = 0;
+    }
+  }
+  return 0;
+}
+
 export function searchSettings(query: string): SettingDescriptor[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...SETTINGS_SCHEMA];
-  return SETTINGS_SCHEMA.filter((s) => {
-    if (s.label.toLowerCase().includes(q)) return true;
-    if (s.id.toLowerCase().includes(q)) return true;
-    if (s.description?.toLowerCase().includes(q)) return true;
-    return s.keywords.some((kw) => kw.toLowerCase().includes(q));
-  });
+  const scored: { s: SettingDescriptor; score: number }[] = [];
+  for (const s of SETTINGS_SCHEMA) {
+    const labelScore = fuzzyScore(q, s.label.toLowerCase()) * 3;
+    const idScore = fuzzyScore(q, s.id.toLowerCase()) * 2;
+    const descScore = s.description ? fuzzyScore(q, s.description.toLowerCase()) : 0;
+    let kwScore = 0;
+    for (const kw of s.keywords) {
+      const sc = fuzzyScore(q, kw.toLowerCase()) * 2.5;
+      if (sc > kwScore) kwScore = sc;
+    }
+    const best = Math.max(labelScore, idScore, descScore, kwScore);
+    if (best > 0) scored.push({ s, score: best });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((x) => x.s);
 }
 
 export function keysForResetScope(scope: ResetScope): string[] {

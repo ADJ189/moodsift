@@ -16,11 +16,13 @@ export interface LetterboxdRow {
   stars: number;
 }
 
+const DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
 export function parseLetterboxdCsv(csvText: string): LetterboxdRow[] {
   const table = parseCsv(csvText);
   if (table.length < 2) return [];
 
-  const header = table[0] ?? [];
+  const header = (table[0] ?? []).map((cell) => cell.trim());
   const nameIdx = header.indexOf('Name');
   const yearIdx = header.indexOf('Year');
   const ratingIdx = header.indexOf('Rating');
@@ -30,16 +32,16 @@ export function parseLetterboxdCsv(csvText: string): LetterboxdRow[] {
   for (const cols of table.slice(1)) {
     const title = cols[nameIdx]?.trim();
     const rawRating = cols[ratingIdx]?.trim();
-    if (!title || !rawRating) continue;
+    if (!title || !rawRating || !DECIMAL_RE.test(rawRating)) continue;
 
     const stars = Number(rawRating);
-    if (!Number.isFinite(stars) || stars <= 0) continue;
+    if (!Number.isFinite(stars) || stars < 0.5 || stars > 5) continue;
 
     rows.push({
       title,
       year: yearIdx !== -1 ? Number(cols[yearIdx]) || 0 : 0,
       rating: Math.max(1, Math.min(5, Math.round(stars))),
-      stars: Math.max(0.5, Math.min(5, stars)),
+      stars,
     });
   }
   return rows;

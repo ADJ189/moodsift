@@ -93,6 +93,8 @@ export interface WorkspaceSnapshot {
   activeSpace: MoodSpaceId;
   shelvesBySpace: Partial<Record<MoodSpaceId, HomeShelfConfig[]>>;
   pins: PinnedShortcut[];
+  familySafeOnly?: boolean;
+  explorationCount?: number;
 }
 
 export function reorderShelves(shelves: readonly HomeShelfConfig[], fromIdx: number, toIdx: number): HomeShelfConfig[] {
@@ -132,7 +134,52 @@ export function sanitizeWorkspace(raw: unknown): WorkspaceSnapshot {
       }
     }
   }
-  return { version: 1, activeSpace, shelvesBySpace: {}, pins };
+  const validSpaces: readonly MoodSpaceId[] = ['solo', 'date', 'friends', 'family'];
+  const validShelfIds = new Set<HomeShelfConfig['id']>(DEFAULT_HOME_SHELVES.map((s) => s.id));
+  const shelvesBySpace: Partial<Record<MoodSpaceId, HomeShelfConfig[]>> = {};
+  if (typeof r.shelvesBySpace === 'object' && r.shelvesBySpace !== null && !Array.isArray(r.shelvesBySpace)) {
+    const rawMap = r.shelvesBySpace as Record<string, unknown>;
+    for (const sp of validSpaces) {
+      const list = rawMap[sp];
+      if (!Array.isArray(list)) continue;
+      const seen = new Set<HomeShelfConfig['id']>();
+      const cleaned: HomeShelfConfig[] = [];
+      for (const entry of list.slice(0, DEFAULT_HOME_SHELVES.length)) {
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
+        const e = entry as Record<string, unknown>;
+        if (typeof e.id !== 'string' || !validShelfIds.has(e.id as HomeShelfConfig['id'])) continue;
+        const id = e.id as HomeShelfConfig['id'];
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const def = DEFAULT_HOME_SHELVES.find((d) => d.id === id)!;
+        cleaned.push({
+          id,
+          label: typeof e.label === 'string' && e.label.trim() ? e.label.slice(0, 60) : def.label,
+          visible: typeof e.visible === 'boolean' ? e.visible : def.visible,
+        });
+      }
+      if (cleaned.length > 0) {
+        // Append any missing default shelves so upgrades stay complete.
+        for (const def of DEFAULT_HOME_SHELVES) {
+          if (!seen.has(def.id)) cleaned.push({ ...def });
+        }
+        shelvesBySpace[sp] = cleaned;
+      }
+    }
+  }
+  const familySafeOnly = typeof r.familySafeOnly === 'boolean' ? r.familySafeOnly : undefined;
+  const explorationCount =
+    typeof r.explorationCount === 'number' && Number.isSafeInteger(r.explorationCount)
+      ? Math.max(0, Math.min(6, r.explorationCount))
+      : undefined;
+  return {
+    version: 1,
+    activeSpace,
+    shelvesBySpace,
+    pins,
+    ...(familySafeOnly !== undefined ? { familySafeOnly } : {}),
+    ...(explorationCount !== undefined ? { explorationCount } : {}),
+  };
 }
 
 export function loadWorkspace(): WorkspaceSnapshot {

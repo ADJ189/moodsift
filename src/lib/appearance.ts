@@ -56,7 +56,7 @@ export interface AppearancePreferences {
   density: 'compact' | 'comfortable';
   posterSize: 'small' | 'medium' | 'large';
   cardShape: 'sharp' | 'standard' | 'rounded';
-  surfaceStyle: 'solid' | 'glass';
+  surfaceStyle: 'solid' | 'translucent' | 'glass';
   contrast: 'standard' | 'high';
   transparency: 'standard' | 'reduced';
   motion: MotionProfile;
@@ -175,7 +175,7 @@ const FIELD_OPTIONS = {
   density: ['compact', 'comfortable'],
   posterSize: ['small', 'medium', 'large'],
   cardShape: ['sharp', 'standard', 'rounded'],
-  surfaceStyle: ['solid', 'glass'],
+  surfaceStyle: ['solid', 'translucent', 'glass'],
   contrast: ['standard', 'high'],
   transparency: ['standard', 'reduced'],
   motion: ['system', 'full', 'subtle', 'off'],

@@ -19,9 +19,27 @@ let initialized = false;
 let optedOutCache: boolean | null = null;
 const earlyErrorQueue: unknown[] = [];
 let earlyHandlersInstalled = false;
+let storageListenerBound = false;
 
 type TelemetryListener = (enabled: boolean) => void;
 const listeners = new Set<TelemetryListener>();
+
+function ensureStorageSync(): void {
+  if (storageListenerBound || typeof window === 'undefined') return;
+  storageListenerBound = true;
+  window.addEventListener('storage', (e) => {
+    if (e.key !== TELEMETRY_KEY && e.key !== null) return;
+    optedOutCache = e.newValue === 'off';
+    if (optedOutCache) {
+      earlyErrorQueue.length = 0;
+      if (initialized) {
+        initialized = false;
+        void Sentry.close(0).catch(() => {});
+      }
+    }
+    emit();
+  });
+}
 
 function emit(): void {
   const enabled = isTelemetryEnabled();
@@ -29,6 +47,7 @@ function emit(): void {
 }
 
 export function subscribeTelemetry(listener: TelemetryListener): () => void {
+  ensureStorageSync();
   listeners.add(listener);
   listener(isTelemetryEnabled());
   return () => listeners.delete(listener);
@@ -51,6 +70,11 @@ export function isTelemetryEnabled(): boolean {
 
 export function isSentryConfigured(): boolean {
   return Boolean(import.meta.env.VITE_SENTRY_DSN?.trim());
+}
+
+/** True only when DSN is configured AND user has not opted out. */
+export function isTelemetryActive(): boolean {
+  return isSentryConfigured() && !isTelemetryOptedOut();
 }
 
 /** Captures synchronous startup errors before Sentry initializes. */
