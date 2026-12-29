@@ -72,17 +72,23 @@ export async function handleImageProxy(
     return jsonError(request, 502, 'image-upstream-failed', env);
   }
 
-  const contentType = upstream.headers.get('content-type') ?? 'image/jpeg';
-  if (upstream.ok && !contentType.toLowerCase().startsWith('image/')) {
+  const rawType = (upstream.headers.get('content-type') ?? '').toLowerCase();
+  const mime = rawType.split(';')[0]?.trim() ?? '';
+  const allowedRaster = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
+  if (!upstream.ok) {
+    if (upstream.status === 404) return jsonError(request, 404, 'image-not-found', env);
+    return jsonError(request, 502, 'image-upstream-failed', env);
+  }
+  if (!allowedRaster.has(mime)) {
     return jsonError(request, 502, 'invalid-image-content-type', env);
   }
 
   const headers = new Headers({
-    'Content-Type': contentType,
+    'Content-Type': mime,
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
-    'Cache-Control': upstream.ok ? 'public, max-age=31536000, immutable' : 'no-store',
+    'Cache-Control': 'public, max-age=31536000, immutable',
   });
   const contentLength = upstream.headers.get('content-length');
   // Avoid mismatch if fetch() transparently decoded a compressed upstream body.

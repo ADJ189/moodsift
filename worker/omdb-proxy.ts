@@ -90,17 +90,32 @@ export async function handleOmdbProxy(
     return jsonError(request, 502, 'omdb-upstream-failed', env);
   }
 
+  const nullBody = request.method === 'HEAD' || upstream.status === 204 || upstream.status === 304;
+  let cacheControl = 'no-store';
+  let body: BodyInit | null = nullBody ? null : upstream.body;
+  if (upstream.ok && !nullBody) {
+    const text = await upstream.text();
+    body = text;
+    try {
+      const parsed = JSON.parse(text) as { Response?: string };
+      if (parsed.Response === 'True') cacheControl = 'public, max-age=86400, s-maxage=86400';
+    } catch {
+      cacheControl = 'no-store';
+    }
+  } else if (upstream.ok && nullBody) {
+    cacheControl = 'public, max-age=86400, s-maxage=86400';
+  }
+
   const headers = new Headers({
     'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
-    'Cache-Control': upstream.ok ? 'public, max-age=86400, s-maxage=86400' : 'no-store',
+    'Cache-Control': cacheControl,
   });
   applyCorsHeaders(headers, request, env);
 
-  const nullBody = request.method === 'HEAD' || upstream.status === 204 || upstream.status === 304;
-  return new Response(nullBody ? null : upstream.body, {
+  return new Response(body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers,

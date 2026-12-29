@@ -54,6 +54,9 @@ function handleHealth(request: Request, env: Env): Response {
   if (request.method === 'OPTIONS') {
     return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
   }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonError(request, 405, 'method-not-allowed', env, { Allow: 'GET, HEAD, OPTIONS' });
+  }
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -131,6 +134,11 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
       statusText: res.statusText,
       headers,
     });
+  }
+
+  // L-01: unknown reserved /api/* or /models paths return JSON 404 instead of SPA HTML.
+  if (url.pathname.startsWith('/api/') || url.pathname === '/models') {
+    return jsonError(request, 404, 'not-found', env);
   }
 
   // Never serve source maps publicly from static assets (defense-in-depth for H-01).
