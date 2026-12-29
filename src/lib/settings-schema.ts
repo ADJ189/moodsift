@@ -77,8 +77,8 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
     keywords: ['dark', 'light', 'system', 'theme'],
   },
   {
-    id: 'appearance.palette', section: 'appearance', label: 'Colour palette', description: 'Eight contrast-checked light and dark themes.', type: 'color', storageKey: 'cinematch-appearance:v1', prefKey: 'palette', defaultValue: 'aurora', resetScope: 'appearance',
-    keywords: ['color', 'colour', 'palette', 'aurora', 'noir', 'oceanic', 'ember', 'forest'],
+    id: 'appearance.palette', section: 'appearance', label: 'Colour palette', description: 'Contrast-checked light and dark themes.', type: 'color', storageKey: 'cinematch-appearance:v1', prefKey: 'palette', defaultValue: 'graphite', resetScope: 'appearance',
+    keywords: ['color', 'colour', 'palette', 'graphite', 'aurora', 'noir', 'oceanic', 'ember', 'forest'],
   },
   {
     id: 'appearance.designStyle', section: 'appearance', label: 'Design style', description: 'Surface treatment, borders, and restrained glow.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'designStyle', defaultValue: 'cinematic', resetScope: 'appearance',

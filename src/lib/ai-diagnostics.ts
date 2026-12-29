@@ -48,7 +48,7 @@ export type DiagnosticOutcome = 'passed' | 'passed-fallback' | 'failed' | 'disab
 
 export interface Recommendation {
   mode: AiMode;
-  /** Ready-to-show sentence, e.g. "SmolLM2-360M could not start. We recommend Fastest (SmolLM2-135M) on this device." */
+  /** Ready-to-show sentence, e.g. "Qwen3-0.6B could not start. We recommend Balanced (LFM2.5-350M) on this device." */
   message: string;
 }
 
@@ -133,7 +133,7 @@ const KIND_TEXT: Record<FailureKind, string> = {
   unknown: 'it failed to start',
 };
 
-/** "SmolLM2-360M (WASM): download — a network request failed at cdn.example.com". */
+/** "LFM2.5-350M (WASM): download — a network request failed at cdn.example.com". */
 export function describeAttempt(a: AttemptRecord): string {
   const where = a.backend ? ` (${a.backend === 'webgpu' ? 'WebGPU' : 'WASM'})` : '';
   const kind = a.kind ? KIND_TEXT[a.kind] : 'it failed to start';
@@ -154,7 +154,7 @@ export function summarizeFailures(attempts: readonly AttemptRecord[]): string {
 // ── eligibility + recommendation ────────────────────────────────────────
 
 const MODE_LABEL: Record<AiMode, string> = { best: 'Best quality', balanced: 'Balanced', fastest: 'Fastest', lightweight: 'Lightweight / data saver' };
-const MODE_FOR_FAMILY: Record<ModelFamily, Exclude<AiMode, 'lightweight'>> = { 'qwen3-0.6b': 'best', 'lfm2.5-350m': 'balanced', 'gemma-3-270m': 'fastest' };
+const MODE_FOR_FAMILY: Record<ModelFamily, Exclude<AiMode, 'lightweight'>> = { 'qwen3-0.6b': 'best', 'lfm2.5-350m': 'balanced' };
 
 export function modeLabel(mode: AiMode): string {
   return MODE_LABEL[mode];
