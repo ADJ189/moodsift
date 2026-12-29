@@ -10,3 +10,4 @@ dist-e2e-nokey/
 test-results/
 playwright-report/
 tests/**/*-snapshots/
+crates/target/

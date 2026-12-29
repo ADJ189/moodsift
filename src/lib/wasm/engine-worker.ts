@@ -8,7 +8,7 @@ import { loadVerifiedWasm } from './verifiedWasm.ts';
 
 const MAX_ALLOC_BYTES = 32 * 1024 * 1024;
 const MAX_BATCH_ITEMS = 50_000;
-const MAX_BATCH_DIMS = 256;
+const MAX_BATCH_DIMS = 512;
 const MAX_CANDIDATES = 10_000;
 const MAX_QUERY_BYTES = 512;
 const MAX_CAND_BYTES = 2048;
@@ -37,6 +37,7 @@ interface WorkerCoreExports {
     outPtr: number
   ): void;
   moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
+  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
 }
 
 type WorkerRequest =
@@ -72,10 +73,11 @@ async function getCore(): Promise<WorkerCoreExports | null> {
         if (
           !(ex.memory instanceof WebAssembly.Memory) ||
           typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 3 ||
+          ex.moodsift_abi_version() !== 4 ||
           typeof ex.moodsift_alloc !== 'function' ||
           typeof ex.moodsift_free !== 'function' ||
           typeof ex.moodsift_score_batch !== 'function' ||
+          typeof ex.moodsift_cosine_batch !== 'function' ||
           typeof ex.moodsift_fuzzy_match !== 'function'
         ) {
           return null;
