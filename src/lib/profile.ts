@@ -55,7 +55,7 @@ export interface HistoryEntry {
   /** Exact 0.5-5 rating when it came from an import (rating is its rounded 1-5 form). */
   stars?: number;
   ratedAt: number;
-  source: 'calibration' | 'result' | 'import';
+  source: 'calibration' | 'result' | 'search' | 'import';
   /** Imports only: which file format produced this rating. */
   provider?: ImportProvider;
   /** Imports only: the rating exactly as the source stated it (e.g. 7 on a 10 scale)… */
@@ -160,7 +160,14 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     rating: rating as RatingValue,
     stars: typeof raw.stars === 'number' && raw.stars >= 0.5 && raw.stars <= 5 ? raw.stars : undefined,
     ratedAt: num(raw.ratedAt, Date.now()),
-    source: raw.source === 'calibration' ? 'calibration' : raw.source === 'import' ? 'import' : 'result',
+    source:
+      raw.source === 'calibration'
+        ? 'calibration'
+        : raw.source === 'search'
+          ? 'search'
+          : raw.source === 'import'
+            ? 'import'
+            : 'result',
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
@@ -413,7 +420,7 @@ export function setAvatar(color: string, emoji: string | undefined): void {
 
 /** Replaces this title's rating, appends it as the newest history row and attempts
  * to save. Drops leading history rows beyond the 1,000-entry cap. */
-export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result'): void {
+export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
   const p = getProfile();
   const entry: HistoryEntry = {
     id: item.id,
@@ -573,10 +580,11 @@ export function historyRatingFor(ref: TitleRef): RatingValue | undefined {
 /** Reconstructs a minimal CatalogItem from a history entry — just enough
  * for engine.processResultRating(), which only reads genres/vibe/
  * language/voteAverage/popularity/id off it. */
-export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean }[] {
+export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean; ratedAt: number }[] {
   return getProfile().history.map((h) => ({
     rating: h.stars ?? h.rating,
     imported: h.source === 'import',
+    ratedAt: h.ratedAt,
     item: {
       id: h.id,
       title: h.title,

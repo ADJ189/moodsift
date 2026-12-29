@@ -31,6 +31,8 @@ export interface SettingSectionMeta {
   readonly id: SettingsSectionId;
   readonly label: string;
   readonly description: string;
+  readonly icon: 'user' | 'palette' | 'layout' | 'compass' | 'accessibility' | 'cpu' | 'shield' | 'info';
+  readonly group: 'personalization' | 'look' | 'system';
 }
 
 export interface SettingOptionMeta {
@@ -57,14 +59,14 @@ export interface SettingDescriptor {
 }
 
 export const SETTINGS_SECTIONS: readonly SettingSectionMeta[] = [
-  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.' },
-  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive artwork tint.' },
-  { id: 'browsing', label: 'Browsing', description: 'Navigation layout (Top bar / Sidebar / Dock), Compact Mode, and density.' },
-  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, exploration slice, and Taste Engine.' },
-  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, reduced transparency, and Motion: Off.' },
-  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and Browser Engine Profile (Blink/WebKit/Gecko).' },
-  { id: 'privacy-data', label: 'Privacy & Data', description: 'Anonymous crash diagnostics opt-out, scope info, and clear local data.' },
-  { id: 'about-advanced', label: 'About & Advanced', description: 'Version info, appearance export/import, and scoped resets.' },
+  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.', icon: 'user', group: 'personalization' },
+  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, and Taste Engine.', icon: 'compass', group: 'personalization' },
+  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive tint.', icon: 'palette', group: 'look' },
+  { id: 'browsing', label: 'Browsing', description: 'Navigation layout, Compact Mode, and density.', icon: 'layout', group: 'look' },
+  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, transparency, and Motion: Off.', icon: 'accessibility', group: 'look' },
+  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and browser engine profile.', icon: 'cpu', group: 'system' },
+  { id: 'privacy-data', label: 'Privacy & Data', description: 'Crash diagnostics opt-out and local data controls.', icon: 'shield', group: 'system' },
+  { id: 'about-advanced', label: 'About & Advanced', description: 'Version, attribution, appearance export, and resets.', icon: 'info', group: 'system' },
 ];
 
 export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
@@ -76,8 +78,8 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
     keywords: ['dark', 'light', 'system', 'theme'],
   },
   {
-    id: 'appearance.palette', section: 'appearance', label: 'Colour palette', description: 'Eight contrast-checked light and dark themes.', type: 'color', storageKey: 'cinematch-appearance:v1', prefKey: 'palette', defaultValue: 'aurora', resetScope: 'appearance',
-    keywords: ['color', 'colour', 'palette', 'aurora', 'noir', 'oceanic', 'ember', 'forest'],
+    id: 'appearance.palette', section: 'appearance', label: 'Colour palette', description: 'Contrast-checked light and dark themes.', type: 'color', storageKey: 'cinematch-appearance:v1', prefKey: 'palette', defaultValue: 'graphite', resetScope: 'appearance',
+    keywords: ['color', 'colour', 'palette', 'graphite', 'aurora', 'noir', 'oceanic', 'ember', 'forest'],
   },
   {
     id: 'appearance.designStyle', section: 'appearance', label: 'Design style', description: 'Surface treatment, borders, and restrained glow.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'designStyle', defaultValue: 'cinematic', resetScope: 'appearance',

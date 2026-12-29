@@ -409,8 +409,8 @@ export function createEngine(deps: EngineDeps) {
             let passedChecks = 0;
             for (const q of QUALITY_PROMPTS) {
               try {
-                const reply = await withTimeout(built(buildMessages(q.item, q.summary), { max_new_tokens: candidate.maxNewTokens, do_sample: false }), deps.smokeTimeoutMs ?? SMOKE_TIMEOUT_MS, 'The quality check');
-                if (validateExplanation(extractReply(reply)) !== null) passedChecks++;
+                const reply = await withTimeout(built(buildMessages(q.item, q.summary, candidate.family), { max_new_tokens: candidate.maxNewTokens, do_sample: false }), deps.smokeTimeoutMs ?? SMOKE_TIMEOUT_MS, 'The quality check');
+                if (validateExplanation(extractReply(reply), { year: q.item.year }) !== null) passedChecks++;
               } catch (qErr) {
                 // H-04: a timed-out quality prompt leaves orphaned inference running;
                 // escalate so the host terminates and recreates the worker.
@@ -568,8 +568,8 @@ export function createEngine(deps: EngineDeps) {
       return;
     }
     try {
-      const out = await generator(buildMessages(msg.item, msg.quizSummary), { max_new_tokens: active.maxNewTokens, do_sample: false });
-      deps.post({ type: 'result', id: msg.id, text: validateExplanation(extractReply(out)) });
+      const out = await generator(buildMessages(msg.item, msg.quizSummary, active.family), { max_new_tokens: active.maxNewTokens, do_sample: false });
+      deps.post({ type: 'result', id: msg.id, text: validateExplanation(extractReply(out), { year: msg.item.year }) });
     } catch {
       deps.post({ type: 'result', id: msg.id, text: null });
     }

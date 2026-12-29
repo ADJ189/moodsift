@@ -918,6 +918,7 @@ export async function getGenreList(tmdbType: 'movie' | 'tv', signal?: AbortSigna
 export interface SearchFacetSpec {
   format?: 'movie' | 'tv' | 'both';
   genreIds?: number[];
+  genreMatch?: 'any' | 'all';
   excludeGenreIds?: number[];
   directorId?: number;
   castId?: number;
@@ -953,7 +954,9 @@ export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSi
           ? 'first_air_date.desc'
           : FACET_SORT_MAP[facets.sort ?? 'popularity'],
     };
-    if (facets.genreIds && facets.genreIds.length > 0) params.with_genres = facets.genreIds.join(',');
+    if (facets.genreIds && facets.genreIds.length > 0) {
+      params.with_genres = facets.genreIds.join(facets.genreMatch === 'any' ? '|' : ',');
+    }
     if (facets.excludeGenreIds && facets.excludeGenreIds.length > 0) {
       params.without_genres = facets.excludeGenreIds.join(',');
     }

@@ -35,21 +35,21 @@ export const AI_MODE_OPTIONS: readonly AiModeOption[] = [
     label: 'Best quality',
     summary: 'Strongest model your device can safely run.',
     detail:
-      'Tries the strongest model allowed by device checks (Qwen2.5-0.5B where the device qualifies), then falls back to smaller ones. Larger download and higher memory/startup cost.',
+      'Tries Qwen3-0.6B (~570 MB WebGPU, Apache-2.0) where the device qualifies, then falls back to LFM2.5-350M. Higher memory and startup cost.',
   },
   {
     id: 'balanced',
     label: 'Balanced',
-    summary: 'Good writing without a big download. (Default)',
+    summary: 'Best accuracy per MB. (Default)',
     detail:
-      'Uses a mid-sized model (SmolLM2-360M) when eligible; falls back to the small SmolLM2-135M on constrained devices or if the first model cannot start.',
+      'Uses LFM2.5-350M (~255 MB WebGPU, ~510 MB WASM), which leads instruction-following among compact models and falls back to WASM if WebGPU fails.',
   },
   {
     id: 'fastest',
     label: 'Fastest',
-    summary: 'Smallest tested model first.',
+    summary: 'Smallest viable download first.',
     detail:
-      'Starts with the smallest model (SmolLM2-135M) for a lower download and start-up cost; explanations may be simpler. A larger model is only tried if it cannot start.',
+      'Starts with LFM2.5-350M (~255 MB WebGPU), dropping the older hallucination-prone 135M and weaker 270M tiers.',
   },
   {
     id: 'lightweight',
