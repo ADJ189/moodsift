@@ -1,17 +1,21 @@
 <script lang="ts">
+  import { ICON } from '../../lib/icons';
   import { SETTINGS_SECTIONS, type SettingsSectionId } from '../../lib/settings-schema';
+  import Icon from '../ui/Icon.svelte';
 
   let {
     activeSection,
+    summaries,
     onSelect,
   }: {
     activeSection: SettingsSectionId;
+    summaries: Record<SettingsSectionId, string>;
     onSelect: (id: SettingsSectionId, fromKeyboard?: boolean) => void;
   } = $props();
 
   let tablistEl = $state<HTMLElement | null>(null);
   let pillTop = $state(0);
-  let pillHeight = $state(44);
+  let pillHeight = $state(60);
   let pillReady = $state(false);
 
   $effect(() => {
@@ -22,7 +26,7 @@
     const activeBtn = list.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
     if (!activeBtn) return;
     pillTop = activeBtn.offsetTop;
-    pillHeight = activeBtn.offsetHeight || 44;
+    pillHeight = activeBtn.offsetHeight || 60;
     pillReady = true;
   });
 
@@ -56,13 +60,21 @@
       <button
         type="button"
         role="tab"
+        aria-label={sec.label}
         aria-selected={activeSection === sec.id}
         tabindex={activeSection === sec.id ? 0 : -1}
         class={['stg-nav-item', activeSection === sec.id && 'active']}
         onclick={() => onSelect(sec.id)}
         onkeydown={(e) => onKeydown(e, i)}
       >
-        <span class="stg-nav-title">{sec.label}</span>
+        <span class="stg-nav-icon" aria-hidden="true">
+          <Icon svg={ICON[sec.icon]} size={18} />
+        </span>
+        <span class="stg-nav-copy">
+          <span class="stg-nav-title">{sec.label}</span>
+          <span class="stg-nav-desc">{sec.description}</span>
+          <span class="stg-nav-state">{summaries[sec.id]}</span>
+        </span>
       </button>
     {/each}
   </div>

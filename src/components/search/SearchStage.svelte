@@ -492,8 +492,8 @@
             <div>
               <h2>{detailTitle.title}</h2>
               <p class="search-hero-meta">
-                {detailTitle.year || '—'} · {detailTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
-                {#if detailTitle.voteCount > 0} · TMDB {detailTitle.voteAverage.toFixed(1)} ({detailTitle.voteCount.toLocaleString()} votes){/if}
+                {detailTitle.year || '—'} / {detailTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
+                {#if detailTitle.voteCount > 0} / TMDB {detailTitle.voteAverage.toFixed(1)} ({detailTitle.voteCount.toLocaleString()} votes){/if}
               </p>
               <p>{detailTitle.overview}</p>
               <div class="search-detail-actions">
@@ -530,7 +530,7 @@
             </div>
             <div>
               <h2>{detailPerson.name}</h2>
-              <p class="search-hero-meta">{detailPerson.knownForDepartment}{detailPerson.birthday ? ` · Born ${detailPerson.birthday}` : ''}</p>
+              <p class="search-hero-meta">{detailPerson.knownForDepartment}{detailPerson.birthday ? ` / Born ${detailPerson.birthday}` : ''}</p>
               {#if detailPerson.biography}<p>{detailPerson.biography.slice(0, 600)}</p>{/if}
             </div>
           </div>
@@ -543,7 +543,7 @@
             <ResultShelves titles={detailWork} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
           {/if}
         </article>
-      {:else if phase === 'ready'}
+      {:else if phase === 'ready' || (phase === 'loading' && localMatches.length > 0)}
         <ResultShelves
           {titles}
           {people}
@@ -553,6 +553,9 @@
           onSelectTitle={(t) => void openTitle(t)}
           onSelectPerson={(p) => void openPerson(p)}
         />
+        {#if phase === 'loading'}
+          <p class="search-streaming-note" role="status" aria-live="polite">Loading live catalog matches…</p>
+        {/if}
       {:else}
         <SearchEmptyState {phase} {errorMessage} onRetry={() => void runSearch()} onClearFilters={clearAllFilters} />
       {/if}

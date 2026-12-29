@@ -1,12 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { trapFocus } from '../../lib/a11y';
+  import { getAiMode, subscribeAiMode, type AiMode } from '../../lib/ai-settings';
+  import { APP_VERSION } from '../../lib/app-version';
   import { canRedo, canUndo, DEFAULT_PREFERENCES, isAppearancePersisted, redo, undo, updatePreferences, type AppearancePreferences } from '../../lib/appearance';
   import { ICON } from '../../lib/icons';
+  import { isPersonalizationPaused } from '../../lib/profile';
+  import { getRegionOverride } from '../../lib/region';
+  import { isTelemetryEnabled, subscribeTelemetry } from '../../lib/sentry';
   import { searchSettings, SETTINGS_SCHEMA, SETTINGS_SECTIONS, type SettingsSectionId } from '../../lib/settings-schema';
+  import { formatSectionSummary } from '../../lib/settings-summary';
   import { showToast } from '../../lib/toast';
   import { appearanceState } from '../../state/appearance.svelte';
+  import { profileState } from '../../state/profile.svelte';
   import { uiState } from '../../state/ui.svelte';
+  import { workspaceState } from '../../state/workspace.svelte';
   import Icon from '../ui/Icon.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import SettingsPreviewStage from './SettingsPreviewStage.svelte';
@@ -23,7 +31,33 @@
   let mobileDrillIn = $state(uiState.settingsInitial !== 'appearance');
   let pulseTimer: number | null = null;
 
+  let aiModeState = $state<AiMode>(getAiMode());
+  let telemetryState = $state(isTelemetryEnabled());
   const p = $derived(appearanceState.prefs);
+  const sectionSummaries = $derived.by(() => {
+    const input = {
+      mode: p.mode,
+      palette: p.palette,
+      surfaceStyle: p.surfaceStyle,
+      navLayout: p.navLayout,
+      density: p.density,
+      textScale: p.textScale,
+      motion: p.motion,
+      contrast: p.contrast,
+      engineVersion: p.engineVersion,
+      region: getRegionOverride(),
+      familySafe: workspaceState.familySafeOnly,
+      explorationCount: workspaceState.explorationCount,
+      aiMode: aiModeState,
+      telemetryEnabled: telemetryState,
+      ratedCount: profileState.stats.ratedCount,
+      memoryPaused: isPersonalizationPaused(),
+      appVersion: APP_VERSION,
+    };
+    return Object.fromEntries(
+      SETTINGS_SECTIONS.map((s) => [s.id, formatSectionSummary(s.id, input)])
+    ) as Record<SettingsSectionId, string>;
+  });
   const persisted = $derived.by(() => {
     void p;
     return isAppearancePersisted();
@@ -131,6 +165,8 @@
   }
 
   onMount(() => {
+    const unsubAi = subscribeAiMode((m) => { aiModeState = m; });
+    const unsubTel = subscribeTelemetry((on) => { telemetryState = on; });
     const release = dialogEl
       ? trapFocus(dialogEl, {
           onEscape: handleEscape,
@@ -139,6 +175,8 @@
       : () => {};
     return () => {
       if (pulseTimer !== null) window.clearTimeout(pulseTimer);
+      unsubAi();
+      unsubTel();
       release();
     };
   });
@@ -167,6 +205,9 @@
         <h2 id="stg-title">Settings</h2>
       </div>
       <div class="stg-search-wrap">
+        <span class="stg-search-icon" aria-hidden="true">
+          <Icon svg={ICON.search} size={15} />
+        </span>
         <input
           bind:this={searchInputEl}
           type="search"
@@ -201,7 +242,7 @@
 
     <div class="stg-grid">
       <div class="stg-nav-col">
-        <SettingsNav {activeSection} onSelect={selectSection} />
+        <SettingsNav {activeSection} summaries={sectionSummaries} onSelect={selectSection} />
       </div>
 
       <div bind:this={mainColEl} class="stg-main-col" role="tabpanel" aria-label={sectionMeta.label}>

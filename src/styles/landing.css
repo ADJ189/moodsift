@@ -74,6 +74,16 @@
   color: var(--cyan);
 }
 
+.landing-mood-accent {
+  margin: 0;
+  font-family: var(--font-accent);
+  font-style: italic;
+  font-size: clamp(1.15rem, 1.8vw, 1.45rem);
+  line-height: 1.2;
+  color: var(--violet);
+  letter-spacing: 0.005em;
+}
+
 .landing-title {
   font-size: clamp(2.25rem, 5.6vw, 4rem);
   line-height: 1.04;

@@ -31,6 +31,7 @@ export interface SettingSectionMeta {
   readonly id: SettingsSectionId;
   readonly label: string;
   readonly description: string;
+  readonly icon: 'user' | 'palette' | 'layout' | 'compass' | 'accessibility' | 'cpu' | 'shield' | 'info';
 }
 
 export interface SettingOptionMeta {
@@ -57,14 +58,14 @@ export interface SettingDescriptor {
 }
 
 export const SETTINGS_SECTIONS: readonly SettingSectionMeta[] = [
-  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.' },
-  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive artwork tint.' },
-  { id: 'browsing', label: 'Browsing', description: 'Navigation layout (Top bar / Sidebar / Dock), Compact Mode, and density.' },
-  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, exploration slice, and Taste Engine.' },
-  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, reduced transparency, and Motion: Off.' },
-  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and Browser Engine Profile (Blink/WebKit/Gecko).' },
-  { id: 'privacy-data', label: 'Privacy & Data', description: 'Anonymous crash diagnostics opt-out, scope info, and clear local data.' },
-  { id: 'about-advanced', label: 'About & Advanced', description: 'Version info, appearance export/import, and scoped resets.' },
+  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.', icon: 'user' },
+  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive tint.', icon: 'palette' },
+  { id: 'browsing', label: 'Browsing', description: 'Navigation layout, Compact Mode, and density.', icon: 'layout' },
+  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, and Taste Engine.', icon: 'compass' },
+  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, transparency, and Motion: Off.', icon: 'accessibility' },
+  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and browser engine profile.', icon: 'cpu' },
+  { id: 'privacy-data', label: 'Privacy & Data', description: 'Crash diagnostics opt-out and local data controls.', icon: 'shield' },
+  { id: 'about-advanced', label: 'About & Advanced', description: 'Version, attribution, appearance export, and resets.', icon: 'info' },
 ];
 
 export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [

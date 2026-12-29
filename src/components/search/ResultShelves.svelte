@@ -39,8 +39,8 @@
             {/each}
           </h3>
           <p class="search-hero-meta">
-            {heroTitle.year || '—'} · {heroTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
-            {#if heroTitle.voteCount > 0} · TMDB {heroTitle.voteAverage.toFixed(1)}{/if}
+            {heroTitle.year || '—'} / {heroTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
+            {#if heroTitle.voteCount > 0} / TMDB {heroTitle.voteAverage.toFixed(1)}{/if}
           </p>
           {#if heroTitle.overview}
             <p class="search-hero-overview">{heroTitle.overview}</p>
@@ -65,7 +65,7 @@
                   {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
                 {/each}
               </strong>
-              <span>{item.year || '—'} · Local match</span>
+              <span>{item.year || '—'} / Local match</span>
             </div>
           </button>
         {/each}

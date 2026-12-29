@@ -1,0 +1,136 @@
+/* src/styles/settings/index-cards.css — Concept 2 Apple TV grouped cards
+   with flat editorial hairlines, crisp SVG icons, Space Grotesk titles, and
+   Geist Mono live current-state lines. Zero card-in-card nesting, zero emoji. */
+
+.stg-nav-wrap {
+  position: relative;
+}
+
+.stg-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stg-nav-indicator {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+  transition: transform 240ms var(--ease-spring), height 240ms var(--ease-spring);
+}
+
+.stg-nav-item {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  cursor: pointer;
+  transition: color var(--dur-fast);
+}
+
+.stg-nav-item:hover {
+  color: var(--text-primary);
+}
+
+.stg-nav-item:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+.stg-nav-item.active {
+  color: var(--text-primary);
+}
+
+.stg-nav-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.stg-nav-item.active .stg-nav-icon {
+  color: var(--violet);
+}
+
+.stg-nav-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stg-nav-title {
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.stg-nav-state {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.3;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stg-nav-desc {
+  display: none;
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+/* Mobile & narrow drill-in index renders as a true Apple TV grouped card grid. */
+@media (max-width: 860px) {
+  .stg-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+  .stg-nav-indicator {
+    display: none;
+  }
+  .stg-nav-item {
+    min-height: 76px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    background: var(--bg-1);
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .stg-nav-item.active {
+    border-color: var(--border-strong);
+    background: var(--surface);
+  }
+  .stg-nav-icon {
+    width: 34px;
+    height: 34px;
+    background: var(--surface);
+  }
+  .stg-nav-desc {
+    display: block;
+  }
+}

@@ -138,9 +138,8 @@ test('dead legacy cleanup: src/screens removed and no stale Cinematch GitHub URL
 
 test('CSS floor compliance: focus-visible, reduced-motion, no transition: all', () => {
   const styleDir = resolve(ROOT, 'src/styles');
-  const combined = readdirSync(styleDir)
-    .filter((f) => f.endsWith('.css'))
-    .map((f) => readFileSync(resolve(styleDir, f), 'utf8'))
+  const combined = walkFiles(styleDir, /\.css$/)
+    .map((full) => readFileSync(full, 'utf8'))
     .join('\n');
 
   assert.ok(combined.includes(':focus-visible'), 'CSS must define :focus-visible rings');
@@ -158,9 +157,16 @@ test('worker hygiene: /api/recommend removed, proxy routes & COOP/COEP headers p
   assert.ok(workerSrc.includes('IMAGE_PREFIX'), 'Image Worker relay required');
 });
 
-test('TMDB attribution: text-only disclaimer on Landing & Settings About, zero logo SVG', () => {
+test('TMDB attribution: text-only disclaimer in Settings About only, absent from Landing, zero logo SVG', () => {
   const notice = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
-  assert.ok(read('src/components/landing/LandingScreen.svelte').includes(notice), 'Landing footer must include TMDB wording');
+  assert.equal(read('src/components/landing/LandingScreen.svelte').includes(notice), false, 'Landing must not show TMDB notice (moved to Settings -> About)');
+  assert.equal(read('src/components/landing/LandingScreen.svelte').includes('data-tmdb-attribution'), false, 'Landing must not render data-tmdb-attribution');
   assert.ok(read('src/components/settings/SettingsSectionView.svelte').includes(notice), 'Settings About must include TMDB wording');
   assert.equal(existsSync(resolve(ROOT, 'public/tmdb-logo.svg')), false, 'TMDB logo SVG must not be shipped (text-only decision)');
+});
+
+test('deferred Jellyfin routes stay absent from router', () => {
+  const routerSrc = read('src/lib/router.ts');
+  assert.equal(routerSrc.includes("'/library'"), false, '/library route must remain removed');
+  assert.equal(routerSrc.includes("'/collections'"), false, '/collections route must remain removed');
 });
