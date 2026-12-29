@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -47,8 +50,8 @@ jobs:
             node --test --test-reporter=tap tests/unit/*.test.ts | tee /tmp/unit.tap
             pass_count=$(awk '/^# pass /{print $3}' /tmp/unit.tap)
             echo "Passing unit tests: ${pass_count:-0}"
-            if [ "${pass_count:-0}" -lt 80 ]; then
-              echo "::error::Expected >= 80 passing unit tests, got ${pass_count:-0}"
+            if [ "${pass_count:-0}" -lt 105 ]; then
+              echo "::error::Expected >= 105 passing unit tests, got ${pass_count:-0}"
               exit 1
             fi
           ) > /tmp/test.log 2>&1 &
