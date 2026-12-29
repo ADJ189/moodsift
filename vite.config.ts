@@ -1,8 +1,35 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { modelProxyPlugin } from './worker/dev-proxy.ts';
+
+function stripSourceMaps(dir: string): void {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name);
+    if (entry.isDirectory()) stripSourceMaps(full);
+    else if (entry.name.endsWith('.map')) unlinkSync(full);
+  }
+}
+
+function stripMapsPlugin(): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'moodsift-strip-source-maps',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir || 'dist';
+    },
+    closeBundle: {
+      order: 'post',
+      handler() {
+        stripSourceMaps(resolve(process.cwd(), outDir));
+      },
+    },
+  };
+}
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -36,6 +63,7 @@ export default defineConfig(({ command, mode }) => {
             }),
           ]
         : []),
+      stripMapsPlugin(),
     ],
     build: {
       target: 'es2022',

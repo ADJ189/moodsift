@@ -28,12 +28,14 @@ browser:
 - Your appearance preferences and saved looks (`appearance.ts`, `theme.ts`)
 - Your on-device AI mode (`ai-settings.ts`)
 
-The profile is saved in a compressed format (`cinematch.profile.v2`,
-via `profile-codec.ts`). That is storage optimisation, **not encryption**:
-anyone with access to this browser profile can read it. Older plain-JSON
-data (`cinematch.profile.v1`) is removed only after the new copy has been
-written and read back identically, and unreadable data is set aside
-rather than deleted.
+The profile is saved in `localStorage` under `cinematch.profile.v2` as a
+versioned plain-JSON record (`MOODPROFILE|3|json|…`, via `profile-codec.ts`).
+This is **not encryption**: anyone with access to this browser profile can read
+it. Existing compressed v2 records (`MOODPROFILE|2|lz-utf16|…`) are still read
+seamlessly and migrated on next save, older plain-JSON data
+(`cinematch.profile.v1`) is removed only after the new copy has been written and
+read back identically, and unreadable data is set aside (never overwritten or
+deleted).
 
 None of this is sent anywhere. It's readable and deletable like any
 other localStorage data for this site — clearing your browser's site
