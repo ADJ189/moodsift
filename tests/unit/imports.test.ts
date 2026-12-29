@@ -43,12 +43,11 @@ test('IMDb: later duplicate row wins, so re-importing is idempotent', () => {
   assert.equal(rows[0]!.stars, 5);
 });
 
-test('Letterboxd keeps half-star precision and skips unrated rows', () => {
-  const csv = 'Name,Year,Rating\n"Amélie",2001,4.5\n"Unrated",2020,\n"Zero",1999,0\n"Too High",2021,9';
+test('Letterboxd keeps half-star precision, skips unrated/out-of-range rows, and trims headers', () => {
+  const csv = 'Name , Year , Rating\n"Amélie",2001,4.5\n"Unrated",2020,\n"Zero",1999,0\n"Too High",2021,9';
   const rows = parseLetterboxdCsv(csv);
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 1);
   assert.deepEqual(rows[0], { title: 'Amélie', year: 2001, rating: 5, stars: 4.5 });
-  assert.deepEqual(rows[1], { title: 'Too High', year: 2021, rating: 5, stars: 5 });
 });
 
 test('Letterboxd without Name/Rating headers yields no rows', () => {

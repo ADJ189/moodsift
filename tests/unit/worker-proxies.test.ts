@@ -302,4 +302,11 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
   const boomBody = await boomRes.text();
   assert.equal(boomBody.includes('boom-secret-detail'), false);
   assert.deepEqual(JSON.parse(boomBody), { error: 'internal-error' });
+
+  // L-01: unsupported /api/health method returns 405; unknown /api/* returns JSON 404
+  const badMethod = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/health`, { method: 'POST' }), { ASSETS: assets });
+  assert.equal(badMethod.status, 405);
+  assert.equal(badMethod.headers.get('Allow'), 'GET, HEAD, OPTIONS');
+  const unknownApi = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/does-not-exist`), { ASSETS: assets });
+  assert.equal(unknownApi.status, 404);
 });

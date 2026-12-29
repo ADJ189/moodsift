@@ -89,6 +89,19 @@ test('sanitizeErrorEvent returns null immediately when user opted out', () => {
   assert.equal(sanitizeErrorEvent({ message: 'crash' }, { optedOut: true }), null);
 });
 
+test('M-07: sanitizeErrorEvent handles malformed exception values and strips signed URLs', () => {
+  const clean = sanitizeErrorEvent({
+    message: 'Download failed https://cdn.hf.co/model.onnx?X-Amz-Signature=secret123&token=abc',
+    exception: {
+      values: [null as unknown as Record<string, never>, { type: 'Error', value: '\\\\server\\share\\file.txt' }],
+    },
+  });
+  assert.ok(clean);
+  assert.equal(clean.message, 'Download failed https://cdn.hf.co/model.onnx');
+  assert.equal(clean.exception?.values?.length, 1);
+  assert.equal(clean.exception?.values?.[0]?.value, '[path]');
+});
+
 test('isLocalPreviewHostname recognizes localhost and LAN dev hosts', () => {
   assert.equal(isLocalPreviewHostname('localhost'), true);
   assert.equal(isLocalPreviewHostname('127.0.0.1'), true);

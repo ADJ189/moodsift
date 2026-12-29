@@ -119,4 +119,37 @@ test('adaptive artwork theme, cache LRU, resource guard, and settings schema con
   assert.equal(appearanceResetKeys.includes('cinematch.profile.v2'), false, 'appearance reset must never touch profile');
   assert.equal(appearanceResetKeys.includes('cinematch-local-ai:v1'), false, 'appearance reset must never touch AI mode');
   assert.equal(appearanceResetKeys.includes('cinematch-telemetry:v1'), false, 'appearance reset must never touch telemetry');
+  const discoveryResetKeys = keysForResetScope('discovery');
+  assert.equal(discoveryResetKeys.includes('cinematch-appearance:v1'), false, 'discovery reset must never touch appearance key');
+});
+
+test('L-02 & M-05 & Search prefixes: prototype guards, workspace shelf persistence, and prefixes', async () => {
+  const { sanitizeWorkspace } = await import('../../src/lib/mood-spaces.ts');
+  const { highlightMatchRanges } = await import('../../src/lib/search-highlight.ts');
+
+  const proto = parseNaturalQuery('sort:constructor sort:__proto__ p:"Nolan" g:scifi y:2014');
+  assert.equal(proto.sort, undefined);
+  assert.equal(proto.cast, 'Nolan');
+  assert.ok(proto.includeGenres.includes('scifi'));
+  assert.equal(proto.year, 2014);
+
+  assert.deepEqual(highlightMatchRanges('Arrival', 'riv'), [
+    { text: 'Ar', hit: false },
+    { text: 'riv', hit: true },
+    { text: 'al', hit: false },
+  ]);
+
+  const ws = sanitizeWorkspace({
+    version: 1,
+    activeSpace: 'date',
+    familySafeOnly: true,
+    explorationCount: 4,
+    shelvesBySpace: {
+      date: [{ id: 'stretch', label: 'Stretch', visible: false }],
+    },
+  });
+  assert.equal(ws.familySafeOnly, true);
+  assert.equal(ws.explorationCount, 4);
+  assert.equal(ws.shelvesBySpace.date?.[0]?.id, 'stretch');
+  assert.equal(ws.shelvesBySpace.date?.[0]?.visible, false);
 });
