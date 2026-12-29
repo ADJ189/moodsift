@@ -12,8 +12,8 @@ import {
   type ManifestFileShape,
 } from '../src/lib/ai-integrity';
 
-const REPO = 'onnx-community/gemma-3-270m-it-ONNX';
-const REV = '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0';
+const REPO = 'onnx-community/LFM2.5-350M-ONNX';
+const REV = '7dd4999565b0342c381ba90a3d8fc467d6df19c4';
 const url = (p: string) => `https://huggingface.co/${REPO}/resolve/${REV}/${p}`;
 const MODEL_ORIGIN = 'https://moodsift.example';
 const MODEL_HOST = `${MODEL_ORIGIN}/models/`;
@@ -68,14 +68,14 @@ test.describe('manifest handling', () => {
       schema: 1,
       generatedAt: 'x',
       models: {
-        'gemma-3-270m': {
+        'lfm2.5-350m': {
           repo: REPO,
           revision: over.revision ?? REV,
           dtypes: { q8: { files: (over.files as never) ?? [{ path: 'onnx/model_quantized.onnx', size: over.size ?? good.length, sha256: over.sha ?? hex(good) }] } },
         },
       },
     }) as ManifestFileShape;
-  const cand = { family: 'gemma-3-270m', dtype: 'q8', repo: REPO, revision: REV };
+  const cand = { family: 'lfm2.5-350m', dtype: 'q8', repo: REPO, revision: REV };
 
   test('valid entry resolves; empty / wrong revision / malformed are rejected (never "verified")', () => {
     expect(manifestFor(cand, manifest())?.files).toHaveLength(1);
@@ -93,9 +93,13 @@ test.describe('manifest handling', () => {
     // must also work under a plain Node/Deno test runner.
     const shipped = JSON.parse(readFileSync(new URL('../src/data/ai-manifest.json', import.meta.url), 'utf8')) as ManifestFileShape;
     const { MODELS } = await import('../src/lib/ai-policy');
+    const { EMBEDDING_MODEL } = await import('../src/lib/taste/embeddings');
     expect(shipped.generatedAt).toEqual(expect.any(String));
     for (const [family, m] of Object.entries(shipped.models)) {
-      const policy = MODELS[family as keyof typeof MODELS] as unknown as { revision: string };
+      const policy =
+        family === EMBEDDING_MODEL.family
+          ? { revision: EMBEDDING_MODEL.revision }
+          : (MODELS[family as keyof typeof MODELS] as unknown as { revision: string });
       expect(m.revision, family).toBe(policy.revision);
       for (const d of Object.values(m.dtypes)) {
         expect(d.files.length, `${family} files`).toBeGreaterThan(0);

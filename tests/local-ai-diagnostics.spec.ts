@@ -58,9 +58,11 @@ test.describe('recommendation policy', () => {
   const f135 = buildCandidates('fastest', strong)[0]!;
 
   test('recommends only after a fallback worked, only a different mode, and only if that mode would start with the working model', () => {
-    const r = recommendMode('balanced', [fail({}), { key: f135.key, label: f135.label, ok: true }], f135, strong);
-    expect(r).toEqual({ mode: 'fastest', message: 'LFM2.5-350M could not start. We recommend Fastest (Gemma-3-270M) on this device.' });
-    expect(recommendMode('fastest', [fail({}), { key: f135.key, label: f135.label, ok: true }], f135, strong)).toBeNull(); // already there
+    const qFail = fail({ key: 'qwen3-0.6b:webgpu', label: 'Qwen3-0.6B' });
+    const bal = buildCandidates('balanced', strong)[0]!;
+    const r = recommendMode('best', [qFail, { key: bal.key, label: bal.label, ok: true }], bal, strong);
+    expect(r).toEqual({ mode: 'balanced', message: 'Qwen3-0.6B could not start. We recommend Balanced (LFM2.5-350M) on this device.' });
+    expect(recommendMode('balanced', [qFail, { key: bal.key, label: bal.label, ok: true }], bal, strong)).toBeNull(); // already there
     expect(recommendMode('balanced', [{ key: cands[0]!.key, label: cands[0]!.label, ok: true }], cands[0]!, strong)).toBeNull(); // no failure
   });
 
@@ -72,11 +74,12 @@ test.describe('recommendation policy', () => {
 
   test('a working fallback gives no mode advice for network-only failures, but mixed failures still qualify', () => {
     const kinds = ['offline', 'timeout', 'cors', 'http', 'network', 'module', 'wasm'] as const;
+    const qFail = (over: Partial<AttemptRecord>) => fail({ key: 'qwen3-0.6b:webgpu', label: 'Qwen3-0.6B', ...over });
     for (const kind of kinds) {
-      expect(recommendMode('balanced', [fail({ kind })], f135, strong)).toBeNull();
+      expect(recommendMode('best', [qFail({ kind })], f135, strong)).toBeNull();
     }
-    expect(recommendMode('balanced', kinds.map((kind) => fail({ kind })), f135, strong)).toBeNull();
-    expect(recommendMode('balanced', [fail({ kind: 'network' }), fail({ kind: 'memory' })], f135, strong)?.mode).toBe('fastest');
+    expect(recommendMode('best', kinds.map((kind) => qFail({ kind })), f135, strong)).toBeNull();
+    expect(recommendMode('best', [qFail({ kind: 'network' }), qFail({ kind: 'memory' })], f135, strong)?.mode).toBe('balanced');
   });
 
   test('a recommendation is only ever a local mode (never a cloud service)', () => {
@@ -96,21 +99,21 @@ test.describe('recommendation policy', () => {
 
   test('eligible list mirrors policy for the device', () => {
     expect(eligibleLabels('lightweight', strong)).toEqual([]);
-    expect(eligibleLabels('fastest', strong)[0]).toMatch(/^Gemma-3-270M \(WebGPU, about \d+ MB\)$/);
+    expect(eligibleLabels('fastest', strong)[0]).toMatch(/^LFM2\.5-350M \(WebGPU, about \d+ MB\)$/);
   });
 });
 
 test.describe('diagnostic report (privacy)', () => {
   const result: DiagnosticResult = {
     outcome: 'passed-fallback',
-    mode: 'balanced',
-    model: { label: 'Gemma-3-270M', family: 'gemma-3-270m', backend: 'wasm', dtype: 'q8', revision: '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0', approxMb: 545 },
+    mode: 'best',
+    model: { label: 'LFM2.5-350M', family: 'lfm2.5-350m', backend: 'wasm', dtype: 'q8', revision: '7dd4999565b0342c381ba90a3d8fc467d6df19c4', approxMb: 510 },
     integrity: { state: 'not-verified', reason: 'no-manifest', detail: 'No checksum manifest is available for this model revision yet.', verifiedFiles: 0, totalFiles: 0 },
     resources: { deviceMemoryGb: 4, cores: 4, mobile: true, webgpuAdapter: false, crossOriginIsolated: false, webgpuApi: true },
-    eligible: ['Gemma-3-270M (WASM, about 545 MB)'],
-    attempts: [fail({ stage: 'download', kind: 'network', url: 'https://huggingface.co/x/resolve/abc/config.json', host: 'huggingface.co', message: 'NetworkError', backend: 'wasm', dtype: 'q8', revision: '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0' })],
+    eligible: ['LFM2.5-350M (WASM, about 510 MB)'],
+    attempts: [fail({ stage: 'download', kind: 'network', url: 'https://huggingface.co/x/resolve/abc/config.json', host: 'huggingface.co', message: 'NetworkError', backend: 'wasm', dtype: 'q8', revision: '7dd4999565b0342c381ba90a3d8fc467d6df19c4' })],
     startupMs: 4200,
-    recommendation: { mode: 'fastest', message: 'x' },
+    recommendation: { mode: 'balanced', message: 'x' },
     summary: 's',
   };
   const text = buildReport(result, { browser: 'Chrome 126', appVersion: '1.13.5' });

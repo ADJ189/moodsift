@@ -79,7 +79,8 @@ rather than pretending otherwise.
   downloaded. The chosen mode is stored in your browser under
   `cinematch-local-ai:v1`. Downloaded model files are verified against
   the committed manifest's sizes and SHA-256 checksums (`Qwen3-0.6B`,
-  `LFM2.5-350M`, and `Gemma-3-270M`, all pinned by exact 40-char commit SHA).
+  `LFM2.5-350M`, and optional Taste v3 `bge-small-en-v1.5` embeddings, all
+  pinned by exact 40-char commit SHA).
   All fonts (`Space Grotesk`, `Geist`, `Geist Mono`, `Instrument Serif`) are
   self-hosted SIL OFL 1.1 Fontsource packages — zero runtime font CDN calls. **Test on this
   device** (same tab) checks that the runtime hosts are reachable

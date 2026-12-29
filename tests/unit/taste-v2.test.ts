@@ -235,7 +235,7 @@ test('Rust WASM parity & SHA-256 verification: ABI v4 scalars, batch scoring, 38
     ex.moodsift_free(mp, matrix.byteLength);
   }
 
-  // 384-d cosine batch parity (Taste v3 MiniLM dimensions > old 256 limit)
+  // 384-d cosine batch parity (Taste v3 bge-small-en-v1.5 dimensions > old 256 limit)
   const dims = 384;
   const nItems = 3;
   const embMatrix = new Float64Array(nItems * dims);

@@ -159,17 +159,17 @@ test.describe('local AI engine (real decision code, injected environment)', () =
   });
 
   test('fallback: first model fails to start → next ELIGIBLE one, outcome "passed-fallback", recommends the mode that matches', async () => {
-    const first = orderOf('balanced', strong)[0]!;
+    const first = orderOf('best', strong)[0]!;
     const h = harness({ behaviour: { [first.repo]: 'init-fail' } });
-    const out = await h.run(load('balanced'));
+    const out = await h.run(load('best'));
     expect(out.type).toBe('ready');
     const r = result(out);
     expect(r.outcome).toBe('passed-fallback');
     expect(r.attempts.filter((a) => !a.ok)).toHaveLength(1);
     expect(r.attempts[0]).toMatchObject({ key: first.key, ok: false, stage: 'initialization' });
-    expect(r.model?.family).toBe('gemma-3-270m');
-    expect(r.recommendation?.mode).toBe('fastest');
-    expect(r.recommendation?.message).toMatch(/could not start\. We recommend Fastest \(Gemma-3-270M\) on this device\./);
+    expect(r.model?.family).toBe('lfm2.5-350m');
+    expect(r.recommendation?.mode).toBe('balanced');
+    expect(r.recommendation?.message).toMatch(/could not start\. We recommend Balanced \(LFM2\.5-350M\) on this device\./);
   });
 
   test('ineligible models are never attempted (constrained device, Best quality)', async () => {
@@ -215,9 +215,9 @@ test.describe('local AI engine (real decision code, injected environment)', () =
   });
 
   test('a resolved pipeline is not "ready": empty smoke output disposes it and tries the next candidate', async () => {
-    const first = orderOf('balanced', strong)[0]!;
+    const first = orderOf('best', strong)[0]!;
     const h = harness({ behaviour: { [first.repo]: 'empty' } });
-    const r = result(await h.run(load('balanced')));
+    const r = result(await h.run(load('best')));
     expect(r.attempts[0]).toMatchObject({ ok: false, stage: 'smoke inference', kind: 'empty-output' });
     expect(r.outcome).toBe('passed-fallback');
   });
@@ -290,8 +290,8 @@ test.describe('local AI engine: integrity end-to-end', () => {
   function manifestFor135(bytes: Uint8Array): ManifestFileShape {
     const sha = createHash('sha256').update(bytes).digest('hex');
     const files = [{ path: 'onnx/model.onnx', size: bytes.length, sha256: sha }];
-    const m = MODELS['gemma-3-270m'] as unknown as { repo: string; revision: string };
-    return { schema: 1, generatedAt: 't', models: { 'gemma-3-270m': { repo: m.repo, revision: m.revision, dtypes: { q4f16: { files }, q8: { files } } } } } as unknown as ManifestFileShape;
+    const m = MODELS['lfm2.5-350m'] as unknown as { repo: string; revision: string };
+    return { schema: 1, generatedAt: 't', models: { 'lfm2.5-350m': { repo: m.repo, revision: m.revision, dtypes: { q4f16: { files }, q8: { files } } } } } as unknown as ManifestFileShape;
   }
 
   test('healthy bytes matching the manifest end Verified; the same file with a flipped byte does not', async () => {
@@ -302,7 +302,7 @@ test.describe('local AI engine: integrity end-to-end', () => {
   });
 
   test('mismatching bytes fail the candidate at the integrity stage (and a swallowed stream error still fails closed)', async () => {
-    const m = MODELS['gemma-3-270m'] as unknown as { repo: string; revision: string };
+    const m = MODELS['lfm2.5-350m'] as unknown as { repo: string; revision: string };
     const wrongManifest = manifestFor135(new Uint8Array([1, 2, 3])); // does not match what is served
     for (const behaviour of ['bad-bytes', 'swallow-bad-bytes', 'ok'] as const) {
       const h = harness({ manifest: wrongManifest, behaviour: { [m.repo]: behaviour } });
@@ -315,15 +315,15 @@ test.describe('local AI engine: integrity end-to-end', () => {
   });
 
   test('a mismatch moves on to the next eligible candidate instead of reporting the bad model ready', async () => {
-    const m = MODELS['gemma-3-270m'] as unknown as { repo: string };
-    // Only 270M has a (deliberately wrong) manifest; the other families have none.
+    const m = MODELS['lfm2.5-350m'] as unknown as { repo: string };
+    // Only LFM2.5-350M has a (deliberately wrong) manifest; Qwen3-0.6B has none.
     const h = harness({ manifest: manifestFor135(new Uint8Array([9, 9, 9])), behaviour: { [m.repo]: 'ok' } });
     const r = result(await h.run(load('fastest')));
     const failed = r.attempts.filter((a) => !a.ok);
     expect(failed.length).toBeGreaterThanOrEqual(1);
     expect(failed.every((a) => a.stage === 'integrity' && a.kind === 'integrity')).toBe(true);
     expect(r.outcome).toBe('passed-fallback');
-    expect(r.model?.family).not.toBe('gemma-3-270m'); // the bad model was never reported ready
+    expect(r.model?.family).not.toBe('lfm2.5-350m'); // the bad model was never reported ready
     expect(r.integrity?.state).toBe('not-verified'); // and the fallback is honest about having no manifest
   });
 });
