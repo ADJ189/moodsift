@@ -298,10 +298,8 @@
 }
 
 .profile-section-label {
-  font-size: 0.6875rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
 }
 

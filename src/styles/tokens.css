@@ -1,74 +1,84 @@
 :root {
-  /* Fonts — Sora for display (a clean geometric grotesque that reads as
-     professional/product-grade rather than the previous Bricolage
-     Grotesque's quirkier, more editorial character), Manrope for body copy.
-     Manrope replaces Inter as the default: Inter is the single most common
-     "this was generated" body face, while Manrope keeps the same neutrality
-     with a little more character. Inter remains available in the optional
-     presets below. */
-  --font-display: 'Sora Variable', 'Sora', ui-sans-serif, system-ui, sans-serif;
-  --font-body: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  /* Fonts — 100% SIL OFL 1.1 self-hosted via Fontsource (zero runtime CDN).
+     Space Grotesk Variable (display) + Geist Variable (body/UI) + Geist Mono
+     Variable (metadata/diagnostics) + Instrument Serif italic (static 400
+     exception for hero mood accents only). */
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --font-accent: 'Instrument Serif', Georgia, 'Times New Roman', serif;
   --heading-weight: 600;
-  --heading-tracking: -0.01em;
+  --heading-tracking: -0.025em;
+  --tracking-body: -0.005em;
+  --tracking-mono: 0;
+
+  /* Fluid modular type scale (better-typography) */
+  --text-xs: clamp(0.75rem, 0.72rem + 0.15vw, 0.8rem);
+  --text-sm: clamp(0.875rem, 0.84rem + 0.15vw, 0.9375rem);
+  --text-base: clamp(1rem, 0.97rem + 0.15vw, 1.0625rem);
+  --text-lg: clamp(1.2rem, 1.12rem + 0.35vw, 1.45rem);
+  --text-xl: clamp(1.5rem, 1.35rem + 0.7vw, 2rem);
+  --text-2xl: clamp(2.1rem, 1.65rem + 2.2vw, 3.6rem);
 
   /* Appearance-controlled scalars (see src/lib/appearance.ts). */
   --text-scale: 1;
-  --line-body: 1.6;
+  --line-body: 1.58;
   --density: 1;
   --poster-min: 200px;
-  --on-accent: #0a0714;
+  --on-accent: #14120e;
 
-  /* Surfaces — dark (default) */
-  --bg-0: #07050f;
-  --bg-1: #0d0a1a;
-  --bg-2: #150f28;
-  --surface: #1a1430;
-  --surface-hover: #221a3d;
-  --border: rgba(167, 139, 250, 0.14);
-  --border-strong: rgba(167, 139, 250, 0.3);
-  --overlay: rgba(7, 5, 15, 0.72);
+  /* Default Palette: Cinema Graphite (OKLCH chromatic neutrals, subtle hue
+     chroma C ≈ 0.008, stepped dark elevation — never pure #000000, zero
+     purple-blue gradients). */
+  --bg-0: oklch(0.13 0.008 260);
+  --bg-1: oklch(0.16 0.008 260);
+  --bg-2: oklch(0.19 0.009 260);
+  --surface: oklch(0.21 0.009 260);
+  --surface-hover: oklch(0.26 0.010 260);
+  --border: color-mix(in srgb, oklch(0.95 0.006 85) 12%, transparent);
+  --border-strong: color-mix(in srgb, oklch(0.95 0.006 85) 24%, transparent);
+  --overlay: rgba(10, 11, 14, 0.76);
 
-  /* Text */
-  --text-primary: #f4f2fb;
-  --text-secondary: #a79fc4;
-  --text-muted: #9e98b7;
+  /* Text (WCAG AA >= 4.5:1 on --surface and --surface-hover) */
+  --text-primary: oklch(0.95 0.006 85);
+  --text-secondary: oklch(0.79 0.008 85);
+  --text-muted: oklch(0.71 0.008 85);
 
-  /* Accent */
-  --violet: #a78bfa;
-  --violet-dim: #7c5cf0;
-  --cyan: #22d3ee;
-  --pink: #f472b6;
-  --amber: #fbbf24;
+  /* Single restrained cinema accent (warm bone-amber). Legacy token names
+     (--violet / --cyan) are retained for palette & component compatibility. */
+  --violet: oklch(0.82 0.11 78);
+  --violet-dim: oklch(0.72 0.11 78);
+  --cyan: oklch(0.80 0.06 205);
+  --pink: #e89cb2;
+  --amber: #eab85c;
   --danger: #f87171;
   --success: #4ade80;
 
-  /* Gradient */
-  --gradient-match: linear-gradient(135deg, var(--violet) 0%, var(--cyan) 100%);
-  --gradient-warm: linear-gradient(135deg, var(--pink) 0%, var(--amber) 100%);
+  /* Flat semantic fills (Hallmark floor: zero purple-blue linear gradients) */
+  --gradient-match: var(--violet);
+  --gradient-warm: var(--amber);
 
   /* Motion */
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-fast: 160ms;
-  --dur-med: 320ms;
-  --dur-slow: 560ms;
+  --dur-fast: 150ms;
+  --dur-med: 260ms;
+  --dur-slow: 480ms;
 
-  /* Elevation, glow, focus (design-system tokens) */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.18);
-  --shadow-elevated: 0 24px 60px rgba(0, 0, 0, 0.45);
-  --glow-violet: 0 0 0 1px var(--violet), 0 10px 28px rgba(124, 92, 240, 0.28);
-  --glow-cyan: 0 0 0 1px var(--cyan), 0 10px 28px rgba(34, 211, 238, 0.2);
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--cyan) 55%, transparent);
-  --surface-glass: color-mix(in srgb, var(--bg-0) 62%, transparent);
+  /* Elevation, glow, focus (layered non-muddy depth) */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --shadow-elevated: 0 24px 60px rgba(0, 0, 0, 0.48);
+  --glow-violet: 0 0 0 1px var(--violet), 0 8px 24px rgba(0, 0, 0, 0.28);
+  --glow-cyan: 0 0 0 1px var(--cyan), 0 8px 24px rgba(0, 0, 0, 0.24);
+  --focus-ring: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--violet);
+  --surface-glass: color-mix(in srgb, var(--bg-0) 68%, transparent);
 
-  /* Motion levels: instant < micro < component < cinematic (use the last
-     sparingly — hero, result reveal, shared poster moves). */
+  /* Motion levels: instant < micro < component < cinematic */
   --motion-quick: 140ms;
-  --motion-standard: 320ms;
-  --motion-cinematic: 640ms;
+  --motion-standard: 260ms;
+  --motion-cinematic: 560ms;
 
-  /* Spacing scale */
+  /* Base-4/8 spatial scale */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -77,7 +87,7 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  /* Layout */
+  /* Layout & concentric radii */
   --radius-sm: 8px;
   --radius-md: 14px;
   --radius-lg: 20px;
@@ -85,7 +95,7 @@
   --content-width: 1120px;
   --header-height: 60px;
 
-  /* Layer scale — background effects < content < header < popovers < dialogs < toasts. */
+  /* Layer scale */
   --z-bg: 0;
   --z-content: 1;
   --z-header: 40;
@@ -94,56 +104,43 @@
   --z-toast: 200;
 
   /* Semantic states shared by every control. */
-  --state-hover: color-mix(in srgb, var(--violet) 10%, var(--surface));
-  --state-selected: color-mix(in srgb, var(--violet) 18%, var(--surface));
+  --state-hover: color-mix(in srgb, var(--violet) 9%, var(--surface));
+  --state-selected: color-mix(in srgb, var(--violet) 16%, var(--surface));
   --state-selected-border: var(--violet);
   --state-warning: var(--amber);
   --state-error: var(--danger);
   --state-success: var(--success);
-  --scrim: color-mix(in srgb, var(--bg-0) 80%, transparent);
+  --scrim: color-mix(in srgb, var(--bg-0) 82%, transparent);
 }
 
-/* Light theme — toggled via data-theme="light" on <html>, persisted in
-   localStorage (see src/lib/theme.ts). Same token names throughout the
-   app, so no component CSS needs to know which theme is active.
-
-   The neutral canvas (backgrounds/surfaces/borders) is warm — a cream/
-   paper base rather than a cool violet-tinted white — closer to the
-   editorial, poster-forward feel of sites like seriesgraph.com (whose
-   own theme-color is a warm #f4eff0). The violet/cyan/amber accents stay
-   put: they're the part of the identity worth keeping, it's the neutral
-   canvas underneath that reads as "generic dark-app light-mode" if left
-   cool-toned. */
+/* Light theme — warm editorial paper neutral canvas (no cool-violet cast). */
 :root[data-theme='light'] {
-  --bg-0: #f7f3ee;
-  --bg-1: #f1ebe2;
-  --bg-2: #e9e1d4;
-  --surface: #fffdf9;
-  --surface-hover: #f4ece0;
-  --border: rgba(120, 90, 50, 0.14);
-  --border-strong: rgba(120, 90, 50, 0.28);
-  --overlay: rgba(30, 22, 12, 0.5);
+  --bg-0: oklch(0.965 0.008 82);
+  --bg-1: oklch(0.938 0.010 82);
+  --bg-2: oklch(0.905 0.012 80);
+  --surface: oklch(0.992 0.004 82);
+  --surface-hover: oklch(0.942 0.011 80);
+  --border: rgba(45, 38, 28, 0.12);
+  --border-strong: rgba(45, 38, 28, 0.24);
+  --overlay: rgba(24, 20, 14, 0.48);
 
-  --text-primary: #241d14;
-  --text-secondary: #65594b;
-  --text-muted: #6c5f4e;
+  --text-primary: oklch(0.20 0.012 65);
+  --text-secondary: oklch(0.41 0.012 65);
+  --text-muted: oklch(0.45 0.012 65);
 
-  --violet: #6a45e6;
-  --violet-dim: #5736cd;
-  --cyan: #09707f;
-  --pink: #b3245f;
-  --amber: #9e460a;
-  --danger: #c0392b;
-  --success: #15803d;
+  --violet: oklch(0.46 0.11 65);
+  --violet-dim: oklch(0.39 0.11 65);
+  --cyan: oklch(0.44 0.08 210);
+  --pink: #a62655;
+  --amber: #8d4b08;
+  --danger: #b52b20;
+  --success: #146c35;
   --on-accent: #ffffff;
 
-  --shadow-card: 0 1px 2px rgba(60, 40, 10, 0.08), 0 8px 24px rgba(60, 40, 10, 0.1);
-  --shadow-elevated: 0 24px 60px rgba(60, 40, 10, 0.25);
+  --shadow-card: 0 1px 2px rgba(32, 26, 16, 0.06), 0 8px 24px rgba(32, 26, 16, 0.08);
+  --shadow-elevated: 0 24px 60px rgba(32, 26, 16, 0.22);
 }
 
-/* Reduced motion is semantic, not just "make it 1ms": big movement (drift,
-   scale, slide, parallax) is removed outright, while opacity and focus
-   feedback stay so state changes remain obvious. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion]) {
     --dur-fast: 80ms;
@@ -178,7 +175,7 @@
 :root[data-shape='rounded'] {
   --radius-sm: 10px;
   --radius-md: 18px;
-  --radius-lg: 30px;
+  --radius-lg: 28px;
 }
 
 :root[data-poster='small'] {
@@ -189,19 +186,12 @@
   --poster-min: 250px;
 }
 
-/* The repeated :root raises specificity above the palette maps in
-   palettes.css (:root[data-palette][data-theme]) so these modifiers win
-   regardless of stylesheet order. */
-/* Custom accent: replaces the palette's primary accent only. Semantic
-   success / warning / error colors are never touched. */
 :root:root:root[data-accent='custom'] {
   --violet: var(--user-accent);
   --violet-dim: color-mix(in srgb, var(--user-accent) 78%, black);
   --on-accent: var(--user-on-accent);
 }
 
-/* High contrast: stronger text, borders and selected states. Decorative
-   glow is NOT increased. */
 :root:root:root[data-contrast='high'] {
   --text-secondary: color-mix(in srgb, var(--text-primary) 88%, var(--bg-0));
   --text-muted: color-mix(in srgb, var(--text-primary) 72%, var(--bg-0));
@@ -210,7 +200,6 @@
   --state-selected: color-mix(in srgb, var(--violet) 30%, var(--surface));
 }
 
-/* Reduced transparency: solid surfaces everywhere, no backdrop blur. */
 :root[data-transparency='reduced'] .app-header,
 :root[data-transparency='reduced'] .modal-overlay,
 :root[data-transparency='reduced'] .rating-footer,
@@ -235,17 +224,15 @@
   background: var(--bg-0);
 }
 
-/* Motion profile. `data-motion` is the *effective* profile computed in
-   JS (system → subtle, or off when the OS asks for reduced motion). */
 :root[data-motion='subtle'] {
   --dur-fast: 120ms;
-  --dur-med: 240ms;
-  --dur-slow: 360ms;
-  --motion-cinematic: 420ms;
+  --dur-med: 220ms;
+  --dur-slow: 340ms;
+  --motion-cinematic: 400ms;
 }
 
 :root[data-motion='full'] {
-  --motion-cinematic: 720ms;
+  --motion-cinematic: 680ms;
 }
 
 :root[data-motion='off'] {
