@@ -32,7 +32,6 @@ export interface SettingSectionMeta {
   readonly label: string;
   readonly description: string;
   readonly icon: 'user' | 'palette' | 'layout' | 'compass' | 'accessibility' | 'cpu' | 'shield' | 'info';
-  readonly group: 'personalization' | 'look' | 'system';
 }
 
 export interface SettingOptionMeta {
@@ -59,14 +58,14 @@ export interface SettingDescriptor {
 }
 
 export const SETTINGS_SECTIONS: readonly SettingSectionMeta[] = [
-  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.', icon: 'user', group: 'personalization' },
-  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, and Taste Engine.', icon: 'compass', group: 'personalization' },
-  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive tint.', icon: 'palette', group: 'look' },
-  { id: 'browsing', label: 'Browsing', description: 'Navigation layout, Compact Mode, and density.', icon: 'layout', group: 'look' },
-  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, transparency, and Motion: Off.', icon: 'accessibility', group: 'look' },
-  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and browser engine profile.', icon: 'cpu', group: 'system' },
-  { id: 'privacy-data', label: 'Privacy & Data', description: 'Crash diagnostics opt-out and local data controls.', icon: 'shield', group: 'system' },
-  { id: 'about-advanced', label: 'About & Advanced', description: 'Version, attribution, appearance export, and resets.', icon: 'info', group: 'system' },
+  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.', icon: 'user' },
+  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive tint.', icon: 'palette' },
+  { id: 'browsing', label: 'Browsing', description: 'Navigation layout, Compact Mode, and density.', icon: 'layout' },
+  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, and Taste Engine.', icon: 'compass' },
+  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, transparency, and Motion: Off.', icon: 'accessibility' },
+  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and browser engine profile.', icon: 'cpu' },
+  { id: 'privacy-data', label: 'Privacy & Data', description: 'Crash diagnostics opt-out and local data controls.', icon: 'shield' },
+  { id: 'about-advanced', label: 'About & Advanced', description: 'Version, attribution, appearance export, and resets.', icon: 'info' },
 ];
 
 export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [

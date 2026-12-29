@@ -94,8 +94,8 @@ test.describe('settings workspace', () => {
     const profileTab = page.getByRole('tab', { name: 'Profile & Taste' });
     await profileTab.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('tab', { name: 'Discovery' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tab', { name: 'Discovery' })).toBeFocused();
+    await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Appearance' })).toBeFocused();
     await page.keyboard.press('End');
     await expect(page.getByRole('tab', { name: 'About & Advanced' })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Home');

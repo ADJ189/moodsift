@@ -1,174 +1,136 @@
-/* src/styles/settings/index-cards.css — Concept 2 Apple TV grouped card index
+/* src/styles/settings/index-cards.css — Concept 2 Apple TV grouped cards
    with flat editorial hairlines, crisp SVG icons, Space Grotesk titles, and
-   Geist Mono live current-state lines. Works identically on desktop and mobile
-   with zero card-in-card nesting and zero emoji. */
+   Geist Mono live current-state lines. Zero card-in-card nesting, zero emoji. */
 
-.stg-index {
-  width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
+.stg-nav-wrap {
+  position: relative;
 }
 
-.stg-index-groups {
+.stg-nav {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: 2px;
 }
 
-.stg-index-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.stg-index-group-title {
-  margin: 0;
-  padding-inline: 2px;
-  font-family: var(--font-body);
-  font-size: 0.875rem;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  color: var(--text-secondary);
-}
-
-.stg-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
-  gap: var(--space-3);
-}
-
-.stg-index-card {
-  appearance: none;
-  width: 100%;
-  min-height: 128px;
-  padding: 16px;
+.stg-nav-indicator {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-1);
-  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+  transition: transform 240ms var(--ease-spring), height 240ms var(--ease-spring);
+}
+
+.stg-nav-item {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
   text-align: left;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
   gap: 10px;
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth), transform var(--dur-fast) var(--ease-spring);
+  transition: color var(--dur-fast);
 }
 
-.stg-index-card:hover {
-  background: var(--surface);
-  border-color: var(--border-strong);
-  transform: translateY(-1px);
+.stg-nav-item:hover {
+  color: var(--text-primary);
 }
 
-.stg-index-card:active {
-  transform: scale(0.99);
-}
-
-.stg-index-card:focus-visible {
+.stg-nav-item:focus-visible {
   outline: 2px solid var(--violet);
   outline-offset: 2px;
 }
 
-.stg-index-card.active {
-  border-color: color-mix(in srgb, var(--violet) 60%, var(--border-strong));
-  background: var(--surface);
-}
-
-.stg-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.stg-nav-icon {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--bg-2);
-  color: var(--text-secondary);
-}
-
-.stg-index-card.active .stg-nav-icon,
-.stg-index-card:hover .stg-nav-icon {
-  color: var(--violet);
-}
-
-.stg-card-chevron {
-  color: var(--text-muted);
-  display: inline-flex;
-  transition: transform var(--dur-fast) var(--ease-spring), color var(--dur-fast);
-}
-
-.stg-index-card:hover .stg-card-chevron {
-  transform: translateX(2px);
+.stg-nav-item.active {
   color: var(--text-primary);
 }
 
-.stg-card-body {
+.stg-nav-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.stg-nav-item.active .stg-nav-icon {
+  color: var(--violet);
+}
+
+.stg-nav-copy {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
 .stg-nav-title {
   font-family: var(--font-display);
-  font-size: 1rem;
+  font-size: 0.9375rem;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-
-.stg-nav-desc {
-  font-family: var(--font-body);
-  font-size: 0.8125rem;
-  line-height: 1.38;
-  color: var(--text-secondary);
-  display: -webkit-box;
-  line-clamp: 2;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
 }
 
 .stg-nav-state {
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  line-height: 1.25;
+  line-height: 1.3;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
 }
 
-:root[data-motion='off'] .stg-index-card,
-:root[data-motion='off'] .stg-card-chevron {
-  transition: none !important;
-  transform: none !important;
+.stg-nav-desc {
+  display: none;
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .stg-index-card,
-  .stg-card-chevron {
-    transition: none !important;
-    transform: none !important;
-  }
-}
-
-@media (max-width: 560px) {
-  .stg-card-grid {
+/* Mobile & narrow drill-in index renders as a true Apple TV grouped card grid. */
+@media (max-width: 860px) {
+  .stg-nav {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
   }
-  .stg-index-card {
-    min-height: 108px;
+  .stg-nav-indicator {
+    display: none;
+  }
+  .stg-nav-item {
+    min-height: 76px;
     padding: 14px;
+    border: 1px solid var(--border);
+    background: var(--bg-1);
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .stg-nav-item.active {
+    border-color: var(--border-strong);
+    background: var(--surface);
+  }
+  .stg-nav-icon {
+    width: 34px;
+    height: 34px;
+    background: var(--surface);
+  }
+  .stg-nav-desc {
+    display: block;
   }
 }
