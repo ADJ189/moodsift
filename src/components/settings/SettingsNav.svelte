@@ -10,6 +10,21 @@
   } = $props();
 
   let tablistEl = $state<HTMLElement | null>(null);
+  let pillTop = $state(0);
+  let pillHeight = $state(44);
+  let pillReady = $state(false);
+
+  $effect(() => {
+    const current = activeSection;
+    void current;
+    const list = tablistEl;
+    if (!list) return;
+    const activeBtn = list.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+    if (!activeBtn) return;
+    pillTop = activeBtn.offsetTop;
+    pillHeight = activeBtn.offsetHeight || 44;
+    pillReady = true;
+  });
 
   function onKeydown(e: KeyboardEvent, idx: number) {
     const len = SETTINGS_SECTIONS.length;
@@ -28,8 +43,15 @@
   }
 </script>
 
-<nav class="stg-nav" aria-label="Settings sections">
+<nav class="stg-nav-wrap" aria-label="Settings sections">
   <div bind:this={tablistEl} role="tablist" aria-label="Settings sections" aria-orientation="vertical" class="stg-nav">
+    {#if pillReady}
+      <span
+        class="stg-nav-indicator"
+        aria-hidden="true"
+        style={`transform: translateY(${pillTop}px); height: ${pillHeight}px;`}
+      ></span>
+    {/if}
     {#each SETTINGS_SECTIONS as sec, i (sec.id)}
       <button
         type="button"

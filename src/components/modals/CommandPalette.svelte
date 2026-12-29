@@ -1,18 +1,27 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { trapFocus } from '../../lib/a11y';
   import { randomizePalette, undo } from '../../lib/appearance';
   import { ICON } from '../../lib/icons';
+  import { keyOf } from '../../lib/media-key';
+  import { historyAsCatalogItems } from '../../lib/profile';
+  import { parseNaturalQuery } from '../../lib/query-parser';
+  import { highlightMatchRanges } from '../../lib/search-highlight';
   import { getTheme, toggleTheme } from '../../lib/theme';
+  import { searchMulti, searchPeople } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
+  import type { CatalogItem, PersonSummary } from '../../lib/types';
+  import { fuzzyMatchScoreTs } from '../../lib/wasm/coreBridge';
   import { appState } from '../../state/app.svelte';
   import { uiState } from '../../state/ui.svelte';
   import Icon from '../ui/Icon.svelte';
 
-  interface Command {
+  interface CommandItem {
     id: string;
+    group: 'Local History' | 'Titles' | 'People' | 'Actions';
     label: string;
     hint?: string;
-    keywords: string;
+    keywords?: string;
     run: () => void;
   }
 
@@ -21,26 +30,32 @@
   let dialogEl = $state<HTMLElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLElement | null>(null);
+  let tmdbTitles = $state<CatalogItem[]>([]);
+  let tmdbPeople = $state<PersonSummary[]>([]);
+  let loadingRemote = $state(false);
+  let remoteTimer: number | null = null;
+  let remoteAbort: AbortController | null = null;
+  let reqToken = 0;
 
   const optionId = (i: number) => `cmd-opt-${i}`;
 
-  function baseCommands(): Command[] {
+  function baseCommands(): CommandItem[] {
     return [
-      { id: 'home', label: 'Go to home', keywords: 'landing start', run: () => appState.setScreen('landing') },
-      { id: 'quiz', label: 'Take the quiz', hint: '7 questions', keywords: 'find recommend start', run: () => appState.setScreen('quiz') },
-      { id: 'search', label: 'Search for a title', keywords: 'find movie show similar', run: () => appState.setScreen('search') },
-      { id: 'appearance', label: 'Open appearance settings', keywords: 'theme palette font colour color customize', run: () => uiState.openAppearancePanel() },
-      { id: 'sidebar', label: 'Toggle compact sidebar', hint: 'Ctrl+B', keywords: 'zen rail collapse sidebar', run: () => appState.toggleSidebar() },
+      { id: 'home', group: 'Actions', label: 'Go to home', keywords: 'landing start', run: () => appState.setScreen('landing') },
+      { id: 'quiz', group: 'Actions', label: 'Take the quiz', hint: '7 questions', keywords: 'find recommend start', run: () => appState.setScreen('quiz') },
+      { id: 'search', group: 'Actions', label: 'Open full Search stage', keywords: 'find movie show similar', run: () => appState.setScreen('search') },
+      { id: 'appearance', group: 'Actions', label: 'Open settings & appearance', keywords: 'theme palette font colour color customize glass translucent', run: () => uiState.openAppearancePanel() },
+      { id: 'sidebar', group: 'Actions', label: 'Toggle compact sidebar', hint: 'Ctrl+B', keywords: 'zen rail collapse sidebar', run: () => appState.toggleSidebar() },
       {
         id: 'mode',
+        group: 'Actions',
         label: getTheme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
         keywords: 'theme dark light toggle',
-        run: () => {
-          toggleTheme();
-        },
+        run: () => toggleTheme(),
       },
       {
         id: 'surprise',
+        group: 'Actions',
         label: 'Try a random look',
         keywords: 'surprise random palette theme',
         run: () => {
@@ -50,6 +65,7 @@
       },
       {
         id: 'help',
+        group: 'Actions',
         label: 'Keyboard shortcuts',
         hint: '?',
         keywords: 'keys help shortcuts',
@@ -58,31 +74,118 @@
     ];
   }
 
-  const items = $derived.by(() => {
+  $effect(() => {
+    const raw = query.trim();
+    const parsed = parseNaturalQuery(raw);
+    const term = (parsed.text || parsed.cast || parsed.director || raw).trim();
+    if (remoteTimer !== null) window.clearTimeout(remoteTimer);
+    remoteAbort?.abort();
+    if (term.length < 2) {
+      tmdbTitles = [];
+      tmdbPeople = [];
+      loadingRemote = false;
+      return;
+    }
+    const token = ++reqToken;
+    loadingRemote = true;
+    remoteTimer = window.setTimeout(() => {
+      const controller = new AbortController();
+      remoteAbort = controller;
+      void Promise.all([
+        searchMulti(term, controller.signal).catch(() => []),
+        searchPeople(term, controller.signal).catch(() => []),
+      ]).then(([titles, people]) => {
+        if (token !== reqToken) return;
+        tmdbTitles = titles.slice(0, 5);
+        tmdbPeople = people.slice(0, 3);
+        loadingRemote = false;
+      });
+    }, 180);
+  });
+
+  const localItems = $derived.by((): CommandItem[] => {
+    const q = query.trim();
+    if (!q) return [];
+    const parsed = parseNaturalQuery(q);
+    const term = (parsed.text || q).trim();
+    const history = historyAsCatalogItems().map((h) => h.item);
+    return history
+      .map((item) => ({ item, score: fuzzyMatchScoreTs(term, item.title) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4)
+      .map(({ item }) => ({
+        id: `local-${keyOf(item)}`,
+        group: 'Local History',
+        label: item.title,
+        hint: `${item.year || '—'} · ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
+        run: () => appState.openInSearch({ kind: 'title', tmdbType: item.tmdbType, id: item.id }),
+      }));
+  });
+
+  const items = $derived.by((): CommandItem[] => {
     const q = query.trim().toLowerCase();
     const cmds = baseCommands();
-    const matches = q ? cmds.filter((c) => `${c.label} ${c.keywords}`.toLowerCase().includes(q)) : cmds;
+    const matchedCmds = q
+      ? cmds.filter((c) => `${c.label} ${c.keywords ?? ''}`.toLowerCase().includes(q) || fuzzyMatchScoreTs(q, c.label) > 0)
+      : cmds;
+
+    const remoteTitleItems: CommandItem[] = tmdbTitles.map((item) => ({
+      id: `title-${keyOf(item)}`,
+      group: 'Titles',
+      label: item.title,
+      hint: `${item.year || '—'} · ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
+      run: () => appState.openInSearch({ kind: 'title', tmdbType: item.tmdbType, id: item.id }),
+    }));
+
+    const remotePersonItems: CommandItem[] = tmdbPeople.map((person) => ({
+      id: `person-${person.id}`,
+      group: 'People',
+      label: person.name,
+      hint: person.knownForDepartment || 'Person',
+      run: () => appState.openInSearch({ kind: 'person', id: person.id }),
+    }));
+
+    const combined: CommandItem[] = [
+      ...localItems,
+      ...remoteTitleItems,
+      ...remotePersonItems,
+      ...matchedCmds,
+    ];
+
     if (q.length >= 2) {
       const trimmed = query.trim();
-      const searchCmd: Command = {
+      combined.push({
         id: 'q',
-        label: `Search titles for \u201c${trimmed.slice(0, 50)}\u201d`,
-        keywords: '',
+        group: 'Actions',
+        label: `Search full stage for \u201c${trimmed.slice(0, 50)}\u201d`,
+        hint: 'Enter',
         run: () => appState.openInSearch({ kind: 'query', query: trimmed }),
-      };
-      if (matches.length > 0) return [...matches, searchCmd];
-      return [searchCmd, ...matches];
+      });
     }
-    return matches;
+    return combined;
   });
 
   const safeActive = $derived(items.length === 0 ? 0 : Math.min(active, items.length - 1));
   const liveText = $derived(
-    items.length === 0 ? 'No matching commands' : `${items.length} result${items.length === 1 ? '' : 's'}`
+    loadingRemote
+      ? 'Searching catalog…'
+      : items.length === 0
+        ? 'No matching commands or titles'
+        : `${items.length} result${items.length === 1 ? '' : 's'}`
   );
 
   function close() {
     uiState.closeCommandPalette();
+  }
+
+  function handleEscape() {
+    if (query.trim()) {
+      query = '';
+      active = 0;
+      return;
+    }
+    close();
   }
 
   function choose(i: number) {
@@ -100,6 +203,12 @@
 
   function onInputKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      handleEscape();
+      return;
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (items.length) active = (safeActive + 1) % items.length;
@@ -124,8 +233,13 @@
 
   $effect(() => {
     if (!dialogEl || !inputEl) return;
-    const release = trapFocus(dialogEl, { initialFocus: inputEl, onEscape: close });
+    const release = trapFocus(dialogEl, { initialFocus: inputEl, onEscape: handleEscape });
     return () => release();
+  });
+
+  onDestroy(() => {
+    if (remoteTimer !== null) window.clearTimeout(remoteTimer);
+    remoteAbort?.abort();
   });
 </script>
 
@@ -150,7 +264,7 @@
         aria-autocomplete="list"
         aria-label="Search commands or type a title to look up"
         aria-activedescendant={items.length ? optionId(safeActive) : ''}
-        placeholder="Type a command, or a title to search…"
+        placeholder="Search titles, p:people, g:genre, y:year, or commands…"
         autocomplete="off"
         spellcheck={false}
         maxlength={120}
@@ -164,9 +278,12 @@
 
     <ul bind:this={listEl} class="cmd-list" id="cmd-list" role="listbox" aria-label="Results">
       {#if items.length === 0}
-        <li class="cmd-empty" role="presentation">No matching commands.</li>
+        <li class="cmd-empty" role="presentation">{loadingRemote ? 'Searching…' : 'No matching commands or titles.'}</li>
       {:else}
         {#each items as c, i (c.id)}
+          {#if i === 0 || items[i - 1]?.group !== c.group}
+            <li class="cmd-group-label" role="presentation">{c.group}</li>
+          {/if}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
             class={["cmd-item", (i === safeActive) && "active"]}
@@ -179,7 +296,11 @@
             }}
             onclick={() => choose(i)}
           >
-            <span>{c.label}</span>
+            <span>
+              {#each highlightMatchRanges(c.label, query) as seg, si (si)}
+                {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
+              {/each}
+            </span>
             {#if c.hint}
               <span class="cmd-hint">{c.hint}</span>
             {/if}
@@ -193,6 +314,7 @@
     <div class="cmd-foot">
       <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> move</span>
       <span><kbd class="kbd">Enter</kbd> choose</span>
+      <span><kbd class="kbd">Esc</kbd> {query.trim() ? 'clear' : 'close'}</span>
     </div>
   </div>
 </div>

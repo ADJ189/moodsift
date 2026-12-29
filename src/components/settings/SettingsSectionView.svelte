@@ -3,7 +3,6 @@
   import { AI_MODE_OPTIONS, getAiMode, setAiMode, subscribeAiMode, type AiMode } from '../../lib/ai-settings';
   import {
     applyStarterPreset,
-    DEFAULT_PREFERENCES,
     exportAppearance,
     getPreferences,
     importAppearance,
@@ -14,10 +13,11 @@
   } from '../../lib/appearance';
   import { APP_VERSION } from '../../lib/app-version';
   import { getRegionOverride, REGIONS, setRegion } from '../../lib/region';
-  import { disableTelemetry, enableTelemetry, isSentryConfigured, isTelemetryEnabled } from '../../lib/sentry';
+  import { disableTelemetry, enableTelemetry, isSentryConfigured, isTelemetryEnabled, subscribeTelemetry } from '../../lib/sentry';
   import { SETTINGS_SCHEMA, type SettingDescriptor, type SettingsSectionId } from '../../lib/settings-schema';
   import { showToast } from '../../lib/toast';
   import { appearanceState } from '../../state/appearance.svelte';
+  import { workspaceState } from '../../state/workspace.svelte';
   import AiDiagnosticsCard from './AiDiagnosticsCard.svelte';
   import TasteMemoryCard from './TasteMemoryCard.svelte';
   import OptionCard from './controls/OptionCard.svelte';
@@ -29,33 +29,40 @@
   let {
     section,
     recentlyChanged = '',
+    pulseId = '',
     onMarkChanged,
   }: {
     section: SettingsSectionId;
     recentlyChanged?: string;
+    pulseId?: string;
     onMarkChanged: (id: string) => void;
   } = $props();
 
   const prefs = $derived(appearanceState.prefs);
   const descriptors = $derived(SETTINGS_SCHEMA.filter((s) => s.section === section));
   let telemetryOn = $state(isTelemetryEnabled());
+  const sentryConfigured = isSentryConfigured();
   let regionValue = $state(getRegionOverride() ?? '');
   let aiMode = $state<AiMode>(getAiMode());
   let unsubAiMode: () => void = () => {};
+  let unsubTelemetry: () => void = () => {};
 
   onMount(() => {
     unsubAiMode = subscribeAiMode((m) => {
       aiMode = m;
     });
+    unsubTelemetry = subscribeTelemetry((enabled) => {
+      telemetryOn = enabled;
+    });
   });
 
   onDestroy(() => {
     unsubAiMode();
+    unsubTelemetry();
   });
   let exportText = $state('');
   let importText = $state('');
   let ioMsg = $state('');
-  let explorationCount = $state(2);
 
   function setPref(key: string, val: unknown, id: string) {
     updatePreferences({ [key]: val } as Partial<AppearancePreferences>, { immediate: true });
@@ -67,20 +74,6 @@
       return prefs[desc.prefKey as keyof AppearancePreferences] as string | number | boolean;
     }
     return desc.defaultValue ?? '';
-  }
-
-  function resetThisSection() {
-    const patch: Partial<AppearancePreferences> = {};
-    for (const d of descriptors) {
-      if (d.prefKey && d.prefKey in DEFAULT_PREFERENCES) {
-        (patch as Record<string, unknown>)[d.prefKey] =
-          DEFAULT_PREFERENCES[d.prefKey as keyof AppearancePreferences];
-      }
-    }
-    if (Object.keys(patch).length > 0) {
-      updatePreferences(patch, { immediate: true });
-      showToast('Section reset to defaults — ratings and watchlist untouched.');
-    }
   }
 </script>
 
@@ -101,7 +94,10 @@
   {/if}
 
   {#each descriptors as desc (desc.id)}
-    <div class={['stg-item-wrap', recentlyChanged === desc.id && 'recently-changed']}>
+    <div
+      data-setting-id={desc.id}
+      class={['stg-item-wrap', recentlyChanged === desc.id && 'recently-changed', pulseId === desc.id && 'pulse-arrive']}
+    >
       {#if desc.id === 'appearance.palette'}
         <div class="stg-row stg-row-stack">
           <div class="stg-row-meta">
@@ -117,7 +113,7 @@
         <Toggle
           id={desc.id}
           label={desc.label}
-          description={`${desc.description ?? ''} ${isSentryConfigured() ? 'Configured in this build.' : 'Inactive in this build (no DSN set).'}`}
+          description={`${desc.description ?? ''} ${sentryConfigured ? 'Configured in this build.' : 'Inactive in this build (no DSN set).'}`}
           checked={telemetryOn}
           onChange={(next) => {
             telemetryOn = next;
@@ -125,6 +121,17 @@
             else disableTelemetry();
             onMarkChanged(desc.id);
             showToast(next ? 'Anonymous crash reporting enabled.' : 'Anonymous crash reporting turned off immediately.');
+          }}
+        />
+      {:else if desc.id === 'discovery.familySafe'}
+        <Toggle
+          id={desc.id}
+          label={desc.label}
+          description={desc.description}
+          checked={workspaceState.familySafeOnly}
+          onChange={(next) => {
+            workspaceState.setFamilySafeOnly(next);
+            onMarkChanged(desc.id);
           }}
         />
       {:else if desc.id === 'discovery.region'}
@@ -199,12 +206,12 @@
           id={desc.id}
           label={desc.label}
           description="Labelled stretch picks blended deterministically into each 24-title batch."
-          value={explorationCount}
+          value={workspaceState.explorationCount}
           min={desc.min ?? 0}
           max={desc.max ?? 6}
           step={desc.step ?? 1}
           onChange={(next) => {
-            explorationCount = next;
+            workspaceState.setExplorationCount(next);
             onMarkChanged(desc.id);
           }}
         />
@@ -273,12 +280,6 @@
         Import appearance
       </button>
       {#if ioMsg}<p class="stg-desc" role="status">{ioMsg}</p>{/if}
-    </div>
-  {/if}
-
-  {#if descriptors.some((d) => d.prefKey)}
-    <div class="stg-section-foot">
-      <button type="button" class="btn-text" onclick={resetThisSection}>Reset section defaults</button>
     </div>
   {/if}
 </div>

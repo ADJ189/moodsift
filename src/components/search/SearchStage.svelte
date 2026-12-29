@@ -392,12 +392,44 @@
     }
   });
 
+  function onStageKeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.key === 'Escape') {
+      if (detailTitle || detailPerson) {
+        e.preventDefault();
+        clearDetail();
+        inputEl?.focus({ preventScroll: true });
+      } else if (query.trim()) {
+        e.preventDefault();
+        query = '';
+        void runSearch();
+        inputEl?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !detailTitle && !detailPerson) {
+      const tiles = [...document.querySelectorAll<HTMLElement>('#search-stage-results .search-focus-tile')];
+      if (tiles.length === 0) return;
+      const curIdx = tiles.indexOf(document.activeElement as HTMLElement);
+      if (document.activeElement === inputEl && e.key === 'ArrowDown') {
+        e.preventDefault();
+        tiles[0]?.focus();
+      } else if (curIdx !== -1) {
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowDown' ? (curIdx + 1) % tiles.length : curIdx - 1;
+        if (nextIdx < 0) inputEl?.focus();
+        else tiles[nextIdx]?.focus();
+      }
+    }
+  }
+
   onDestroy(() => {
     activeAbort?.abort();
   });
 </script>
 
-<section class="screen search-stage" aria-label="Search catalog">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="screen search-stage" aria-label="Search catalog" onkeydown={onStageKeydown}>
   <header class="search-stage-head">
     <h1 tabindex="-1">Search</h1>
     <button
@@ -517,6 +549,7 @@
           {people}
           {localMatches}
           {heroTitle}
+          highlightQuery={parsed.text || parsed.cast || parsed.director || query}
           onSelectTitle={(t) => void openTitle(t)}
           onSelectPerson={(p) => void openPerson(p)}
         />

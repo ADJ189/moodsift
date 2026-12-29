@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { flip } from 'svelte/animate';
   import { subscribeAiMode } from '../../lib/ai-settings';
   import { guardArtworkAccent } from '../../lib/adaptive-theme';
   import { extractArtworkPalette } from '../../lib/artwork';
@@ -219,7 +220,7 @@
           boostedGenres: space.boostedGenres,
           penalizedGenres: space.penalizedGenres,
         },
-        explorationCount: mode === 'precise' ? 0 : 2,
+        explorationCount: mode === 'precise' ? 0 : workspaceState.explorationCount,
       },
       getConfiguredEngineMode(),
       Math.max(count * 3, 24)
@@ -372,30 +373,29 @@
   }
 
   async function onDifferentPicks() {
-    if (refreshing) return;
-    refreshing = true;
     const token = ++drawToken;
+    refreshing = true;
     try {
       const { batch, note } = await ensureBatch(targetCount());
       if (cancelled || token !== drawToken) return;
       applyBatch(batch, note);
     } finally {
-      refreshing = false;
+      if (token === drawToken) refreshing = false;
     }
   }
 
   async function setMode(next: ResultsMode) {
-    if (mode === next || refreshing) return;
-    refreshing = true;
+    if (mode === next) return;
     mode = next;
     shownKeys.clear();
     const token = ++drawToken;
+    refreshing = true;
     try {
       const { batch, note } = await ensureBatch(targetCount());
       if (cancelled || token !== drawToken) return;
       applyBatch(batch, note);
     } finally {
-      refreshing = false;
+      if (token === drawToken) refreshing = false;
     }
   }
 
@@ -449,6 +449,13 @@
     detailItem = item;
     detailOpener = opener;
   }
+
+  const reducedMotion = () =>
+    typeof document !== 'undefined' &&
+    (document.documentElement.getAttribute('data-motion') === 'off' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  const flipDuration = (d: number) => (reducedMotion() ? 0 : Math.min(320, Math.max(120, Math.sqrt(d) * 14)));
 
   function restart() {
     appState.reset();
@@ -900,16 +907,18 @@
                 <div class="results-grid">
                   {#each shelf.items as item, i (keyOf(item))}
                     {const k = $derived(keyOf(item))}
-                    <TitleCard
-                      {item}
-                      index={i + 1}
-                      variant="result"
-                      rating={resultRatings[k] ?? historyRatingFor(item)}
-                      aiReason={aiReasons[k]}
-                      onOpen={(trigger) => openDetail(item, trigger)}
-                      onRate={(v) => onRateResult(item, v)}
-                      onCompareFull={compareFull}
-                    />
+                    <div class="result-flip-wrap" animate:flip={{ duration: flipDuration }}>
+                      <TitleCard
+                        {item}
+                        index={i + 1}
+                        variant="result"
+                        rating={resultRatings[k] ?? historyRatingFor(item)}
+                        aiReason={aiReasons[k]}
+                        onOpen={(trigger) => openDetail(item, trigger)}
+                        onRate={(v) => onRateResult(item, v)}
+                        onCompareFull={compareFull}
+                      />
+                    </div>
                   {/each}
                 </div>
               </section>
