@@ -51,10 +51,10 @@ test.describe('appearance', () => {
       }
     });
     await page.goto('/');
-    // The legacy v1 seed is migrated to the compressed v2 record on first load;
+    // The legacy v1 seed is migrated to the versioned v3 plain-JSON record on first load;
     // appearance changes must leave that stored record byte-for-byte alone.
     const before = await page.evaluate(() => localStorage.getItem('cinematch.profile.v2'));
-    expect(before).toContain('MOODPROFILE|2|');
+    expect(before).toContain('MOODPROFILE|3|json|');
     await openSettings(page, 'Appearance');
     await page.getByRole('radio', { name: /Velvet Rose/ }).click();
     await selectSettingsTab(page, 'About & Advanced');
@@ -84,6 +84,9 @@ test.describe('appearance', () => {
     await selectSettingsTab(page, 'About & Advanced');
     await page.getByRole('button', { name: 'Reset all appearance' }).click(); // creates a toast with Undo
     await page.keyboard.press('Escape');
+    if (await page.getByRole('dialog', { name: 'Settings' }).count() > 0) {
+      await page.keyboard.press('Escape');
+    }
     await open(); // toast host now precedes the dialog in the DOM
     const where = () => page.evaluate(() => (document.activeElement?.closest('.toast-host') ? 'toast' : document.activeElement?.closest('.stg-shell') ? 'drawer' : 'OUTSIDE'));
     for (let i = 0; i < 40; i++) {

@@ -225,6 +225,10 @@ test.describe('command menu and shortcuts', () => {
     await input.fill('quiz');
     await expect(page.getByRole('option', { name: /Take the quiz/ })).toHaveAttribute('aria-selected', 'true');
     await expect(input).toHaveAttribute('aria-activedescendant', /cmd-opt-/);
+    // Multi-step Escape: first clears query, second closes Spotlight.
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveValue('');
+    await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await page.keyboard.press('Control+k');

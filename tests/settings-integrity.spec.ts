@@ -19,8 +19,11 @@ test.describe('SettingsShell integrity (8-section schema-generated UI)', () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
 
-    // Escape closes dialog
+    // Escape backs out of mobile drill-in first, then closes dialog.
     await page.keyboard.press('Escape');
+    if (await page.getByRole('dialog', { name: 'Settings' }).count() > 0) {
+      await page.keyboard.press('Escape');
+    }
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   });
 
