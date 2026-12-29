@@ -4,8 +4,21 @@
 // for off-main-thread batch scoring and local fuzzy matching.
 // Falls back cleanly to TS on any instantiation/allocation/timeout failure.
 
-import { supportsWasmSimd } from '../browser-profile.ts';
 import { loadVerifiedWasm } from './verifiedWasm.ts';
+
+const MAX_ALLOC_BYTES = 32 * 1024 * 1024;
+const MAX_BATCH_ITEMS = 50_000;
+const MAX_BATCH_DIMS = 256;
+const MAX_CANDIDATES = 10_000;
+const MAX_QUERY_BYTES = 512;
+const MAX_CAND_BYTES = 2048;
+
+const isPosSafeInt = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+
+function inMemoryBounds(memory: WebAssembly.Memory, ptr: number, byteLen: number): boolean {
+  return ptr > 0 && byteLen >= 0 && ptr + byteLen <= memory.buffer.byteLength;
+}
 
 interface WorkerCoreExports {
   memory: WebAssembly.Memory;
@@ -52,25 +65,29 @@ const encoder = new TextEncoder();
 
 async function getCore(): Promise<WorkerCoreExports | null> {
   if (!corePromise) {
-    const url = supportsWasmSimd() ? '/wasm/moodsift_core_simd.wasm' : '/wasm/moodsift_core.wasm';
-    corePromise = loadVerifiedWasm(url).then((inst) => {
-      if (!inst) return null;
-      const ex = inst.instance.exports as unknown as Partial<WorkerCoreExports>;
-      if (
-        !(ex.memory instanceof WebAssembly.Memory) ||
-        typeof ex.moodsift_abi_version !== 'function' ||
-        ex.moodsift_abi_version() !== 3 ||
-        typeof ex.moodsift_alloc !== 'function' ||
-        typeof ex.moodsift_free !== 'function' ||
-        typeof ex.moodsift_score_batch !== 'function' ||
-        typeof ex.moodsift_fuzzy_match !== 'function'
-      ) {
-        return null;
-      }
-      return ex as WorkerCoreExports;
-    });
+    corePromise = loadVerifiedWasm('/wasm/moodsift_core.wasm')
+      .then((inst) => {
+        if (!inst) return null;
+        const ex = inst.instance.exports as unknown as Partial<WorkerCoreExports>;
+        if (
+          !(ex.memory instanceof WebAssembly.Memory) ||
+          typeof ex.moodsift_abi_version !== 'function' ||
+          ex.moodsift_abi_version() !== 3 ||
+          typeof ex.moodsift_alloc !== 'function' ||
+          typeof ex.moodsift_free !== 'function' ||
+          typeof ex.moodsift_score_batch !== 'function' ||
+          typeof ex.moodsift_fuzzy_match !== 'function'
+        ) {
+          return null;
+        }
+        return ex as WorkerCoreExports;
+      })
+      .catch(() => null);
   }
-  return corePromise;
+  const resolved = await corePromise;
+  // L-06: clear failed init so transient network/load errors can retry later.
+  if (!resolved) corePromise = null;
+  return resolved;
 }
 
 const workerScope = self as unknown as {
@@ -109,18 +126,69 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
 
     if (msg.kind === 'score-batch') {
       const { nItems, dims, matrix, session, profile, profileConf, quality, bonus } = msg;
-      const matrixBytes = matrix.byteLength;
+      if (
+        !isPosSafeInt(nItems) ||
+        !isPosSafeInt(dims) ||
+        nItems > MAX_BATCH_ITEMS ||
+        dims > MAX_BATCH_DIMS ||
+        !(matrix instanceof Float64Array) ||
+        !(session instanceof Float64Array) ||
+        !(profile instanceof Float64Array) ||
+        !(quality instanceof Float64Array) ||
+        !(bonus instanceof Float64Array) ||
+        typeof profileConf !== 'number' ||
+        !Number.isFinite(profileConf)
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-score-payload' });
+        return;
+      }
+      const expectedMatrixLen = nItems * dims;
+      if (
+        !Number.isSafeInteger(expectedMatrixLen) ||
+        matrix.length !== expectedMatrixLen ||
+        session.length !== dims ||
+        profile.length !== dims ||
+        quality.length !== nItems ||
+        bonus.length !== nItems
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'score-length-mismatch' });
+        return;
+      }
+      const matrixBytes = expectedMatrixLen * 8;
       const vecBytes = dims * 8;
       const itemBytes = nItems * 8;
+      if (matrixBytes > MAX_ALLOC_BYTES || vecBytes > MAX_ALLOC_BYTES || itemBytes > MAX_ALLOC_BYTES) {
+        self.postMessage({ id: msg.id, ok: false, error: 'score-payload-too-large' });
+        return;
+      }
 
-      const matrixPtr = core.moodsift_alloc(matrixBytes);
-      const sessionPtr = core.moodsift_alloc(vecBytes);
-      const profilePtr = core.moodsift_alloc(vecBytes);
-      const qualityPtr = core.moodsift_alloc(itemBytes);
-      const bonusPtr = core.moodsift_alloc(itemBytes);
-      const outPtr = core.moodsift_alloc(itemBytes);
+      let matrixPtr = 0;
+      let sessionPtr = 0;
+      let profilePtr = 0;
+      let qualityPtr = 0;
+      let bonusPtr = 0;
+      let outPtr = 0;
 
       try {
+        matrixPtr = core.moodsift_alloc(matrixBytes);
+        sessionPtr = core.moodsift_alloc(vecBytes);
+        profilePtr = core.moodsift_alloc(vecBytes);
+        qualityPtr = core.moodsift_alloc(itemBytes);
+        bonusPtr = core.moodsift_alloc(itemBytes);
+        outPtr = core.moodsift_alloc(itemBytes);
+
+        if (
+          !inMemoryBounds(core.memory, matrixPtr, matrixBytes) ||
+          !inMemoryBounds(core.memory, sessionPtr, vecBytes) ||
+          !inMemoryBounds(core.memory, profilePtr, vecBytes) ||
+          !inMemoryBounds(core.memory, qualityPtr, itemBytes) ||
+          !inMemoryBounds(core.memory, bonusPtr, itemBytes) ||
+          !inMemoryBounds(core.memory, outPtr, itemBytes)
+        ) {
+          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+          return;
+        }
+
         new Float64Array(core.memory.buffer, matrixPtr, matrix.length).set(matrix);
         new Float64Array(core.memory.buffer, sessionPtr, session.length).set(session);
         new Float64Array(core.memory.buffer, profilePtr, profile.length).set(profile);
@@ -142,25 +210,39 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         const scores = new Float64Array(core.memory.buffer, outPtr, nItems).slice();
         workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
       } finally {
-        core.moodsift_free(outPtr, itemBytes);
-        core.moodsift_free(bonusPtr, itemBytes);
-        core.moodsift_free(qualityPtr, itemBytes);
-        core.moodsift_free(profilePtr, vecBytes);
-        core.moodsift_free(sessionPtr, vecBytes);
-        core.moodsift_free(matrixPtr, matrixBytes);
+        if (outPtr) core.moodsift_free(outPtr, itemBytes);
+        if (bonusPtr) core.moodsift_free(bonusPtr, itemBytes);
+        if (qualityPtr) core.moodsift_free(qualityPtr, itemBytes);
+        if (profilePtr) core.moodsift_free(profilePtr, vecBytes);
+        if (sessionPtr) core.moodsift_free(sessionPtr, vecBytes);
+        if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
       }
       return;
     }
 
     if (msg.kind === 'fuzzy-batch') {
-      const qBytes = encoder.encode(msg.query);
+      if (typeof msg.query !== 'string' || !Array.isArray(msg.candidates) || msg.candidates.length > MAX_CANDIDATES) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-fuzzy-payload' });
+        return;
+      }
+      const qBytes = encoder.encode(msg.query.slice(0, MAX_QUERY_BYTES));
       const qPtr = core.moodsift_alloc(qBytes.byteLength);
+      if (!inMemoryBounds(core.memory, qPtr, qBytes.byteLength)) {
+        if (qPtr) core.moodsift_free(qPtr, qBytes.byteLength);
+        self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+        return;
+      }
       const scores = new Uint32Array(msg.candidates.length);
       try {
         new Uint8Array(core.memory.buffer, qPtr, qBytes.byteLength).set(qBytes);
         for (let i = 0; i < msg.candidates.length; i++) {
-          const cBytes = encoder.encode(msg.candidates[i] ?? '');
+          const raw = typeof msg.candidates[i] === 'string' ? msg.candidates[i] : '';
+          const cBytes = encoder.encode(raw.slice(0, MAX_CAND_BYTES));
           const cPtr = core.moodsift_alloc(cBytes.byteLength);
+          if (!inMemoryBounds(core.memory, cPtr, cBytes.byteLength)) {
+            if (cPtr) core.moodsift_free(cPtr, cBytes.byteLength);
+            continue;
+          }
           try {
             new Uint8Array(core.memory.buffer, cPtr, cBytes.byteLength).set(cBytes);
             scores[i] = core.moodsift_fuzzy_match(qPtr, qBytes.byteLength, cPtr, cBytes.byteLength);
