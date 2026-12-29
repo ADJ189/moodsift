@@ -73,6 +73,7 @@ export type OutMsg =
   | { type: 'activity' }
   | { type: 'ready'; model: string; backend: 'webgpu' | 'wasm'; dtype: string; approxMb: number; result: DiagnosticResult }
   | { type: 'error'; message: string; result: DiagnosticResult }
+  | { type: 'fatal-timeout'; message: string }
   | { type: 'started'; id: number }
   | { type: 'result'; id: number; text: string | null };
 
@@ -169,6 +170,8 @@ export function createEngine(deps: EngineDeps) {
   let loading = false;
   const queue: GenerateMsg[] = [];
   let draining = false;
+  let activeDrain: Promise<void> | null = null;
+  let wedged = false;
 
   const stage = (s: Stage, c?: Candidate) => deps.post({ type: 'stage', stage: s, model: c?.label, approxMb: c?.approxMb });
 
@@ -245,12 +248,22 @@ export function createEngine(deps: EngineDeps) {
    * Diagnostic loads purge unrecorded cache entries and may run extra format checks;
    * failed format checks do not fail a model. Load failures become error messages. */
   async function load(msg: LoadMsg): Promise<void> {
+    if (wedged) return;
     if (generator && active && lastReady && !msg.diagnose) {
       deps.post(lastReady);
       return;
     }
     if (loading) return;
     loading = true;
+    // M-09: wait for any in-flight generation before swapping/disposing the pipeline.
+    if (activeDrain) {
+      try {
+        await activeDrain;
+      } catch {
+        // Ignore prior drain errors while preparing a fresh load.
+      }
+    }
+    const previousGenerator = generator;
     const started = deps.now();
     const attempts: AttemptRecord[] = [];
     let resources: DiagnosticResult['resources'];
@@ -407,6 +420,9 @@ export function createEngine(deps: EngineDeps) {
 
           generator = built;
           active = candidate;
+          if (previousGenerator && previousGenerator !== built) {
+            await disposeGenerator(previousGenerator);
+          }
           attempts.push({ key: candidate.key, label: candidate.label, backend: candidate.backend, dtype: candidate.dtype, revision: candidate.revision, ok: true, ms: deps.now() - t0 });
           const result: DiagnosticResult = {
             outcome: outcomeOf(attempts, candidate, buildCandidates(msg.mode, resources)[0]?.key),
@@ -449,6 +465,14 @@ export function createEngine(deps: EngineDeps) {
             message,
             ms: deps.now() - t0,
           });
+          // H-04: timed-out inference cannot be cancelled in JS; mark worker wedged
+          // and request host termination instead of disposing/reusing concurrently.
+          if (timedOut && (stageNow === 'smoke inference' || stageNow === 'quality')) {
+            wedged = true;
+            deps.post({ type: 'fatal-timeout', message });
+            fail(summarizeFailures(attempts));
+            return;
+          }
           await disposeGenerator(built);
         }
       }
@@ -549,11 +573,22 @@ export function createEngine(deps: EngineDeps) {
   async function drain(): Promise<void> {
     if (draining) return;
     draining = true;
-    try {
-      for (let next = queue.shift(); next; next = queue.shift()) await generateOne(next);
-    } finally {
-      draining = false;
-    }
+    const run = (async () => {
+      try {
+        for (let next = queue.shift(); next; next = queue.shift()) {
+          if (wedged) {
+            deps.post({ type: 'result', id: next.id, text: null });
+            continue;
+          }
+          await generateOne(next);
+        }
+      } finally {
+        draining = false;
+        activeDrain = null;
+      }
+    })();
+    activeDrain = run;
+    return run;
   }
 
   return {
@@ -561,6 +596,11 @@ export function createEngine(deps: EngineDeps) {
      * a generation queued during an active drain can resolve before it is processed. */
     handle(msg: InMsg): Promise<void> {
       if (msg.type === 'load') return load(msg);
+      if (loading) {
+        // M-09: do not run generation while a diagnostic reload is swapping models.
+        queue.push(msg);
+        return Promise.resolve();
+      }
       // Worker-side serial queue: requests are decoded strictly one at a time,
       // in arrival order, no matter how many callers post at once.
       queue.push(msg);

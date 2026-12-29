@@ -119,21 +119,29 @@ export class RecommendationEngine {
 
     // Quality is a tiebreaker only — capped so it can never override a
     // genuine genre/vibe mismatch the way the old ±12.5 bonus did.
-    const qualityBonus = Math.max(-3, Math.min(3, (item.voteAverage - 6.5) * 1.2));
+    const voteAvg = Number.isFinite(item.voteAverage) ? Math.max(0, Math.min(10, item.voteAverage)) : 6.5;
+    const qualityBonus = Math.max(-3, Math.min(3, (voteAvg - 6.5) * 1.2));
     s += qualityBonus;
 
     // Blend in external ratings if the OMDb connector resolved them.
     if (item.externalRatings) {
       const { rottenTomatoes, metacritic } = item.externalRatings;
-      if (rottenTomatoes !== undefined) s += ((rottenTomatoes - 60) / 40) * 2;
-      if (metacritic !== undefined) s += ((metacritic - 60) / 40) * 2;
+      if (rottenTomatoes !== undefined && Number.isFinite(rottenTomatoes)) {
+        const clampedRt = Math.max(0, Math.min(100, rottenTomatoes));
+        s += ((clampedRt - 60) / 40) * 2;
+      }
+      if (metacritic !== undefined && Number.isFinite(metacritic)) {
+        const clampedMc = Math.max(0, Math.min(100, metacritic));
+        s += ((clampedMc - 60) / 40) * 2;
+      }
     }
 
     // Mild popularity floor so obscure long-tail noise doesn't crowd out
     // recognizable picks, without letting popularity dominate over taste.
-    s += Math.min(3, Math.log10(Math.max(1, item.popularity)) * 1.2);
+    const pop = Number.isFinite(item.popularity) && item.popularity > 0 ? item.popularity : 1;
+    s += Math.min(3, Math.log10(Math.max(1, pop)) * 1.2);
 
-    return s;
+    return Number.isFinite(s) ? s : 0;
   }
 
   private getReasonsFor(item: CatalogItem, signalsBySeedKey: Record<string, string[]>): string[] {
@@ -199,7 +207,7 @@ export class RecommendationEngine {
     });
 
     const scored = pool.map((item) => ({ item, raw: this.scoreItem(item) }));
-    scored.sort((a, b) => b.raw - a.raw);
+    scored.sort((a, b) => (b.raw !== a.raw ? b.raw - a.raw : keyOf(a.item).localeCompare(keyOf(b.item))));
 
     const maxScore = scored[0]?.raw ?? 0;
     const minScore = scored[scored.length - 1]?.raw ?? 0;
@@ -249,6 +257,7 @@ function saturate(x: number): number {
 const MATCH_CENTER = 18;
 const MATCH_SCALE = 30;
 export function calibratedMatch(raw: number): number {
+  if (!Number.isFinite(raw)) return 50;
   const pct = 50 + 49 * Math.tanh((raw - MATCH_CENTER) / MATCH_SCALE);
   return Math.max(1, Math.min(99, Math.round(pct)));
 }

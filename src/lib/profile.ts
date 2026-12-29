@@ -17,14 +17,15 @@
 //      the app before, not a cold start every time.
 
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
-import { safeGet, safeRemove, safeSet, storageAccessible } from './storage';
-import { decodeProfileRecord, encodeProfileRecord } from './profile-codec';
-import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key';
+import { safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
+import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
+import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key.ts';
 
 /** Anything with a TMDB id + media type identifies a title. */
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
 
-// Storage keys. v2 holds the LZ-String-compressed record (profile-codec.ts);
+// Storage keys. v2 holds the versioned profile record (profile-codec.ts:
+// plain JSON v3 writes with legacy LZ-String v2 dual-read);
 // v1 is the legacy plain-JSON profile, read once for migration and removed
 // only after the v2 copy has been written, read back and verified.
 const KEY_V1 = 'cinematch.profile.v1';
@@ -251,8 +252,30 @@ function loadStored(): Loaded {
     const decoded = decodeProfileRecord(raw2);
     const profile = decoded.ok ? parseProfileText(decoded.json) : null;
     if (profile) return { profile, source: 'v2', issue: null };
-    // Never overwrite the only copy unless this exact record is kept aside.
-    const preserved = safeGet(KEY_UNREADABLE) === raw2 || safeSet(KEY_UNREADABLE, raw2);
+    // Never overwrite a previously saved unreadable copy (H-07).
+    // Preserve the first slot as-is; store distinct later corrupt payloads under
+    // a unique timestamped suffix key (bounded to protect storage quota).
+    const existingUnreadable = safeGet(KEY_UNREADABLE);
+    let preserved = false;
+    if (existingUnreadable === raw2) {
+      preserved = true;
+    } else if (!existingUnreadable) {
+      preserved = safeSet(KEY_UNREADABLE, raw2);
+    } else {
+      const ts = Date.now();
+      for (let i = 0; i < 5; i++) {
+        const slot = `${KEY_UNREADABLE}.${ts}.${i}`;
+        const cur = safeGet(slot);
+        if (cur === raw2) {
+          preserved = true;
+          break;
+        }
+        if (!cur) {
+          preserved = safeSet(slot, raw2);
+          break;
+        }
+      }
+    }
     v2WriteBlocked = !preserved;
     issue = preserved
       ? 'Saved taste memory could not be read. The unreadable data was kept aside and not deleted.'
