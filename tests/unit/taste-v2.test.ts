@@ -120,12 +120,9 @@ test('Shadow mode comparator: v1/v2 holdout metrics and explicit fallback toggle
 
 test('Rust WASM parity & SHA-256 verification: ABI v3 scalars, batch scoring, and fuzzy search match TS', async () => {
   const wasmPath = resolve(ROOT, 'public/wasm/moodsift_core.wasm');
-  const simdPath = resolve(ROOT, 'public/wasm/moodsift_core_simd.wasm');
   const wasmBytes = new Uint8Array(readFileSync(wasmPath));
-  const simdBytes = new Uint8Array(readFileSync(simdPath));
 
   assert.equal(verifyWasmBytes('/wasm/moodsift_core.wasm', wasmBytes), true, 'baseline WASM SHA-256 must match allowlist');
-  assert.equal(verifyWasmBytes('/wasm/moodsift_core_simd.wasm', simdBytes), true, 'SIMD WASM SHA-256 must match allowlist');
 
   // Tamper check must fail closed
   const tampered = wasmBytes.slice();

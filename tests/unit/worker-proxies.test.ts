@@ -247,3 +247,59 @@ test('proxy handlers return 502 without leaking upstream error details on fetch 
 test('worker/index.ts only exports default handler (no non-handler string/function entrypoints)', () => {
   assert.deepEqual(Object.keys(workerIndex), ['default']);
 });
+
+test('worker blocks .map asset requests, rejects foreign /models Origin, enforces rate limits, and handles thrown errors', async () => {
+  const { __resetRateLimitsForTests } = await import('../../worker/rate-limit.ts');
+  __resetRateLimitsForTests();
+
+  const assets = {
+    fetch: async () => new Response('ok', { status: 200 }),
+  };
+
+  // H-01: .map files never served
+  const mapRes = await workerIndex.default.fetch(new Request(`${ORIGIN}/assets/index-abc.js.map`), { ASSETS: assets });
+  assert.equal(mapRes.status, 404);
+  assert.equal(mapRes.headers.get('Cache-Control'), 'no-store');
+
+  // H-02: foreign Origin rejected before model proxy fetch
+  const foreignModel = await workerIndex.default.fetch(
+    new Request(`${ORIGIN}/models/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/config.json`, {
+      headers: { Origin: 'https://evil.example' },
+    }),
+    { ASSETS: assets }
+  );
+  assert.equal(foreignModel.status, 403);
+
+  // H-02: rate limit returns 429 with Retry-After after exhausting bucket
+  __resetRateLimitsForTests();
+  let lastStatus = 0;
+  let retryAfter: string | null = null;
+  for (let i = 0; i < 32; i++) {
+    const res = await workerIndex.default.fetch(
+      new Request(`${ORIGIN}/models/invalid`, {
+        headers: { 'cf-connecting-ip': '203.0.113.10' },
+      }),
+      { ASSETS: assets }
+    );
+    lastStatus = res.status;
+    retryAfter = res.headers.get('Retry-After');
+    if (lastStatus === 429) break;
+  }
+  assert.equal(lastStatus, 429);
+  assert.ok(retryAfter && Number(retryAfter) >= 1);
+
+  // M-20: top-level error boundary returns generic JSON 500 with security headers
+  const boomRes = await workerIndex.default.fetch(new Request(`${ORIGIN}/`), {
+    ASSETS: {
+      fetch: async () => {
+        throw new Error('boom-secret-detail');
+      },
+    },
+  });
+  assert.equal(boomRes.status, 500);
+  assert.equal(boomRes.headers.get('Cache-Control'), 'no-store');
+  assert.equal(boomRes.headers.get('X-Content-Type-Options'), 'nosniff');
+  const boomBody = await boomRes.text();
+  assert.equal(boomBody.includes('boom-secret-detail'), false);
+  assert.deepEqual(JSON.parse(boomBody), { error: 'internal-error' });
+});

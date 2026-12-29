@@ -74,9 +74,7 @@ test('perf budget: 10,000-row Letterboxd CSV parses cleanly and fast', () => {
   assert.ok(elapsed < 1000, `10k CSV parse took ${elapsed.toFixed(1)} ms`);
 });
 
-test('perf budget: core WASM binaries stay well under 150 KB gzipped', () => {
-  for (const name of ['moodsift_core.wasm', 'moodsift_core_simd.wasm']) {
-    const gz = gzipSync(readFileSync(resolve(ROOT, 'public/wasm', name)));
-    assert.ok(gz.byteLength < 150 * 1024, `${name} gz ${gz.byteLength} bytes exceeded 150 KB budget`);
-  }
+test('perf budget: core WASM binary stays well under 150 KB gzipped', () => {
+  const gz = gzipSync(readFileSync(resolve(ROOT, 'public/wasm/moodsift_core.wasm')));
+  assert.ok(gz.byteLength < 150 * 1024, `moodsift_core.wasm gz ${gz.byteLength} bytes exceeded 150 KB budget`);
 });

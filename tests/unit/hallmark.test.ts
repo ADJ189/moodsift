@@ -157,3 +157,10 @@ test('worker hygiene: /api/recommend removed, proxy routes & COOP/COEP headers p
   assert.ok(workerSrc.includes('OMDB_PATH'), 'OMDb Worker relay required');
   assert.ok(workerSrc.includes('IMAGE_PREFIX'), 'Image Worker relay required');
 });
+
+test('TMDB attribution: text-only disclaimer on Landing & Settings About, zero logo SVG', () => {
+  const notice = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+  assert.ok(read('src/components/landing/LandingScreen.svelte').includes(notice), 'Landing footer must include TMDB wording');
+  assert.ok(read('src/components/settings/SettingsSectionView.svelte').includes(notice), 'Settings About must include TMDB wording');
+  assert.equal(existsSync(resolve(ROOT, 'public/tmdb-logo.svg')), false, 'TMDB logo SVG must not be shipped (text-only decision)');
+});

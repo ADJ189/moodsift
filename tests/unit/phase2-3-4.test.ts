@@ -67,6 +67,8 @@ test('router: round-trips deep links safely', () => {
     assert.deepEqual(parseRoute(path!, qs ?? ''), r);
   }
   assert.deepEqual(parseRoute('/unknown/evil/path'), { name: 'landing' });
+  assert.deepEqual(parseRoute('/library'), { name: 'landing' });
+  assert.deepEqual(parseRoute('/collections'), { name: 'landing' });
 });
 
 test('Moods Spaces, Up Next batch edit, and Jellyfin smart Box Sets', () => {
