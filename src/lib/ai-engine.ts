@@ -411,8 +411,14 @@ export function createEngine(deps: EngineDeps) {
               try {
                 const reply = await withTimeout(built(buildMessages(q.item, q.summary), { max_new_tokens: candidate.maxNewTokens, do_sample: false }), deps.smokeTimeoutMs ?? SMOKE_TIMEOUT_MS, 'The quality check');
                 if (validateExplanation(extractReply(reply)) !== null) passedChecks++;
-              } catch {
-                // A failed prompt is a failed check, not a failed model.
+              } catch (qErr) {
+                // H-04: a timed-out quality prompt leaves orphaned inference running;
+                // escalate so the host terminates and recreates the worker.
+                if (/timed out/i.test(cleanMessage(qErr))) {
+                  ph.v = 'generation';
+                  throw qErr;
+                }
+                // A non-timeout failed prompt is a failed check, not a failed model.
               }
             }
             quality = { passed: passedChecks, total: QUALITY_PROMPTS.length };
@@ -467,7 +473,7 @@ export function createEngine(deps: EngineDeps) {
           });
           // H-04: timed-out inference cannot be cancelled in JS; mark worker wedged
           // and request host termination instead of disposing/reusing concurrently.
-          if (timedOut && (stageNow === 'smoke inference' || stageNow === 'quality')) {
+          if (timedOut && (stageNow === 'smoke inference' || stageNow === 'generation')) {
             wedged = true;
             deps.post({ type: 'fatal-timeout', message });
             fail(summarizeFailures(attempts));
