@@ -58,7 +58,7 @@ test('constrained devices are limited to the smallest model', () => {
     const r = profiles[name]!;
     assert.equal(isConstrained(r), true, name);
     for (const mode of MODES.filter((m) => m !== 'lightweight')) {
-      for (const c of buildCandidates(mode, r)) assert.equal(c.family, 'gemma-3-270m', `${name}/${mode}`);
+      for (const c of buildCandidates(mode, r)) assert.equal(c.family, 'lfm2.5-350m', `${name}/${mode}`);
     }
   }
 });
@@ -83,7 +83,7 @@ test('eligibility matrix covers every family × backend', () => {
       if (!(backend in MODELS[family])) continue;
       const ok = isEligible(family, backend, strong);
       assert.equal(typeof ok, 'boolean');
-      if (family !== 'gemma-3-270m') assert.equal(isEligible(family, backend, weak), false, `${family}:${backend} on 2 GB`);
+      if (family !== 'lfm2.5-350m') assert.equal(isEligible(family, backend, weak), false, `${family}:${backend} on 2 GB`);
     }
   }
 });
