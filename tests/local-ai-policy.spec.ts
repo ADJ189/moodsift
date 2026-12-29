@@ -8,10 +8,13 @@ test.describe('local AI policy (pure)', () => {
   test('pinned revisions and approximate sizes match the policy', () => {
     expect(MODELS['qwen3-0.6b'].revision).toBe('79346d370dfae34801d26993fda9ae2372900fd0');
     expect(MODELS['lfm2.5-350m'].revision).toBe('7dd4999565b0342c381ba90a3d8fc467d6df19c4');
+    expect(MODELS['gemma-3-270m'].revision).toBe('2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0');
     expect(MODELS['qwen3-0.6b'].webgpu).toEqual({ dtype: 'q4f16', approxMb: 570 });
     expect(MODELS['qwen3-0.6b'].wasm).toEqual({ dtype: 'q8', approxMb: 618 });
     expect(MODELS['lfm2.5-350m'].webgpu.approxMb).toBe(255);
     expect(MODELS['lfm2.5-350m'].wasm.approxMb).toBe(510);
+    expect(MODELS['gemma-3-270m'].webgpu.approxMb).toBe(273);
+    expect(MODELS['gemma-3-270m'].wasm.approxMb).toBe(545);
   });
 
   test('lightweight never yields a candidate', () => {
@@ -19,9 +22,9 @@ test.describe('local AI policy (pure)', () => {
   });
 
   test('mode priority order', () => {
-    expect(keys('best', strong).slice(0, 2)).toEqual(['qwen3-0.6b:webgpu', 'lfm2.5-350m:webgpu']);
+    expect(keys('best', strong).slice(0, 3)).toEqual(['qwen3-0.6b:webgpu', 'lfm2.5-350m:webgpu', 'gemma-3-270m:webgpu']);
     expect(keys('balanced', strong)[0]).toBe('lfm2.5-350m:webgpu');
-    expect(keys('fastest', strong)[0]).toBe('lfm2.5-350m:webgpu');
+    expect(keys('fastest', strong)[0]).toBe('gemma-3-270m:webgpu');
   });
 
   test('low-resource or unknown-memory devices never attempt Qwen', () => {
@@ -38,7 +41,7 @@ test.describe('local AI policy (pure)', () => {
 
   test('constrained devices only get the smallest model', () => {
     const phone = { ...strong, mobile: true, webgpuAdapter: false };
-    expect(keys('balanced', phone)).toEqual(['lfm2.5-350m:wasm']);
+    expect(keys('balanced', phone)).toEqual(['gemma-3-270m:wasm']);
   });
 
   test('explanations: accepts one short sentence, rejects the rest', () => {

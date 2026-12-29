@@ -15,7 +15,7 @@ import type { AiMode } from './ai-settings';
 
 export type Backend = 'webgpu' | 'wasm';
 export type Dtype = 'q4f16' | 'q4' | 'q8';
-export type ModelFamily = 'qwen3-0.6b' | 'lfm2.5-350m';
+export type ModelFamily = 'qwen3-0.6b' | 'lfm2.5-350m' | 'gemma-3-270m';
 
 interface BackendSpec {
   dtype: Dtype;
@@ -50,11 +50,19 @@ export const MODELS: Readonly<Record<ModelFamily, ModelSpec>> = {
     webgpu: { dtype: 'q4f16', approxMb: 255 },
     wasm: { dtype: 'q8', approxMb: 510 },
   },
+  'gemma-3-270m': {
+    family: 'gemma-3-270m',
+    label: 'Gemma-3-270M',
+    repo: 'onnx-community/gemma-3-270m-it-ONNX',
+    revision: '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0',
+    webgpu: { dtype: 'q4f16', approxMb: 273 },
+    wasm: { dtype: 'q8', approxMb: 545 },
+  },
 };
 
 /** One concrete thing the worker may try to load: model + backend + dtype. */
 export interface Candidate {
-  /** Unique, stable id, e.g. `lfm2.5-350m:webgpu`. */
+  /** Unique, stable id, e.g. `smollm2-360m:webgpu`. */
   key: string;
   family: ModelFamily;
   label: string;
@@ -110,8 +118,10 @@ export function isConstrained(r: ResourceSnapshot): boolean {
  * candidate is skipped, never "tried to prove it fails". */
 export function isEligible(family: ModelFamily, backend: Backend, r: ResourceSnapshot): boolean {
   switch (family) {
-    case 'lfm2.5-350m':
+    case 'gemma-3-270m':
       return true;
+    case 'lfm2.5-350m':
+      return !isConstrained(r);
     case 'qwen3-0.6b': {
       // Unknown memory (Firefox, Safari) or any low-resource signal never
       // attempts the largest model automatically.
@@ -123,9 +133,9 @@ export function isEligible(family: ModelFamily, backend: Backend, r: ResourceSna
 }
 
 const ORDER: Record<Exclude<AiMode, 'lightweight'>, readonly ModelFamily[]> = {
-  best: ['qwen3-0.6b', 'lfm2.5-350m'],
-  balanced: ['lfm2.5-350m'],
-  fastest: ['lfm2.5-350m', 'qwen3-0.6b'],
+  best: ['qwen3-0.6b', 'lfm2.5-350m', 'gemma-3-270m'],
+  balanced: ['lfm2.5-350m', 'gemma-3-270m'],
+  fastest: ['gemma-3-270m', 'lfm2.5-350m', 'qwen3-0.6b'],
 };
 
 /**
@@ -143,7 +153,7 @@ export function buildCandidates(mode: AiMode, r: ResourceSnapshot): Candidate[] 
   for (const family of ORDER[mode]) {
     if (isEligible(family, backend, r)) list.push(candidate(family, backend));
   }
-  if (backend === 'webgpu') list.push(candidate('lfm2.5-350m', 'wasm'));
+  if (backend === 'webgpu') list.push(candidate('gemma-3-270m', 'wasm'));
   return list;
 }
 
