@@ -12,6 +12,7 @@ import {
   type MoodSpaceId,
   type WorkspaceSnapshot,
 } from '../lib/mood-spaces';
+import { showToast } from '../lib/toast';
 import { batchMoveToTop, batchRemove, enqueueItem, reorderQueue, type QueueItem } from '../lib/up-next';
 
 function createWorkspaceState() {
@@ -19,8 +20,12 @@ function createWorkspaceState() {
   let upNext = $state<QueueItem[]>([]);
   let selectedQueueKeys = $state<Set<string>>(new Set());
 
-  function persist() {
-    saveWorkspace(snapshot);
+  function persist(): boolean {
+    const ok = saveWorkspace(snapshot);
+    if (!ok) {
+      showToast('Space preference applied for this session, but browser storage could not be saved.');
+    }
+    return ok;
   }
 
   return {
@@ -40,6 +45,21 @@ function createWorkspaceState() {
     },
     get selectedQueueKeys(): Set<string> {
       return selectedQueueKeys;
+    },
+    get familySafeOnly(): boolean {
+      return snapshot.familySafeOnly ?? this.activeSpace.familySafeOnly;
+    },
+    get explorationCount(): number {
+      return snapshot.explorationCount ?? 2;
+    },
+    setFamilySafeOnly(val: boolean): void {
+      snapshot = { ...snapshot, familySafeOnly: Boolean(val) };
+      persist();
+    },
+    setExplorationCount(val: number): void {
+      const clamped = Number.isFinite(val) ? Math.max(0, Math.min(6, Math.round(val))) : 2;
+      snapshot = { ...snapshot, explorationCount: clamped };
+      persist();
     },
     setActiveSpace(id: MoodSpaceId): void {
       snapshot = { ...snapshot, activeSpace: id };
