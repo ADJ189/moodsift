@@ -23,6 +23,7 @@
 // the same validation and redirect rules as the deployed Worker.
 
 import { MODELS } from '../src/lib/ai-policy.ts';
+import { EMBEDDING_MODEL } from '../src/lib/taste/embeddings.ts';
 
 /** Every model request the Worker owns lives under this prefix. */
 export const MODEL_PREFIX = '/models/';
@@ -88,9 +89,11 @@ export class ModelProxyError extends Error {
   }
 }
 
-/** Repository -> pinned revision, derived from the single source of truth. */
+/** Repository -> pinned revision, derived from the single sources of truth. */
 export function allowedModels(): ReadonlyMap<string, string> {
-  return new Map(Object.values(MODELS).map((model) => [model.repo, model.revision] as const));
+  const entries: [string, string][] = Object.values(MODELS).map((model) => [model.repo, model.revision]);
+  entries.push([EMBEDDING_MODEL.repo, EMBEDDING_MODEL.revision]);
+  return new Map(entries);
 }
 
 /** True for HTTPS Hugging Face / HF storage hosts only, with no credentials or
