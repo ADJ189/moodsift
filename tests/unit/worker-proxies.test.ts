@@ -263,7 +263,7 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
 
   // H-02: foreign Origin rejected before model proxy fetch
   const foreignModel = await workerIndex.default.fetch(
-    new Request(`${ORIGIN}/models/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/config.json`, {
+    new Request(`${ORIGIN}/models/onnx-community/Qwen3-0.6B-ONNX/resolve/main/config.json`, {
       headers: { Origin: 'https://evil.example' },
     }),
     { ASSETS: assets }

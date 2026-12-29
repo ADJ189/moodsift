@@ -15,7 +15,7 @@ import {
 } from '../src/lib/ai-diagnostics';
 
 const strong: ResourceSnapshot = { deviceMemoryGb: 8, cores: 8, mobile: false, webgpuAdapter: true, crossOriginIsolated: true };
-const fail = (over: Partial<AttemptRecord>): AttemptRecord => ({ key: 'smollm2-360m:webgpu', label: 'SmolLM2-360M', ok: false, stage: 'initialization', kind: 'unknown', ...over });
+const fail = (over: Partial<AttemptRecord>): AttemptRecord => ({ key: 'lfm2.5-350m:webgpu', label: 'LFM2.5-350M', ok: false, stage: 'initialization', kind: 'unknown', ...over });
 
 test.describe('failure classification', () => {
   test('distinguishes offline, timeout, CORS, HTTP, network, module, WASM, memory, integrity', () => {
@@ -43,12 +43,12 @@ test.describe('failure classification', () => {
 
   test('summaries name every failed attempt, not just the last', () => {
     const text = summarizeFailures([
-      fail({ label: 'Qwen2.5-0.5B', backend: 'webgpu', stage: 'download', kind: 'network', host: 'huggingface.co' }),
-      fail({ label: 'SmolLM2-360M', backend: 'wasm', stage: 'initialization', kind: 'memory' }),
+      fail({ label: 'Qwen3-0.6B', backend: 'webgpu', stage: 'download', kind: 'network', host: 'huggingface.co' }),
+      fail({ label: 'LFM2.5-350M', backend: 'wasm', stage: 'initialization', kind: 'memory' }),
     ]);
-    expect(text).toContain('Qwen2.5-0.5B (WebGPU): download');
+    expect(text).toContain('Qwen3-0.6B (WebGPU): download');
     expect(text).toContain('at huggingface.co');
-    expect(text).toContain('SmolLM2-360M (WASM): initialization');
+    expect(text).toContain('LFM2.5-350M (WASM): initialization');
     expect(describeAttempt(fail({ stage: 'integrity', kind: 'integrity' }))).toMatch(/checksum/);
   });
 });
@@ -59,7 +59,7 @@ test.describe('recommendation policy', () => {
 
   test('recommends only after a fallback worked, only a different mode, and only if that mode would start with the working model', () => {
     const r = recommendMode('balanced', [fail({}), { key: f135.key, label: f135.label, ok: true }], f135, strong);
-    expect(r).toEqual({ mode: 'fastest', message: 'SmolLM2-360M could not start. We recommend Fastest (SmolLM2-135M) on this device.' });
+    expect(r).toEqual({ mode: 'fastest', message: 'LFM2.5-350M could not start. We recommend Fastest (Gemma-3-270M) on this device.' });
     expect(recommendMode('fastest', [fail({}), { key: f135.key, label: f135.label, ok: true }], f135, strong)).toBeNull(); // already there
     expect(recommendMode('balanced', [{ key: cands[0]!.key, label: cands[0]!.label, ok: true }], cands[0]!, strong)).toBeNull(); // no failure
   });
@@ -96,7 +96,7 @@ test.describe('recommendation policy', () => {
 
   test('eligible list mirrors policy for the device', () => {
     expect(eligibleLabels('lightweight', strong)).toEqual([]);
-    expect(eligibleLabels('fastest', strong)[0]).toMatch(/^SmolLM2-135M \(WebGPU, about \d+ MB\)$/);
+    expect(eligibleLabels('fastest', strong)[0]).toMatch(/^Gemma-3-270M \(WebGPU, about \d+ MB\)$/);
   });
 });
 
@@ -104,11 +104,11 @@ test.describe('diagnostic report (privacy)', () => {
   const result: DiagnosticResult = {
     outcome: 'passed-fallback',
     mode: 'balanced',
-    model: { label: 'SmolLM2-135M', family: 'smollm2-135m', backend: 'wasm', dtype: 'q8', revision: 'b8a5c0f183b78c55955a5364f610c36668b5e681', approxMb: 136 },
+    model: { label: 'Gemma-3-270M', family: 'gemma-3-270m', backend: 'wasm', dtype: 'q8', revision: '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0', approxMb: 545 },
     integrity: { state: 'not-verified', reason: 'no-manifest', detail: 'No checksum manifest is available for this model revision yet.', verifiedFiles: 0, totalFiles: 0 },
     resources: { deviceMemoryGb: 4, cores: 4, mobile: true, webgpuAdapter: false, crossOriginIsolated: false, webgpuApi: true },
-    eligible: ['SmolLM2-135M (WASM, about 136 MB)'],
-    attempts: [fail({ stage: 'download', kind: 'network', url: 'https://huggingface.co/x/resolve/abc/config.json', host: 'huggingface.co', message: 'NetworkError', backend: 'wasm', dtype: 'q8', revision: 'b8a5c0f183b78c55955a5364f610c36668b5e681' })],
+    eligible: ['Gemma-3-270M (WASM, about 545 MB)'],
+    attempts: [fail({ stage: 'download', kind: 'network', url: 'https://huggingface.co/x/resolve/abc/config.json', host: 'huggingface.co', message: 'NetworkError', backend: 'wasm', dtype: 'q8', revision: '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0' })],
     startupMs: 4200,
     recommendation: { mode: 'fastest', message: 'x' },
     summary: 's',

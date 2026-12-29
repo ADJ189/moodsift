@@ -35,21 +35,21 @@ export const AI_MODE_OPTIONS: readonly AiModeOption[] = [
     label: 'Best quality',
     summary: 'Strongest model your device can safely run.',
     detail:
-      'Tries the strongest model allowed by device checks (Qwen2.5-0.5B where the device qualifies), then falls back to smaller ones. Larger download and higher memory/startup cost.',
+      'Tries the strongest model allowed by device checks (Qwen3-0.6B where the device qualifies), then falls back to smaller ones. Larger download (~570 MB WebGPU) and higher memory/startup cost.',
   },
   {
     id: 'balanced',
     label: 'Balanced',
     summary: 'Good writing without a big download. (Default)',
     detail:
-      'Uses a mid-sized model (SmolLM2-360M) when eligible; falls back to the small SmolLM2-135M on constrained devices or if the first model cannot start.',
+      'Uses LFM2.5-350M (~255 MB WebGPU) when eligible; falls back to Gemma-3-270M on constrained devices or if the first model cannot start.',
   },
   {
     id: 'fastest',
     label: 'Fastest',
-    summary: 'Smallest tested model first.',
+    summary: 'Compact Gemma model first.',
     detail:
-      'Starts with the smallest model (SmolLM2-135M) for a lower download and start-up cost; explanations may be simpler. A larger model is only tried if it cannot start.',
+      'Starts with Gemma-3-270M (~273 MB WebGPU) to replace the older hallucination-prone 135M tier; larger models are only tried if it cannot start.',
   },
   {
     id: 'lightweight',

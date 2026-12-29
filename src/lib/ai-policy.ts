@@ -14,8 +14,8 @@
 import type { AiMode } from './ai-settings';
 
 export type Backend = 'webgpu' | 'wasm';
-export type Dtype = 'q4f16' | 'q8';
-export type ModelFamily = 'qwen2.5-0.5b' | 'smollm2-360m' | 'smollm2-135m';
+export type Dtype = 'q4f16' | 'q4' | 'q8';
+export type ModelFamily = 'qwen3-0.6b' | 'lfm2.5-350m' | 'gemma-3-270m';
 
 interface BackendSpec {
   dtype: Dtype;
@@ -34,29 +34,29 @@ export interface ModelSpec {
 }
 
 export const MODELS: Readonly<Record<ModelFamily, ModelSpec>> = {
-  'qwen2.5-0.5b': {
-    family: 'qwen2.5-0.5b',
-    label: 'Qwen2.5-0.5B',
-    repo: 'onnx-community/Qwen2.5-0.5B-Instruct',
-    revision: '516c8d04add8a80c5228f32102b57953b8d421a9',
-    webgpu: { dtype: 'q4f16', approxMb: 483 },
-    wasm: { dtype: 'q8', approxMb: 512 },
+  'qwen3-0.6b': {
+    family: 'qwen3-0.6b',
+    label: 'Qwen3-0.6B',
+    repo: 'onnx-community/Qwen3-0.6B-ONNX',
+    revision: '79346d370dfae34801d26993fda9ae2372900fd0',
+    webgpu: { dtype: 'q4f16', approxMb: 570 },
+    wasm: { dtype: 'q8', approxMb: 618 },
   },
-  'smollm2-360m': {
-    family: 'smollm2-360m',
-    label: 'SmolLM2-360M',
-    repo: 'onnx-community/SmolLM2-360M-Instruct-ONNX',
-    revision: 'fe7c7db4c8921c9e3fa1c65cfd296fb3b1b1a8f9',
-    webgpu: { dtype: 'q4f16', approxMb: 272 },
-    wasm: { dtype: 'q8', approxMb: 363 },
+  'lfm2.5-350m': {
+    family: 'lfm2.5-350m',
+    label: 'LFM2.5-350M',
+    repo: 'onnx-community/LFM2.5-350M-ONNX',
+    revision: '7dd4999565b0342c381ba90a3d8fc467d6df19c4',
+    webgpu: { dtype: 'q4f16', approxMb: 255 },
+    wasm: { dtype: 'q8', approxMb: 510 },
   },
-  'smollm2-135m': {
-    family: 'smollm2-135m',
-    label: 'SmolLM2-135M',
-    repo: 'onnx-community/SmolLM2-135M-Instruct-ONNX',
-    revision: 'b8a5c0f183b78c55955a5364f610c36668b5e681',
-    webgpu: { dtype: 'q4f16', approxMb: 117 },
-    wasm: { dtype: 'q8', approxMb: 136 },
+  'gemma-3-270m': {
+    family: 'gemma-3-270m',
+    label: 'Gemma-3-270M',
+    repo: 'onnx-community/gemma-3-270m-it-ONNX',
+    revision: '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0',
+    webgpu: { dtype: 'q4f16', approxMb: 273 },
+    wasm: { dtype: 'q8', approxMb: 545 },
   },
 };
 
@@ -118,11 +118,11 @@ export function isConstrained(r: ResourceSnapshot): boolean {
  * candidate is skipped, never "tried to prove it fails". */
 export function isEligible(family: ModelFamily, backend: Backend, r: ResourceSnapshot): boolean {
   switch (family) {
-    case 'smollm2-135m':
+    case 'gemma-3-270m':
       return true;
-    case 'smollm2-360m':
+    case 'lfm2.5-350m':
       return !isConstrained(r);
-    case 'qwen2.5-0.5b': {
+    case 'qwen3-0.6b': {
       // Unknown memory (Firefox, Safari) or any low-resource signal never
       // attempts the largest model automatically.
       if (isConstrained(r) || r.deviceMemoryGb === undefined || r.mobile) return false;
@@ -133,9 +133,9 @@ export function isEligible(family: ModelFamily, backend: Backend, r: ResourceSna
 }
 
 const ORDER: Record<Exclude<AiMode, 'lightweight'>, readonly ModelFamily[]> = {
-  best: ['qwen2.5-0.5b', 'smollm2-360m', 'smollm2-135m'],
-  balanced: ['smollm2-360m', 'smollm2-135m'],
-  fastest: ['smollm2-135m', 'smollm2-360m', 'qwen2.5-0.5b'],
+  best: ['qwen3-0.6b', 'lfm2.5-350m', 'gemma-3-270m'],
+  balanced: ['lfm2.5-350m', 'gemma-3-270m'],
+  fastest: ['gemma-3-270m', 'lfm2.5-350m', 'qwen3-0.6b'],
 };
 
 /**
@@ -153,7 +153,7 @@ export function buildCandidates(mode: AiMode, r: ResourceSnapshot): Candidate[] 
   for (const family of ORDER[mode]) {
     if (isEligible(family, backend, r)) list.push(candidate(family, backend));
   }
-  if (backend === 'webgpu') list.push(candidate('smollm2-135m', 'wasm'));
+  if (backend === 'webgpu') list.push(candidate('gemma-3-270m', 'wasm'));
   return list;
 }
 
@@ -184,12 +184,15 @@ export const MAX_REASON_CHARS = 160;
 export const MAX_TITLE_CHARS = 120;
 export const MAX_SUMMARY_CHARS = 300;
 
-export function buildMessages(item: ExplainInput, quizSummary: string): ChatMessage[] {
+export function buildMessages(item: ExplainInput, quizSummary: string, family?: ModelFamily): ChatMessage[] {
   const reasons = (Array.isArray(item.reasons) ? item.reasons : [])
     .slice(0, MAX_REASONS)
     .map((r) => cleanField(r, MAX_REASON_CHARS))
     .filter(Boolean);
   const year = Number.isFinite(item.year) ? Math.trunc(item.year) : 0;
+  // Qwen3 defaults to <think> reasoning mode; transformers.js 4.3.1 does not
+  // forward enable_thinking directly, so append Qwen3's documented soft switch.
+  const noThinkSuffix = family === 'qwen3-0.6b' ? ' /no_think' : '';
   return [
     {
       role: 'system',
@@ -198,7 +201,7 @@ export function buildMessages(item: ExplainInput, quizSummary: string): ChatMess
     },
     {
       role: 'user',
-      content: `User wants: ${cleanField(quizSummary, MAX_SUMMARY_CHARS) || 'no strong preference stated'}\nTitle: ${cleanField(item.title, MAX_TITLE_CHARS)}${year > 0 ? ` (${year})` : ''}\nSignals: ${reasons.join('; ')}`,
+      content: `User wants: ${cleanField(quizSummary, MAX_SUMMARY_CHARS) || 'no strong preference stated'}\nTitle: ${cleanField(item.title, MAX_TITLE_CHARS)}${year > 0 ? ` (${year})` : ''}\nSignals: ${reasons.join('; ')}${noThinkSuffix}`,
     },
   ];
 }
@@ -223,6 +226,7 @@ const PREAMBLE =
 const REFUSAL =
   /\b(?:as an ai|language model|i(?: cannot|[\u2019']m unable| am unable| can[\u2019']t| won[\u2019']t| am sorry|[\u2019']m sorry))\b/i;
 const LIST_OR_MARKDOWN = /^(?:[-*\u2022]|\d+[.)])\s|\*\*|__|`|^#/;
+const THINK_TAG = /<\/?think\b/i;
 const ABBREVIATIONS = new Set(['mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'vs', 'no', 'mt', 'ft']);
 
 function hasSecondSentence(text: string): boolean {
@@ -251,8 +255,9 @@ function hasSecondSentence(text: string): boolean {
  * or an obvious preamble/refusal. Callers fall back to the rule-based
  * reasons on null.
  */
-export function validateExplanation(raw: unknown): string | null {
+export function validateExplanation(raw: unknown, source?: { year?: number }): string | null {
   if (typeof raw !== 'string') return null;
+  if (THINK_TAG.test(raw)) return null;
   let text = raw.trim();
   if (text.length === 0 || /\n\s*\S/.test(text)) return null; // empty, or more than one line
   text = text.replace(/\s+/g, ' ');
@@ -260,6 +265,10 @@ export function validateExplanation(raw: unknown): string | null {
   if (text.length === 0 || text.length > MAX_CHARS) return null;
   if (!/[A-Za-z\u00c0-\u024f]/.test(text)) return null;
   if (PREAMBLE.test(text) || REFUSAL.test(text) || LIST_OR_MARKDOWN.test(text)) return null;
+  if (source?.year && source.year > 1880) {
+    const years = text.match(/\b(19|20)\d{2}\b/g);
+    if (years && years.some((y) => Number(y) !== source.year)) return null;
+  }
   const words = text.split(' ').filter(Boolean).length;
   if (words < MIN_WORDS || words > MAX_WORDS) return null;
   if (hasSecondSentence(text)) return null;

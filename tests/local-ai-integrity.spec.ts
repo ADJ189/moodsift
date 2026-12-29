@@ -12,8 +12,8 @@ import {
   type ManifestFileShape,
 } from '../src/lib/ai-integrity';
 
-const REPO = 'onnx-community/SmolLM2-135M-Instruct-ONNX';
-const REV = 'b8a5c0f183b78c55955a5364f610c36668b5e681';
+const REPO = 'onnx-community/gemma-3-270m-it-ONNX';
+const REV = '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0';
 const url = (p: string) => `https://huggingface.co/${REPO}/resolve/${REV}/${p}`;
 const MODEL_ORIGIN = 'https://moodsift.example';
 const MODEL_HOST = `${MODEL_ORIGIN}/models/`;
@@ -68,14 +68,14 @@ test.describe('manifest handling', () => {
       schema: 1,
       generatedAt: 'x',
       models: {
-        'smollm2-135m': {
+        'gemma-3-270m': {
           repo: REPO,
           revision: over.revision ?? REV,
           dtypes: { q8: { files: (over.files as never) ?? [{ path: 'onnx/model_quantized.onnx', size: over.size ?? good.length, sha256: over.sha ?? hex(good) }] } },
         },
       },
     }) as ManifestFileShape;
-  const cand = { family: 'smollm2-135m', dtype: 'q8', repo: REPO, revision: REV };
+  const cand = { family: 'gemma-3-270m', dtype: 'q8', repo: REPO, revision: REV };
 
   test('valid entry resolves; empty / wrong revision / malformed are rejected (never "verified")', () => {
     expect(manifestFor(cand, manifest())?.files).toHaveLength(1);

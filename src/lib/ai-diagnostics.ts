@@ -154,7 +154,7 @@ export function summarizeFailures(attempts: readonly AttemptRecord[]): string {
 // ── eligibility + recommendation ────────────────────────────────────────
 
 const MODE_LABEL: Record<AiMode, string> = { best: 'Best quality', balanced: 'Balanced', fastest: 'Fastest', lightweight: 'Lightweight / data saver' };
-const MODE_FOR_FAMILY: Record<ModelFamily, Exclude<AiMode, 'lightweight'>> = { 'qwen2.5-0.5b': 'best', 'smollm2-360m': 'balanced', 'smollm2-135m': 'fastest' };
+const MODE_FOR_FAMILY: Record<ModelFamily, Exclude<AiMode, 'lightweight'>> = { 'qwen3-0.6b': 'best', 'lfm2.5-350m': 'balanced', 'gemma-3-270m': 'fastest' };
 
 export function modeLabel(mode: AiMode): string {
   return MODE_LABEL[mode];

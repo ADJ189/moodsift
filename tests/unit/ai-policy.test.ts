@@ -58,7 +58,7 @@ test('constrained devices are limited to the smallest model', () => {
     const r = profiles[name]!;
     assert.equal(isConstrained(r), true, name);
     for (const mode of MODES.filter((m) => m !== 'lightweight')) {
-      for (const c of buildCandidates(mode, r)) assert.equal(c.family, 'smollm2-135m', `${name}/${mode}`);
+      for (const c of buildCandidates(mode, r)) assert.equal(c.family, 'gemma-3-270m', `${name}/${mode}`);
     }
   }
 });
@@ -83,13 +83,16 @@ test('eligibility matrix covers every family × backend', () => {
       if (!(backend in MODELS[family])) continue;
       const ok = isEligible(family, backend, strong);
       assert.equal(typeof ok, 'boolean');
-      if (family !== 'smollm2-135m') assert.equal(isEligible(family, backend, weak), false, `${family}:${backend} on 2 GB`);
+      if (family !== 'gemma-3-270m') assert.equal(isEligible(family, backend, weak), false, `${family}:${backend} on 2 GB`);
     }
   }
 });
 
 test('explanation validation rejects empty, short, long and off-contract text', () => {
   assert.equal(validateExplanation('A tense, well-rated crime thriller that fits your mood.'), 'A tense, well-rated crime thriller that fits your mood.');
+  assert.equal(validateExplanation('<think>reasoning</think> A tense thriller for tonight.'), null);
+  assert.equal(validateExplanation('A 1999 crime thriller that fits your mood.', { year: 1995 }), null);
+  assert.equal(validateExplanation('A 1995 crime thriller that fits your mood.', { year: 1995 }), 'A 1995 crime thriller that fits your mood.');
   assert.equal(validateExplanation(''), null);
   assert.equal(validateExplanation('Too short.'), null);
   assert.equal(validateExplanation('word '.repeat(MAX_WORDS + 1)), null);

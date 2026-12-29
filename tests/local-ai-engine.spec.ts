@@ -167,15 +167,15 @@ test.describe('local AI engine (real decision code, injected environment)', () =
     expect(r.outcome).toBe('passed-fallback');
     expect(r.attempts.filter((a) => !a.ok)).toHaveLength(1);
     expect(r.attempts[0]).toMatchObject({ key: first.key, ok: false, stage: 'initialization' });
-    expect(r.model?.family).toBe('smollm2-135m');
+    expect(r.model?.family).toBe('gemma-3-270m');
     expect(r.recommendation?.mode).toBe('fastest');
-    expect(r.recommendation?.message).toMatch(/could not start\. We recommend Fastest \(SmolLM2-135M\) on this device\./);
+    expect(r.recommendation?.message).toMatch(/could not start\. We recommend Fastest \(Gemma-3-270M\) on this device\./);
   });
 
   test('ineligible models are never attempted (constrained device, Best quality)', async () => {
     const h = harness({ resources: weak });
     await h.run(load('best'));
-    expect(h.calls.pipeline.every((repo) => repo !== MODELS['qwen2.5-0.5b'].repo)).toBe(true);
+    expect(h.calls.pipeline.every((repo) => repo !== MODELS['qwen3-0.6b'].repo)).toBe(true);
     expect(result(h.posts.at(-1)!).eligible.join(' ')).not.toMatch(/Qwen/);
   });
 
@@ -290,8 +290,8 @@ test.describe('local AI engine: integrity end-to-end', () => {
   function manifestFor135(bytes: Uint8Array): ManifestFileShape {
     const sha = createHash('sha256').update(bytes).digest('hex');
     const files = [{ path: 'onnx/model.onnx', size: bytes.length, sha256: sha }];
-    const m = MODELS['smollm2-135m'] as unknown as { repo: string; revision: string };
-    return { schema: 1, generatedAt: 't', models: { 'smollm2-135m': { repo: m.repo, revision: m.revision, dtypes: { q4f16: { files }, q8: { files } } } } } as unknown as ManifestFileShape;
+    const m = MODELS['gemma-3-270m'] as unknown as { repo: string; revision: string };
+    return { schema: 1, generatedAt: 't', models: { 'gemma-3-270m': { repo: m.repo, revision: m.revision, dtypes: { q4f16: { files }, q8: { files } } } } } as unknown as ManifestFileShape;
   }
 
   test('healthy bytes matching the manifest end Verified; the same file with a flipped byte does not', async () => {
@@ -302,7 +302,7 @@ test.describe('local AI engine: integrity end-to-end', () => {
   });
 
   test('mismatching bytes fail the candidate at the integrity stage (and a swallowed stream error still fails closed)', async () => {
-    const m = MODELS['smollm2-135m'] as unknown as { repo: string; revision: string };
+    const m = MODELS['gemma-3-270m'] as unknown as { repo: string; revision: string };
     const wrongManifest = manifestFor135(new Uint8Array([1, 2, 3])); // does not match what is served
     for (const behaviour of ['bad-bytes', 'swallow-bad-bytes', 'ok'] as const) {
       const h = harness({ manifest: wrongManifest, behaviour: { [m.repo]: behaviour } });
@@ -315,15 +315,15 @@ test.describe('local AI engine: integrity end-to-end', () => {
   });
 
   test('a mismatch moves on to the next eligible candidate instead of reporting the bad model ready', async () => {
-    const m = MODELS['smollm2-135m'] as unknown as { repo: string };
-    // Only 135M has a (deliberately wrong) manifest; the other families have none.
+    const m = MODELS['gemma-3-270m'] as unknown as { repo: string };
+    // Only 270M has a (deliberately wrong) manifest; the other families have none.
     const h = harness({ manifest: manifestFor135(new Uint8Array([9, 9, 9])), behaviour: { [m.repo]: 'ok' } });
     const r = result(await h.run(load('fastest')));
     const failed = r.attempts.filter((a) => !a.ok);
     expect(failed.length).toBeGreaterThanOrEqual(1);
     expect(failed.every((a) => a.stage === 'integrity' && a.kind === 'integrity')).toBe(true);
     expect(r.outcome).toBe('passed-fallback');
-    expect(r.model?.family).not.toBe('smollm2-135m'); // the bad model was never reported ready
+    expect(r.model?.family).not.toBe('gemma-3-270m'); // the bad model was never reported ready
     expect(r.integrity?.state).toBe('not-verified'); // and the fallback is honest about having no manifest
   });
 });

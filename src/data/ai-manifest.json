@@ -1,38 +1,38 @@
 {
   "schema": 1,
-  "generatedAt": "2026-10-30T15:20:45.820Z",
+  "generatedAt": "2026-12-29T13:04:37.363Z",
   "note": "Generated from the pinned upstream revisions by `npm run ai:manifest`. Verify with `npm run ai:manifest:check`; review the diff before committing. Missing, extra or mismatch files are reported as Not yet verified / Verification failed, never assumed valid.",
   "models": {
-    "qwen2.5-0.5b": {
-      "repo": "onnx-community/Qwen2.5-0.5B-Instruct",
-      "revision": "516c8d04add8a80c5228f32102b57953b8d421a9",
+    "qwen3-0.6b": {
+      "repo": "onnx-community/Qwen3-0.6B-ONNX",
+      "revision": "79346d370dfae34801d26993fda9ae2372900fd0",
       "dtypes": {
         "q4f16": {
           "files": [
             {
               "path": "config.json",
-              "size": 678,
-              "sha256": "777e01f0fbb3346eb229cb6fb278ed6533c1e4dcb9ebf4bed0f6e94ef17fa1b5"
+              "size": 912,
+              "sha256": "8a04114ba59cc42b47d804d35d1d5c61d746ae4634f41f796768c6e302d39b9e"
             },
             {
               "path": "generation_config.json",
-              "size": 242,
-              "sha256": "f7e7ce458658b2d40d9eb213b91b77a8bf698845ab89360976722d7ac46928a3"
+              "size": 219,
+              "sha256": "9e9e031ae8bca36eefcdcdd0b35d83c61baa01e31d68d5f5a961c9ca1a4b95bf"
             },
             {
               "path": "tokenizer.json",
-              "size": 7031673,
-              "sha256": "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"
+              "size": 9117040,
+              "sha256": "e7a95fce95bf5b0946d0ddb3f9d7caa030b7e850bbe92b0edb26bcf563e9f3d5"
             },
             {
               "path": "tokenizer_config.json",
-              "size": 7306,
-              "sha256": "7e88129d9769a0b14b1587a7d5e829fe93ac0e1511636471fdfc0811951418e6"
+              "size": 10369,
+              "sha256": "7c5194eecfd95a4dcbd6b4b502af785d2541fd65a388d1cae7ad43693c67b802"
             },
             {
               "path": "onnx/model_q4f16.onnx",
-              "size": 483003582,
-              "sha256": "b11c1dd99efd57e6c6e5bc4443a019931a5fbd5dd500d48644d8225f5ce0b2cb"
+              "size": 569789750,
+              "sha256": "9e33a5911974174761d0dfdcc0bec975d9c45af0eae5e9eb647b8ba9442a8f91"
             }
           ]
         },
@@ -40,63 +40,68 @@
           "files": [
             {
               "path": "config.json",
-              "size": 678,
-              "sha256": "777e01f0fbb3346eb229cb6fb278ed6533c1e4dcb9ebf4bed0f6e94ef17fa1b5"
+              "size": 912,
+              "sha256": "8a04114ba59cc42b47d804d35d1d5c61d746ae4634f41f796768c6e302d39b9e"
             },
             {
               "path": "generation_config.json",
-              "size": 242,
-              "sha256": "f7e7ce458658b2d40d9eb213b91b77a8bf698845ab89360976722d7ac46928a3"
+              "size": 219,
+              "sha256": "9e9e031ae8bca36eefcdcdd0b35d83c61baa01e31d68d5f5a961c9ca1a4b95bf"
             },
             {
               "path": "tokenizer.json",
-              "size": 7031673,
-              "sha256": "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"
+              "size": 9117040,
+              "sha256": "e7a95fce95bf5b0946d0ddb3f9d7caa030b7e850bbe92b0edb26bcf563e9f3d5"
             },
             {
               "path": "tokenizer_config.json",
-              "size": 7306,
-              "sha256": "7e88129d9769a0b14b1587a7d5e829fe93ac0e1511636471fdfc0811951418e6"
+              "size": 10369,
+              "sha256": "7c5194eecfd95a4dcbd6b4b502af785d2541fd65a388d1cae7ad43693c67b802"
             },
             {
               "path": "onnx/model_quantized.onnx",
-              "size": 512096557,
-              "sha256": "41834041ab1b29eff9fc592f1a29a1844133aea35832ea9fa91682be13016100"
+              "size": 617687575,
+              "sha256": "ccf8734e59fdf7475b2dc0c117005e267a3a08342c1d951e0a79f0bce57bf62a"
             }
           ]
         }
       }
     },
-    "smollm2-360m": {
-      "repo": "onnx-community/SmolLM2-360M-Instruct-ONNX",
-      "revision": "fe7c7db4c8921c9e3fa1c65cfd296fb3b1b1a8f9",
+    "lfm2.5-350m": {
+      "repo": "onnx-community/LFM2.5-350M-ONNX",
+      "revision": "7dd4999565b0342c381ba90a3d8fc467d6df19c4",
       "dtypes": {
         "q4f16": {
           "files": [
             {
               "path": "config.json",
-              "size": 961,
-              "sha256": "74c6493e7352434a031c0e2bd55a015ef90ac25d549ca1dcc7972a6731459456"
+              "size": 1443,
+              "sha256": "544d8d604bacf4cb89383c49c9a54621afa26a6741f3f55fd8b840ca1d640419"
             },
             {
               "path": "generation_config.json",
-              "size": 132,
-              "sha256": "3a6555a034b32bf2fc6d35cc16207dc95c8af520b2d45febe48a1ad6cb46ff63"
+              "size": 136,
+              "sha256": "94bfac0e1c207691baf4e172389a8efb114f8b60eb3a5c07a2f418aefa8f8bb6"
             },
             {
               "path": "tokenizer.json",
-              "size": 3522656,
-              "sha256": "7d27c493c729a66ecefc837280b05d948b1ed50d130eebdbf911b1b36cf38ed7"
+              "size": 3297793,
+              "sha256": "29d43b4be8e8a896fefd7cd836ca6d6b4eedd249f823866ce0453b368e646f49"
             },
             {
               "path": "tokenizer_config.json",
-              "size": 3794,
-              "sha256": "7b85619980209ca801effcd87e5df7084a21abc3d8b8d27003a6b4ffcce170ef"
+              "size": 3825,
+              "sha256": "e70cd070c2696bf1b0f1ad303c34502753670cca6f844637821cb1c37e6bea8d"
             },
             {
               "path": "onnx/model_q4f16.onnx",
-              "size": 272353302,
-              "sha256": "ce4a145ce32435411a296289d93b2c33334e6876ffba05373c9aa829c28e2026"
+              "size": 182827,
+              "sha256": "3012c28a119828561c90196331435d91c43c1a6ab4898ac79715585fff1dff85"
+            },
+            {
+              "path": "onnx/model_q4f16.onnx_data",
+              "size": 254965760,
+              "sha256": "9256ecd417b801b441d926ebe5ead4ebf50ac1a5a0f8f7914cf60d9d6452ef69"
             }
           ]
         },
@@ -104,63 +109,73 @@
           "files": [
             {
               "path": "config.json",
-              "size": 961,
-              "sha256": "74c6493e7352434a031c0e2bd55a015ef90ac25d549ca1dcc7972a6731459456"
+              "size": 1443,
+              "sha256": "544d8d604bacf4cb89383c49c9a54621afa26a6741f3f55fd8b840ca1d640419"
             },
             {
               "path": "generation_config.json",
-              "size": 132,
-              "sha256": "3a6555a034b32bf2fc6d35cc16207dc95c8af520b2d45febe48a1ad6cb46ff63"
+              "size": 136,
+              "sha256": "94bfac0e1c207691baf4e172389a8efb114f8b60eb3a5c07a2f418aefa8f8bb6"
             },
             {
               "path": "tokenizer.json",
-              "size": 3522656,
-              "sha256": "7d27c493c729a66ecefc837280b05d948b1ed50d130eebdbf911b1b36cf38ed7"
+              "size": 3297793,
+              "sha256": "29d43b4be8e8a896fefd7cd836ca6d6b4eedd249f823866ce0453b368e646f49"
             },
             {
               "path": "tokenizer_config.json",
-              "size": 3794,
-              "sha256": "7b85619980209ca801effcd87e5df7084a21abc3d8b8d27003a6b4ffcce170ef"
+              "size": 3825,
+              "sha256": "e70cd070c2696bf1b0f1ad303c34502753670cca6f844637821cb1c37e6bea8d"
             },
             {
               "path": "onnx/model_quantized.onnx",
-              "size": 363115149,
-              "sha256": "5ee6c8dc6791050d8779687a16c8167643a234e00ea41e06a92e05f88003dbb3"
+              "size": 185941,
+              "sha256": "bb7d0a2b14c7ffc8031d306e7d4dacb88f14070082c5708b673afe05013adde3"
+            },
+            {
+              "path": "onnx/model_quantized.onnx_data",
+              "size": 509931520,
+              "sha256": "6a37d3df8609169f802eb7ca3b8d19669bf9367f292ab46696c84bbe3b19cbd9"
             }
           ]
         }
       }
     },
-    "smollm2-135m": {
-      "repo": "onnx-community/SmolLM2-135M-Instruct-ONNX",
-      "revision": "b8a5c0f183b78c55955a5364f610c36668b5e681",
+    "gemma-3-270m": {
+      "repo": "onnx-community/gemma-3-270m-it-ONNX",
+      "revision": "2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0",
       "dtypes": {
         "q4f16": {
           "files": [
             {
               "path": "config.json",
-              "size": 976,
-              "sha256": "88f5d2bbac13e61d28787184fa1aa13b7f81f7bda7c3869ece8a8930c27cc5ed"
+              "size": 1652,
+              "sha256": "6b1ee5234edd196d26707b7b3f612cf6290bdd98aba4f0c5654fffbc0008287a"
             },
             {
               "path": "generation_config.json",
-              "size": 132,
-              "sha256": "3a6555a034b32bf2fc6d35cc16207dc95c8af520b2d45febe48a1ad6cb46ff63"
+              "size": 202,
+              "sha256": "94ef2242d98a6d0fd8bf6c71206b459f2fef81729f773ee37015d64b7cc11632"
             },
             {
               "path": "tokenizer.json",
-              "size": 3522656,
-              "sha256": "7d27c493c729a66ecefc837280b05d948b1ed50d130eebdbf911b1b36cf38ed7"
+              "size": 20323013,
+              "sha256": "55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8"
             },
             {
               "path": "tokenizer_config.json",
-              "size": 3794,
-              "sha256": "7b85619980209ca801effcd87e5df7084a21abc3d8b8d27003a6b4ffcce170ef"
+              "size": 2313,
+              "sha256": "8ae5c9297e0ca85077c0f4952f85251b4773af7abc4673b62b54bc0b609a9667"
             },
             {
               "path": "onnx/model_q4f16.onnx",
-              "size": 117266133,
-              "sha256": "662d0a9d8d5d56e3746a5bf3b3ede96bd2d4d3594d9b2e282baebd4f34cf3589"
+              "size": 330717,
+              "sha256": "01d620bf3c2c1d5b843a5c92a4456ce1f4c63f6ceb814da26a3420e8aad2b4a4"
+            },
+            {
+              "path": "onnx/model_q4f16.onnx_data",
+              "size": 272626176,
+              "sha256": "23088037c5972441c6a6033f5fdcca41c96bfea9b0bf7e1abd6038ba42e45287"
             }
           ]
         },
@@ -168,28 +183,33 @@
           "files": [
             {
               "path": "config.json",
-              "size": 976,
-              "sha256": "88f5d2bbac13e61d28787184fa1aa13b7f81f7bda7c3869ece8a8930c27cc5ed"
+              "size": 1652,
+              "sha256": "6b1ee5234edd196d26707b7b3f612cf6290bdd98aba4f0c5654fffbc0008287a"
             },
             {
               "path": "generation_config.json",
-              "size": 132,
-              "sha256": "3a6555a034b32bf2fc6d35cc16207dc95c8af520b2d45febe48a1ad6cb46ff63"
+              "size": 202,
+              "sha256": "94ef2242d98a6d0fd8bf6c71206b459f2fef81729f773ee37015d64b7cc11632"
             },
             {
               "path": "tokenizer.json",
-              "size": 3522656,
-              "sha256": "7d27c493c729a66ecefc837280b05d948b1ed50d130eebdbf911b1b36cf38ed7"
+              "size": 20323013,
+              "sha256": "55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8"
             },
             {
               "path": "tokenizer_config.json",
-              "size": 3794,
-              "sha256": "7b85619980209ca801effcd87e5df7084a21abc3d8b8d27003a6b4ffcce170ef"
+              "size": 2313,
+              "sha256": "8ae5c9297e0ca85077c0f4952f85251b4773af7abc4673b62b54bc0b609a9667"
             },
             {
               "path": "onnx/model_quantized.onnx",
-              "size": 135658354,
-              "sha256": "0fab87142e3eb1fcacb881f8282e7473e62ad66920c347b81f088da6fda2da37"
+              "size": 246276,
+              "sha256": "d3adc9c1ac5d18f616b30b2a31da256530fdeee688426e6e852d3ccf47b867c8"
+            },
+            {
+              "path": "onnx/model_quantized.onnx_data",
+              "size": 545028608,
+              "sha256": "7ea038442b555b1782786da8be96d2805f04b7b94b21e553f6eda74e7d62bfff"
             }
           ]
         }
