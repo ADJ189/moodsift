@@ -146,14 +146,26 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr) 268px;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 
+.stg-shell:not(.drill-in) .stg-main-col,
+.stg-shell:not(.drill-in) .stg-preview-col {
+  display: none;
+}
+
+.stg-shell.drill-in .stg-grid {
+  grid-template-columns: minmax(0, 1fr) 268px;
+}
+
+.stg-shell.drill-in .stg-nav-col {
+  display: none;
+}
+
 .stg-nav-col {
-  border-right: 1px solid var(--border);
   overflow-y: auto;
-  padding: var(--space-3);
+  padding: var(--space-5) var(--space-6);
   background: var(--bg-0);
 }
 
@@ -164,6 +176,10 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+}
+
+.stg-shell.drill-in .stg-main-col {
+  animation: stg-drill-in 210ms var(--ease-smooth) both;
 }
 
 .stg-section-head {
@@ -227,10 +243,13 @@
 }
 
 .stg-back-btn {
-  display: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding-right: var(--space-2);
+  font-weight: 500;
 }
 
-:root[data-motion='off'] .stg-nav-indicator,
 :root[data-motion='off'] .stg-section-stage,
 :root[data-motion='off'] .stg-item-wrap.pulse-arrive,
 :root[data-motion='off'] .stg-main-col {
@@ -239,7 +258,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stg-nav-indicator,
   .stg-section-stage,
   .stg-item-wrap.pulse-arrive,
   .stg-main-col {
@@ -248,9 +266,9 @@
   }
 }
 
-@media (max-width: 1020px) {
-  .stg-grid {
-    grid-template-columns: 260px minmax(0, 1fr);
+@media (max-width: 960px) {
+  .stg-shell.drill-in .stg-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .stg-preview-col {
     display: none;
@@ -272,24 +290,14 @@
     padding: var(--space-3) var(--space-4);
     gap: var(--space-2);
   }
-  .stg-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .stg-shell:not(.drill-in) .stg-main-col {
-    display: none;
-  }
-  .stg-shell.drill-in .stg-nav-col {
-    display: none;
+  .stg-nav-col {
+    padding: var(--space-4);
   }
   .stg-shell.drill-in .stg-main-col {
     padding: var(--space-4);
-    animation: stg-drill-in 200ms var(--ease-smooth) both;
   }
-  .stg-shell.drill-in .stg-back-btn {
-    display: inline-flex;
+  .stg-back-btn {
     min-height: 44px;
-    align-items: center;
-    padding-right: var(--space-2);
   }
   .stg-footer {
     flex-wrap: wrap;

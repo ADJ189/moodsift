@@ -170,3 +170,9 @@ test('deferred Jellyfin routes stay absent from router', () => {
   assert.equal(routerSrc.includes("'/library'"), false, '/library route must remain removed');
   assert.equal(routerSrc.includes("'/collections'"), false, '/collections route must remain removed');
 });
+
+test('CI & schema hygiene: duplicate matrix spec absent, graphite default in schema', () => {
+  assert.equal(existsSync(resolve(ROOT, 'tests/local-ai-matrix.spec.ts')), false, 'duplicate local-ai-matrix.spec.ts must stay deleted');
+  const schemaSrc = read('src/lib/settings-schema.ts');
+  assert.ok(schemaSrc.includes("defaultValue: 'graphite'"), 'settings-schema palette default must match Cinema Graphite');
+});
