@@ -102,8 +102,25 @@ test('M-07: sanitizeErrorEvent handles malformed exception values and strips sig
   assert.equal(clean.exception?.values?.[0]?.value, '[path]');
 });
 
-test('isLocalPreviewHostname recognizes localhost and LAN dev hosts', () => {
+test('isLocalPreviewHostname recognizes localhost, loopback, IPv4-mapped IPv6, and LAN dev hosts', () => {
   assert.equal(isLocalPreviewHostname('localhost'), true);
+  assert.equal(isLocalPreviewHostname('LOCALHOST'), true);
+  assert.equal(isLocalPreviewHostname('moodsift.local'), true);
+  assert.equal(isLocalPreviewHostname('0.0.0.0'), true);
   assert.equal(isLocalPreviewHostname('127.0.0.1'), true);
+  assert.equal(isLocalPreviewHostname('127.0.0.2'), true);
+  assert.equal(isLocalPreviewHostname('::1'), true);
+  assert.equal(isLocalPreviewHostname('[::1]'), true);
+  assert.equal(isLocalPreviewHostname('::ffff:127.0.0.1'), true);
+  assert.equal(isLocalPreviewHostname('[::ffff:127.0.0.1]'), true);
+  assert.equal(isLocalPreviewHostname('[::ffff:7f00:1]'), true);
+  assert.equal(isLocalPreviewHostname('::ffff:c0a8:0105'), true);
+  assert.equal(isLocalPreviewHostname('10.1.2.3'), true);
+  assert.equal(isLocalPreviewHostname('172.16.0.1'), true);
+  assert.equal(isLocalPreviewHostname('172.31.255.255'), true);
+  assert.equal(isLocalPreviewHostname('192.168.1.5'), true);
+  assert.equal(isLocalPreviewHostname('172.32.0.1'), false);
   assert.equal(isLocalPreviewHostname('moodsift.adj189.workers.dev'), false);
+  assert.equal(isLocalPreviewHostname('example.com'), false);
+  assert.equal(isLocalPreviewHostname(''), false);
 });

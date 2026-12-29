@@ -6,6 +6,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { evaluateHoldout } from '../../src/lib/taste/eval.ts';
+import {
+  blendV3Score,
+  buildEmbeddingText,
+  buildProfileVector,
+  cosineBatchTs,
+  EMBEDDING_MODEL,
+  explainNearestLiked,
+} from '../../src/lib/taste/embeddings.ts';
 import { bayesianQuality, extractExpandedGenres } from '../../src/lib/taste/features.ts';
 import { calibrateMatchV2, rankCandidatesV2, seededHash } from '../../src/lib/taste/reference-v2.ts';
 import { runShadowComparison } from '../../src/lib/taste/shadow.ts';
@@ -116,9 +124,32 @@ test('Shadow mode comparator: v1/v2 holdout metrics and explicit fallback toggle
   assert.equal(shadowAuto.activeEngine, shadowAuto.v2BeatsV1 ? 'v2' : 'v1');
   assert.ok(shadowAuto.overlapAtK >= 0 && shadowAuto.overlapAtK <= 1);
   assert.ok(shadowAuto.v2Holdout.ndcgAtK >= 0);
+
+  // Strict holdout gate: insufficient ratings (< 4 evaluated) must NOT auto-promote v2.
+  const few = runShadowComparison(pool, { quiz: { mood: 'scifi', era: 'any' }, ratings: ratings.slice(0, 3) }, 'auto', 10);
+  assert.equal(few.v2BeatsV1, false, 'fewer than 4 evaluated ratings must not promote v2');
+  assert.equal(few.activeEngine, 'v1', 'auto mode must keep v1 when holdout is insufficient');
 });
 
-test('Rust WASM parity & SHA-256 verification: ABI v3 scalars, batch scoring, and fuzzy search match TS', async () => {
+test('Taste Engine v3 embeddings helpers: text, profile vector, explanation, and blend', () => {
+  assert.match(EMBEDDING_MODEL.revision, /^[0-9a-f]{40}$/);
+  assert.equal(EMBEDDING_MODEL.dims, 384);
+  const text = buildEmbeddingText({ key: 'movie:1', title: 'Heat', genres: ['crime', 'thriller'], keywords: ['heist'], overview: 'LA bank robbery.' });
+  assert.ok(text.includes('Heat') && text.includes('heist'));
+  const liked = [
+    { key: 'movie:1', title: 'Heat', rating: 5, vector: new Float32Array([1, 0, 0]) },
+    { key: 'movie:2', title: 'Zodiac', rating: 4, vector: new Float32Array([0.8, 0.2, 0]) },
+    { key: 'movie:3', title: 'Skipped', rating: 2, vector: new Float32Array([0, 0, 1]) },
+  ];
+  const profile = buildProfileVector(liked, 3);
+  assert.ok(profile !== null && profile[0]! > profile[1]! && profile[2] === 0);
+  const reasons = explainNearestLiked(new Float32Array([0.95, 0.05, 0]), liked);
+  assert.equal(reasons.length, 1);
+  assert.ok(reasons[0]!.includes('Heat') && reasons[0]!.includes('Zodiac'));
+  assert.ok(Math.abs(blendV3Score(0.8, 0.4, 0.25) - 0.7) < 1e-12);
+});
+
+test('Rust WASM parity & SHA-256 verification: ABI v4 scalars, batch scoring, 384-d cosine, and fuzzy search match TS', async () => {
   const wasmPath = resolve(ROOT, 'public/wasm/moodsift_core.wasm');
   const wasmBytes = new Uint8Array(readFileSync(wasmPath));
 
@@ -141,8 +172,9 @@ test('Rust WASM parity & SHA-256 verification: ABI v3 scalars, batch scoring, an
     moodsift_score_batch(
       n: number, d: number, mp: number, sp: number, pp: number, conf: number, qp: number, bp: number, op: number
     ): void;
+    moodsift_cosine_batch(n: number, d: number, mp: number, qp: number, op: number): void;
   };
-  assert.equal(ex.moodsift_abi_version(), 3);
+  assert.equal(ex.moodsift_abi_version(), 4);
 
   for (const s of [-5, -1, 0, 0.2, 0.5, 1.0, 3.0, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(ex.moodsift_calibrate_match(s), calibrateMatchV2(s), `calibration mismatch for ${s}`);
@@ -201,6 +233,37 @@ test('Rust WASM parity & SHA-256 verification: ABI v3 scalars, batch scoring, an
     ex.moodsift_free(pp, profile.byteLength);
     ex.moodsift_free(sp, session.byteLength);
     ex.moodsift_free(mp, matrix.byteLength);
+  }
+
+  // 384-d cosine batch parity (Taste v3 bge-small-en-v1.5 dimensions > old 256 limit)
+  const dims = 384;
+  const nItems = 3;
+  const embMatrix = new Float64Array(nItems * dims);
+  const embQuery = new Float64Array(dims);
+  for (let d = 0; d < dims; d++) {
+    embQuery[d] = Math.sin(d * 0.13);
+    embMatrix[d] = Math.sin(d * 0.13); // identical -> 1.0
+    embMatrix[dims + d] = -Math.sin(d * 0.13); // opposite -> -1.0
+    embMatrix[2 * dims + d] = Math.cos(d * 0.27); // mixed
+  }
+  const tsCos = cosineBatchTs(nItems, dims, embMatrix, embQuery);
+  const emp = ex.moodsift_alloc(embMatrix.byteLength);
+  const eqp = ex.moodsift_alloc(embQuery.byteLength);
+  const eop = ex.moodsift_alloc(nItems * 8);
+  try {
+    new Float64Array(ex.memory.buffer, emp, embMatrix.length).set(embMatrix);
+    new Float64Array(ex.memory.buffer, eqp, embQuery.length).set(embQuery);
+    ex.moodsift_cosine_batch(nItems, dims, emp, eqp, eop);
+    const wasmCos = new Float64Array(ex.memory.buffer, eop, nItems);
+    assert.ok(Math.abs(wasmCos[0]! - 1.0) < 1e-12);
+    assert.ok(Math.abs(wasmCos[1]! + 1.0) < 1e-12);
+    for (let i = 0; i < nItems; i++) {
+      assert.ok(Math.abs(wasmCos[i]! - tsCos[i]!) < 1e-12, `384-d cosine mismatch at ${i}`);
+    }
+  } finally {
+    ex.moodsift_free(eop, nItems * 8);
+    ex.moodsift_free(eqp, embQuery.byteLength);
+    ex.moodsift_free(emp, embMatrix.byteLength);
   }
 
   assert.equal(seededHash(42, 'movie:123'), seededHash(42, 'movie:123'));
