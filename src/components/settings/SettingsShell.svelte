@@ -28,8 +28,7 @@
   let dialogEl = $state<HTMLElement | null>(null);
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let mainColEl = $state<HTMLElement | null>(null);
-  // Full Concept 2 card index on both desktop and mobile; deep links jump straight in.
-  let drillIn = $state(uiState.settingsInitial !== 'appearance');
+  let mobileDrillIn = $state(uiState.settingsInitial !== 'appearance');
   let pulseTimer: number | null = null;
 
   let aiModeState = $state<AiMode>(getAiMode());
@@ -85,8 +84,8 @@
       searchActiveIdx = 0;
       return;
     }
-    if (drillIn) {
-      drillIn = false;
+    if (mobileDrillIn && typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches) {
+      mobileDrillIn = false;
       return;
     }
     close();
@@ -94,7 +93,7 @@
 
   function selectSection(id: SettingsSectionId, fromKeyboard = false) {
     activeSection = id;
-    if (!fromKeyboard) drillIn = true;
+    if (!fromKeyboard) mobileDrillIn = true;
     searchQuery = '';
     searchActiveIdx = 0;
   }
@@ -147,18 +146,6 @@
       e.preventDefault();
       e.stopPropagation();
       handleEscape();
-      return;
-    }
-    // Type-to-search inside Settings when focus is on navigation/shell chrome.
-    if (
-      !e.metaKey &&
-      !e.ctrlKey &&
-      !e.altKey &&
-      e.key.length === 1 &&
-      /[a-z0-9]/i.test(e.key) &&
-      !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement | null)?.tagName ?? '')
-    ) {
-      searchInputEl?.focus();
     }
   }
 
@@ -203,15 +190,15 @@
 >
   <div
     bind:this={dialogEl}
-    class={['stg-shell', drillIn && 'drill-in']}
+    class={['stg-shell', mobileDrillIn && 'drill-in']}
     role="dialog"
     aria-modal="true"
     aria-labelledby="stg-title"
   >
     <header class="stg-header">
       <div class="stg-header-left">
-        {#if drillIn}
-          <button type="button" class="btn-text stg-back-btn" onclick={() => (drillIn = false)}>
+        {#if mobileDrillIn}
+          <button type="button" class="btn-text stg-back-btn" onclick={() => (mobileDrillIn = false)}>
             ← Sections
           </button>
         {/if}

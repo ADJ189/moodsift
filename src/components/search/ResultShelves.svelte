@@ -1,9 +1,10 @@
 <script lang="ts">
   import { keyOf } from '../../lib/media-key';
   import { highlightMatchRanges } from '../../lib/search-highlight';
-  import { personImageUrl, posterUrl } from '../../lib/tmdb';
-  import type { CatalogItem, PersonSummary } from '../../lib/types';
+  import { backdropUrl, personImageUrl, posterUrl } from '../../lib/tmdb';
+  import type { CatalogItem, PersonSummary, RatingValue } from '../../lib/types';
   import PosterImage from '../ui/PosterImage.svelte';
+  import StarRating from '../ui/StarRating.svelte';
 
   let {
     titles = [],
@@ -11,32 +12,52 @@
     localMatches = [],
     heroTitle = null,
     highlightQuery = '',
+    ratingsByKey = {},
     onSelectTitle,
     onSelectPerson,
+    onRateTitle,
   }: {
     titles: CatalogItem[];
     people: PersonSummary[];
     localMatches?: CatalogItem[];
     heroTitle?: CatalogItem | null;
     highlightQuery?: string;
+    ratingsByKey?: Record<string, RatingValue | undefined>;
     onSelectTitle: (item: CatalogItem) => void;
     onSelectPerson: (person: PersonSummary) => void;
+    onRateTitle?: (item: CatalogItem, value: RatingValue) => void;
   } = $props();
+
+  const heroBackdrop = $derived(heroTitle ? backdropUrl(heroTitle.backdropPath) : null);
+  const shelfTitles = $derived(
+    heroTitle ? titles.filter((t) => keyOf(t) !== keyOf(heroTitle)) : titles
+  );
 </script>
 
 <div id="search-stage-results" class="search-shelves">
   {#if heroTitle}
-    <section class="search-exact-hero" aria-label="Exact match">
-      <button type="button" class="search-hero-card search-focus-tile" onclick={() => onSelectTitle(heroTitle)}>
-        <div class="search-hero-poster">
-          <PosterImage src={posterUrl(heroTitle.posterPath, 'md')} alt="" fallbackText={heroTitle.title} />
-        </div>
-        <div class="search-hero-body">
-          <span class="search-hero-badge">Top match</span>
+    <section
+      class="search-top-shelf"
+      aria-label="Top result"
+      style={heroBackdrop ? `--shelf-bg: url('${heroBackdrop}')` : undefined}
+    >
+      <div class="search-top-shelf-inner">
+        <button
+          type="button"
+          class="search-top-shelf-poster search-focus-tile"
+          onclick={() => onSelectTitle(heroTitle)}
+          aria-label={`Open details for ${heroTitle.title}`}
+        >
+          <PosterImage src={posterUrl(heroTitle.posterPath, 'md')} alt="" fallbackText={heroTitle.title} eager={true} />
+        </button>
+        <div class="search-top-shelf-body">
+          <span class="search-hero-badge">Top shelf</span>
           <h3>
-            {#each highlightMatchRanges(heroTitle.title, highlightQuery) as seg, si (si)}
-              {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
-            {/each}
+            <button type="button" class="search-hero-title-btn" onclick={() => onSelectTitle(heroTitle)}>
+              {#each highlightMatchRanges(heroTitle.title, highlightQuery) as seg, si (si)}
+                {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
+              {/each}
+            </button>
           </h3>
           <p class="search-hero-meta">
             {heroTitle.year || '—'} / {heroTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
@@ -45,8 +66,25 @@
           {#if heroTitle.overview}
             <p class="search-hero-overview">{heroTitle.overview}</p>
           {/if}
+          <div class="search-hero-actions">
+            <button type="button" class="btn btn-primary" onclick={() => onSelectTitle(heroTitle)}>
+              View details
+            </button>
+            {#if onRateTitle}
+              <div class="search-card-rating">
+                <StarRating
+                  value={ratingsByKey[keyOf(heroTitle)] ?? 0}
+                  title={heroTitle.title}
+                  itemKey={keyOf(heroTitle)}
+                  size="sm"
+                  includeTitleInLabel={true}
+                  onRate={(v) => onRateTitle(heroTitle, v)}
+                />
+              </div>
+            {/if}
+          </div>
         </div>
-      </button>
+      </div>
     </section>
   {/if}
 
@@ -55,19 +93,34 @@
       <h3 class="search-shelf-title">In your history &amp; watchlist</h3>
       <div class="search-grid search-momentum-shelf">
         {#each localMatches as item (keyOf(item))}
-          <button type="button" class="result-card search-tile search-focus-tile" onclick={() => onSelectTitle(item)}>
-            <div class="result-poster">
-              <PosterImage src={posterUrl(item.posterPath, 'sm')} alt="" fallbackText={item.title} />
-            </div>
-            <div class="result-meta">
-              <strong>
-                {#each highlightMatchRanges(item.title, highlightQuery) as seg, si (si)}
-                  {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
-                {/each}
-              </strong>
-              <span>{item.year || '—'} / Local match</span>
-            </div>
-          </button>
+          {const k = $derived(keyOf(item))}
+          <article class="result-card search-tile">
+            <button type="button" class="search-tile-main search-focus-tile" onclick={() => onSelectTitle(item)}>
+              <div class="result-poster">
+                <PosterImage src={posterUrl(item.posterPath, 'sm')} alt="" fallbackText={item.title} />
+              </div>
+              <div class="result-meta">
+                <strong>
+                  {#each highlightMatchRanges(item.title, highlightQuery) as seg, si (si)}
+                    {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
+                  {/each}
+                </strong>
+                <span>{item.year || '—'} / Local match</span>
+              </div>
+            </button>
+            {#if onRateTitle}
+              <div class="search-tile-rate">
+                <StarRating
+                  value={ratingsByKey[k] ?? 0}
+                  title={item.title}
+                  itemKey={k}
+                  size="sm"
+                  includeTitleInLabel={true}
+                  onRate={(v) => onRateTitle(item, v)}
+                />
+              </div>
+            {/if}
+          </article>
         {/each}
       </div>
     </section>
@@ -100,27 +153,42 @@
     </section>
   {/if}
 
-  {#if titles.length > 0}
+  {#if shelfTitles.length > 0}
     <section class="search-shelf" aria-label="Movies and TV shows">
       <h3 class="search-shelf-title">Movies &amp; TV Shows ({titles.length})</h3>
       <div class="search-grid">
-        {#each titles as item (keyOf(item))}
-          <button type="button" class="result-card search-tile search-focus-tile" onclick={() => onSelectTitle(item)}>
-            <div class="result-poster">
-              <PosterImage src={posterUrl(item.posterPath, 'md')} alt="" fallbackText={item.title} />
-            </div>
-            <div class="result-meta">
-              <strong>
-                {#each highlightMatchRanges(item.title, highlightQuery) as seg, si (si)}
-                  {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
-                {/each}
-              </strong>
-              <span>
-                {item.year || '—'} · {item.tmdbType === 'tv' ? 'TV' : 'Movie'}
-                {#if item.voteCount > 0} · {item.voteAverage.toFixed(1)}{/if}
-              </span>
-            </div>
-          </button>
+        {#each shelfTitles as item (keyOf(item))}
+          {const k = $derived(keyOf(item))}
+          <article class="result-card search-tile">
+            <button type="button" class="search-tile-main search-focus-tile" onclick={() => onSelectTitle(item)}>
+              <div class="result-poster">
+                <PosterImage src={posterUrl(item.posterPath, 'md')} alt="" fallbackText={item.title} />
+              </div>
+              <div class="result-meta">
+                <strong>
+                  {#each highlightMatchRanges(item.title, highlightQuery) as seg, si (si)}
+                    {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
+                  {/each}
+                </strong>
+                <span>
+                  {item.year || '—'} / {item.tmdbType === 'tv' ? 'TV' : 'Movie'}
+                  {#if item.voteCount > 0} / {item.voteAverage.toFixed(1)}{/if}
+                </span>
+              </div>
+            </button>
+            {#if onRateTitle}
+              <div class="search-tile-rate">
+                <StarRating
+                  value={ratingsByKey[k] ?? 0}
+                  title={item.title}
+                  itemKey={k}
+                  size="sm"
+                  includeTitleInLabel={true}
+                  onRate={(v) => onRateTitle(item, v)}
+                />
+              </div>
+            {/if}
+          </article>
         {/each}
       </div>
     </section>
