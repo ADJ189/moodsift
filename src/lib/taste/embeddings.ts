@@ -3,20 +3,22 @@
 // Pure TypeScript foundation for Taste Engine v3 (local content embeddings).
 // Zero Svelte imports, zero runtime downloads, Node 26 strip-only safe.
 //
-// Uses `Xenova/all-MiniLM-L6-v2` (Apache-2.0, q8 single-file ONNX ~23.0 MB,
-// 384-d unit-normalized vectors) pinned to an exact 40-char commit SHA.
+// Uses `Xenova/bge-small-en-v1.5` (MIT, single-file q8 ONNX ~34.0 MB,
+// 384-d unit-normalized vectors, 512 context tokens — +5.9 MTEB over
+// all-MiniLM-L6-v2) pinned to an exact 40-char commit SHA.
 // Runtime loading stays strictly opt-in behind the same-origin `/models/`
 // SHA-256 relay and is never invoked automatically in Lightweight mode.
 
 export const EMBEDDING_MODEL = {
-  family: 'all-minilm-l6-v2',
-  label: 'all-MiniLM-L6-v2',
-  repo: 'Xenova/all-MiniLM-L6-v2',
-  revision: '751bff37182d3f1213fa05d7196b954e230abad9',
+  family: 'bge-small-en-v1.5',
+  label: 'bge-small-en-v1.5',
+  repo: 'Xenova/bge-small-en-v1.5',
+  revision: 'ea104dacec62c0de699686887e3f920caeb4f3e3',
   dtype: 'q8' as const,
-  approxMb: 23,
+  approxMb: 34,
   dims: 384,
-  license: 'Apache-2.0',
+  maxTokens: 512,
+  license: 'MIT',
 } as const;
 
 export interface EmbeddingSourceItem {
