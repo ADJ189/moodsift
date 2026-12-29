@@ -14,10 +14,11 @@
 // Secrets (`TMDB_TOKEN` or `TMDB_KEY`, optional `OMDB_KEY`) live in Cloudflare
 // Worker Secrets — never baked into the client bundle.
 
-import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
+import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
+import { checkRateLimit, RELAY_LIMITS } from './rate-limit.ts';
 import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
 export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
@@ -75,68 +76,113 @@ function isNullBodyStatus(status: number): boolean {
   return status === 101 || status === 204 || status === 205 || status === 304;
 }
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
+function enforceRateLimit(
+  request: Request,
+  env: Env,
+  rule: (typeof RELAY_LIMITS)[keyof typeof RELAY_LIMITS],
+): Response | null {
+  const result = checkRateLimit(request, rule);
+  if (result.allowed) return null;
+  return jsonError(request, 429, 'rate-limit-exceeded', env, {
+    'Retry-After': String(result.retryAfterSec),
+  });
+}
 
-    if (url.pathname === HEALTH_PATH) {
-      return handleHealth(request, env);
+async function dispatch(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+
+  if (url.pathname === HEALTH_PATH) {
+    return handleHealth(request, env);
+  }
+
+  if (url.pathname.startsWith(TMDB_PREFIX)) {
+    const limited = enforceRateLimit(request, env, RELAY_LIMITS.tmdb);
+    if (limited) return limited;
+    return handleTmdbProxy(request, url, env);
+  }
+
+  if (url.pathname === OMDB_PATH) {
+    const limited = enforceRateLimit(request, env, RELAY_LIMITS.omdb);
+    if (limited) return limited;
+    return handleOmdbProxy(request, url, env);
+  }
+
+  if (url.pathname.startsWith(IMAGE_PREFIX)) {
+    const limited = enforceRateLimit(request, env, RELAY_LIMITS.img);
+    if (limited) return limited;
+    return handleImageProxy(request, url, env);
+  }
+
+  if (url.pathname.startsWith(MODEL_PREFIX)) {
+    if (request.method === 'OPTIONS') {
+      return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
     }
-
-    if (url.pathname.startsWith(TMDB_PREFIX)) {
-      return handleTmdbProxy(request, url, env);
+    const originCheck = checkCorsOrigin(request, env);
+    if (!originCheck.allowed) {
+      return jsonError(request, 403, 'origin-not-allowed', env);
     }
-
-    if (url.pathname === OMDB_PATH) {
-      return handleOmdbProxy(request, url, env);
-    }
-
-    if (url.pathname.startsWith(IMAGE_PREFIX)) {
-      return handleImageProxy(request, url, env);
-    }
-
-    if (url.pathname.startsWith(MODEL_PREFIX)) {
-      if (request.method === 'OPTIONS') {
-        return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
-      }
-      const res = await handleModelProxy(request, url);
-      const headers = new Headers(res.headers);
-      applyCorsHeaders(headers, request, env);
-      return new Response(request.method === 'HEAD' || isNullBodyStatus(res.status) ? null : res.body, {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
-    }
-
-    if (url.pathname.startsWith(WASM_PREFIX) && url.pathname.endsWith('.wasm')) {
-      if (request.method === 'OPTIONS') {
-        return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
-      }
-      const wasmRes = await env.ASSETS.fetch(request);
-      const headers = new Headers(wasmRes.headers);
-      for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
-      if (wasmRes.ok) {
-        headers.set('Content-Type', 'application/wasm');
-        headers.set('Cross-Origin-Resource-Policy', 'same-origin');
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-      }
-      applyCorsHeaders(headers, request, env);
-      return new Response(isNullBodyStatus(wasmRes.status) ? null : wasmRes.body, {
-        status: wasmRes.status,
-        statusText: wasmRes.statusText,
-        headers,
-      });
-    }
-
-    const assetResponse = await env.ASSETS.fetch(request);
-    const headers = new Headers(assetResponse.headers);
-    for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
-    // Fetch Standard forbids passing a non-null body with null-body status codes.
-    return new Response(isNullBodyStatus(assetResponse.status) ? null : assetResponse.body, {
-      status: assetResponse.status,
-      statusText: assetResponse.statusText,
+    const limited = enforceRateLimit(request, env, RELAY_LIMITS.model);
+    if (limited) return limited;
+    const res = await handleModelProxy(request, url);
+    const headers = new Headers(res.headers);
+    applyCorsHeaders(headers, request, env);
+    return new Response(request.method === 'HEAD' || isNullBodyStatus(res.status) ? null : res.body, {
+      status: res.status,
+      statusText: res.statusText,
       headers,
     });
+  }
+
+  // Never serve source maps publicly from static assets (defense-in-depth for H-01).
+  if (url.pathname.toLowerCase().endsWith('.map')) {
+    return new Response(null, {
+      status: 404,
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  if (url.pathname.startsWith(WASM_PREFIX) && url.pathname.endsWith('.wasm')) {
+    if (request.method === 'OPTIONS') {
+      return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+    }
+    const wasmRes = await env.ASSETS.fetch(request);
+    const headers = new Headers(wasmRes.headers);
+    for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+    if (wasmRes.ok) {
+      headers.set('Content-Type', 'application/wasm');
+      headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+    applyCorsHeaders(headers, request, env);
+    return new Response(isNullBodyStatus(wasmRes.status) ? null : wasmRes.body, {
+      status: wasmRes.status,
+      statusText: wasmRes.statusText,
+      headers,
+    });
+  }
+
+  const assetResponse = await env.ASSETS.fetch(request);
+  const headers = new Headers(assetResponse.headers);
+  for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+  // Fetch Standard forbids passing a non-null body with null-body status codes.
+  return new Response(isNullBodyStatus(assetResponse.status) ? null : assetResponse.body, {
+    status: assetResponse.status,
+    statusText: assetResponse.statusText,
+    headers,
+  });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      return await dispatch(request, env);
+    } catch (err) {
+      const name = err instanceof Error ? err.name : 'UnknownError';
+      console.error('Worker dispatch failure:', name);
+      return jsonError(request, 500, 'internal-error', env);
+    }
   },
 };
