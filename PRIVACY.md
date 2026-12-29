@@ -75,10 +75,14 @@ rather than pretending otherwise.
   your browser. Both providers' own policies apply.
   No title data, rating, quiz answer or prompt is ever sent anywhere for
   this — "on-device" is literal, and no cloud AI is used as a fallback.
-  In **Lightweight / data saver** mode (Settings → AI engine) nothing is
+  In **Lightweight / data saver** mode (Settings → AI & Performance) nothing is
   downloaded. The chosen mode is stored in your browser under
   `cinematch-local-ai:v1`. Downloaded model files are verified against
-  the committed manifest's sizes and SHA-256 checksums. **Test on this
+  the committed manifest's sizes and SHA-256 checksums (`Qwen3-0.6B`,
+  `LFM2.5-350M`, and optional Taste v3 `bge-small-en-v1.5` embeddings, all
+  pinned by exact 40-char commit SHA).
+  All fonts (`Space Grotesk`, `Geist`, `Geist Mono`, `Instrument Serif`) are
+  self-hosted SIL OFL 1.1 Fontsource packages — zero runtime font CDN calls. **Test on this
   device** (same tab) checks that the runtime hosts are reachable
   (including `fastly.jsdelivr.net` and `unpkg.com` as fallbacks for the
   WASM runtime files); its copyable report contains device signals and
