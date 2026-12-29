@@ -1089,3 +1089,57 @@
 .chip-exclude {
   border-style: dashed;
 }
+
+.search-hl {
+  background: color-mix(in srgb, var(--violet) 26%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.search-momentum-shelf {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  gap: 14px;
+  padding-bottom: 6px;
+}
+
+.search-momentum-shelf > .search-tile {
+  flex: 0 0 clamp(148px, 42vw, 196px);
+  scroll-snap-align: start;
+}
+
+.search-focus-tile {
+  transition: transform var(--dur-fast) var(--ease-spring), border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.search-focus-tile:hover,
+.search-focus-tile:focus-visible {
+  transform: scale(1.028);
+  border-color: var(--violet);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  z-index: 2;
+}
+
+.search-tile {
+  contain: layout style;
+}
+
+.search-shelf + .search-shelf {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+
+:root[data-motion='off'] .search-focus-tile {
+  transition: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-focus-tile {
+    transition: none !important;
+    transform: none !important;
+  }
+}

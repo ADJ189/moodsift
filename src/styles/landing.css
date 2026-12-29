@@ -138,7 +138,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #0a0714;
+  color: var(--on-accent);
   font-weight: 700;
 }
 

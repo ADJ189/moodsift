@@ -41,6 +41,45 @@ body {
   --glass-shadow: 0 10px 28px rgba(17, 13, 24, 0.10);
 }
 
+/* Cross-browser 4-tier chrome material system:
+   1. Liquid Glass (data-surface='glass'):
+      - Blink Desktop: real optical refraction via backdrop-filter: url(#ms-glass-refract)
+      - Safari/WebKit & Firefox/Gecko: vibrancy frosted glass + dual specular rim
+        (+ element-level filter: url(#ms-glass-refract) on owned hero artwork clone layers)
+      - Blink Mobile: lighter frosted blur without heavy displacement
+   2. Translucent (data-surface='translucent'): calmer soft blur + higher opacity (closer to solid)
+   3. Frosted fallback (default when transparency='standard' and surface='glass' on non-Blink)
+   4. Solid (data-surface='solid', data-transparency='reduced', reduced-transparency, forced-colors) */
+:root[data-surface='translucent'] {
+  --glass-bg: color-mix(in srgb, var(--bg-1) 86%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) 92%, transparent);
+  --glass-border: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  --glass-blur: blur(8px) saturate(118%);
+}
+
+:root[data-theme='light'][data-surface='translucent'] {
+  --glass-bg: color-mix(in srgb, var(--bg-1) 90%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) 94%, transparent);
+}
+
+:root[data-surface='solid'] {
+  --glass-bg: var(--bg-1);
+  --glass-bg-strong: var(--surface);
+  --glass-border: var(--border-strong);
+  --glass-blur: none;
+}
+
+/* Blink Desktop ONLY — avoids Gecko/WebKit @supports(backdrop-filter: url()) silent-fail trap. */
+:root[data-surface='glass'][data-browser-profile='chromium-desktop']:not([data-transparency='reduced']) {
+  --glass-blur: blur(calc(var(--profile-blur-px) * 0.7)) saturate(var(--profile-saturate-pct)) url(#ms-glass-refract);
+}
+
+/* WebKit/Gecko owned-artwork clone-layer optical refraction helper. */
+:root[data-surface='glass']:not([data-transparency='reduced']) .hero-refract-clone {
+  filter: url(#ms-glass-refract);
+  transform: scale(1.06);
+}
+
 /* Reduced Transparency always wins: Liquid Glass turns solid opaque. */
 :root[data-transparency='reduced'] {
   --glass-bg: var(--bg-1);
@@ -49,7 +88,7 @@ body {
   --glass-blur: none;
 }
 
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   :root {
     --glass-bg: var(--bg-1);
     --glass-bg-strong: var(--surface);
@@ -526,10 +565,6 @@ body {
 
   .app-shell-main .screen {
     min-height: calc(100dvh - 54px - 76px);
-  }
-
-  .rating-footer {
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Lift toast above the floating mobile dock */

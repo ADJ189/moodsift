@@ -259,6 +259,12 @@
   animation: toast-in var(--dur-med) var(--ease-spring);
 }
 
+@media (max-width: 860px) {
+  .compare-tray {
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .compare-tray[hidden] {
   display: none;
 }

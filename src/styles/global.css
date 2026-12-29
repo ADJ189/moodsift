@@ -139,7 +139,7 @@ img {
 .btn-primary {
   background: var(--gradient-match);
   background-size: 200% 200%;
-  color: #0a0714;
+  color: var(--on-accent);
   animation: gradient-shift 6s ease infinite;
 }
 

@@ -7,8 +7,8 @@
   justify-content: center;
   padding: 20px;
   background: var(--overlay);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur, blur(6px));
+  -webkit-backdrop-filter: var(--glass-blur, blur(6px));
   animation: overlay-in var(--dur-med) var(--ease-smooth);
 }
 
@@ -181,11 +181,21 @@
     max-height: 92dvh;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     animation: sheet-in var(--motion-standard) var(--ease-smooth);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   @keyframes sheet-in {
     from { transform: translateY(40px); opacity: 0; }
     to { transform: none; opacity: 1; }
   }
+}
+
+.cmd-group-label {
+  padding: 8px 12px 4px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  list-style: none;
 }

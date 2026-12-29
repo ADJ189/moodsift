@@ -216,7 +216,7 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-pill);
-  color: #0a0714;
+  color: var(--on-accent);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 0.875rem;

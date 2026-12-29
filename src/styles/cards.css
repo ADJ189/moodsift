@@ -222,16 +222,15 @@
 }
 
 .result-quick-btn {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  background: rgba(7, 5, 15, 0.55);
+  color: var(--text-on-scrim, #fff);
+  background: var(--scrim-pill, rgba(7, 5, 15, 0.72));
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-pill);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   transition: opacity var(--motion-quick) var(--ease-smooth), transform var(--motion-quick) var(--ease-smooth), background var(--dur-fast);
 }
 
@@ -241,18 +240,17 @@
 }
 
 .result-quick-btn:hover {
-  background: rgba(7, 5, 15, 0.78);
+  background: rgba(7, 5, 15, 0.88);
 }
 
 :root[data-transparency='reduced'] .result-quick-btn {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   background: var(--bg-0);
 }
 
 @media (pointer: coarse) {
   .result-quick-btn {
-    width: 40px;
+    width: 44px;
+    height: 44px;
     height: 40px;
   }
 }
