@@ -199,10 +199,11 @@
     const space = workspaceState.activeSpace;
     const historySignals: RatingSignal[] = isPersonalizationPaused()
       ? []
-      : historyAsCatalogItems().map(({ item, rating, imported }) => ({
+      : historyAsCatalogItems().map(({ item, rating, imported, ratedAt }) => ({
           key: keyOf(item),
           value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
           source: imported ? 'letterboxd' : 'in-app',
+          timestampMs: ratedAt,
         }));
     const sessionRatings: RatingSignal[] = Object.entries(resultRatings).map(([key, value]) => ({
       key,
@@ -834,7 +835,7 @@
                 />
               </div>
               <div class="featured-info">
-                <p class="eyebrow">your top pick</p>
+                <p class="search-hero-badge">Your top pick</p>
                 <h3 class="featured-title">{feat.title} ({feat.year})</h3>
                 <MatchMeter item={feat} size="lg" />
                 {#if feat.matchedTags.length > 0}

@@ -118,7 +118,7 @@
         id: `local-${keyOf(item)}`,
         group: 'Local History',
         label: item.title,
-        hint: `${item.year || '—'} · ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
+        hint: `${item.year || '—'} / ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
         run: () => appState.openInSearch({ kind: 'title', tmdbType: item.tmdbType, id: item.id }),
       }));
   });
@@ -134,7 +134,7 @@
       id: `title-${keyOf(item)}`,
       group: 'Titles',
       label: item.title,
-      hint: `${item.year || '—'} · ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
+      hint: `${item.year || '—'} / ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
       run: () => appState.openInSearch({ kind: 'title', tmdbType: item.tmdbType, id: item.id }),
     }));
 

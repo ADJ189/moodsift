@@ -83,7 +83,7 @@
   </div>
 
   <p class="profile-stats">
-    {stats.ratedCount} title{stats.ratedCount === 1 ? '' : 's'} rated · {stats.watchlistCount} saved
+    {stats.ratedCount} title{stats.ratedCount === 1 ? '' : 's'} rated, {stats.watchlistCount} saved
   </p>
   <p class="profile-note">{persistenceNote}</p>
   <div class="profile-divider"></div>

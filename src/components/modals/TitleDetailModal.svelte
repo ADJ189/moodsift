@@ -113,7 +113,7 @@
       <MatchMeter {item} size="lg" />
       <h2 id={titleId}>{item.title} ({item.year})</h2>
       <p class="modal-meta">
-        {[item.type === 'movie' ? 'Movie' : 'Series', ...item.genres, ...item.vibe].join(' · ')}
+        {[item.type === 'movie' ? 'Movie' : 'Series', ...item.genres, ...item.vibe].join(' / ')}
       </p>
 
       {#if item.matchedTags.length > 0}
@@ -127,15 +127,15 @@
       <p class="modal-ratings">
         <Icon svg={ICON.starFilled} size={13} /> {item.voteAverage.toFixed(1)}/10 TMDB ({item.voteCount.toLocaleString()})
         {#if item.externalRatings?.rottenTomatoes !== undefined}
-          <span class="rating-sep">·</span>
+          <span class="rating-sep">/</span>
           <Icon svg={ICON.tomato} size={13} /> {item.externalRatings.rottenTomatoes}%
         {/if}
         {#if item.externalRatings?.metacritic !== undefined}
-          <span class="rating-sep">·</span>
+          <span class="rating-sep">/</span>
           <Icon svg={ICON.metacritic} size={13} /> {item.externalRatings.metacritic}
         {/if}
         {#if item.externalRatings?.imdbRating !== undefined}
-          <span class="rating-sep">·</span>
+          <span class="rating-sep">/</span>
           <Icon svg={ICON.starFilled} size={13} /> IMDb {item.externalRatings.imdbRating}
         {/if}
       </p>

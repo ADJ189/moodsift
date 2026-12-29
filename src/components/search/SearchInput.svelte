@@ -86,11 +86,14 @@
       onSubmit();
     }}
   >
-    <div class="search-box-wrap">
+    <div class="search-underline-wrap">
+      <span class="search-underline-icon" aria-hidden="true">
+        <Icon svg={ICON.search} size={19} />
+      </span>
       <input
         bind:this={inputEl}
         bind:value
-        class="search-input"
+        class="search-input search-underline-input"
         type="search"
         role="combobox"
         aria-label="Search for a title"
@@ -130,6 +133,16 @@
       </button>
     </div>
   </form>
+
+  {#if !value.trim()}
+    <div class="search-prefix-hints" aria-label="Search shortcuts">
+      <span class="search-hint-key"><code>director:</code></span>
+      <span class="search-hint-key"><code>genre:</code></span>
+      <span class="search-hint-key"><code>p:</code> person</span>
+      <span class="search-hint-key"><code>y:</code> year</span>
+      <span class="search-hint-key"><code>Esc</code> clear</span>
+    </div>
+  {/if}
 
   {#if recentSearches.length > 0 && !value.trim()}
     <div class="search-recents" aria-label="Recent searches on this device">

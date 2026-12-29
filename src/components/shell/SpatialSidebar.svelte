@@ -166,8 +166,8 @@
       title="Appearance settings"
       onclick={() => uiState.openAppearancePanel()}
     >
-      <Icon svg={ICON.sliders} size={18} />
-      <span class="sidebar-item-label">Appearance</span>
+      <Icon svg={ICON.settings} size={18} />
+      <span class="sidebar-item-label">Settings</span>
     </button>
     <button
       type="button"
