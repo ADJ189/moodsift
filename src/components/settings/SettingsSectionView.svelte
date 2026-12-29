@@ -223,6 +223,9 @@
   {#if section === 'about-advanced'}
     <div class="stg-io-box">
       <p class="stg-desc">Moodsift v{APP_VERSION} — local-first recommendation engine.</p>
+      <p class="stg-desc" data-tmdb-attribution="">
+        This product uses the TMDB API but is not endorsed or certified by TMDB.
+      </p>
       <div class="stg-io-actions">
         <button
           type="button"

@@ -6,6 +6,7 @@
   import { BoundedCatalogCache } from '../../lib/catalog-cache';
   import { applyContentFilters } from '../../lib/content-filters';
   import { RecommendationEngine } from '../../lib/engine';
+  import { probeRuntimeHealth } from '../../lib/health';
   import { ICON } from '../../lib/icons';
   import { describeLlm, enableLocalAi, generateExplanation, getLlmStatus, subscribeLlm } from '../../lib/llm';
   import { keyOf } from '../../lib/media-key';
@@ -72,6 +73,7 @@
   let viewStatus = $state<ViewStatus>('loading');
   let errorMessage = $state('');
   let phaseIndex = $state(0);
+  let runtimeOmdbEnabled = $state(isOmdbConfigured);
   let mode = $state<ResultsMode>('grouped');
   let refreshing = $state(false);
   let curating = $state(false);
@@ -236,7 +238,7 @@
   }
 
   async function enrichTopCandidates() {
-    if (!isOmdbConfigured) return;
+    if (!runtimeOmdbEnabled) return;
     const pool = allCandidates.filter((c) => !c.externalRatings && !(keyOf(c) in resultRatings));
     const top = buildEngine().getResults(pool, ratingSignals).slice(0, ENRICH_LIMIT);
     let next = 0;
@@ -332,6 +334,8 @@
     viewStatus = 'loading';
     phaseIndex = 0;
     try {
+      const health = await probeRuntimeHealth();
+      runtimeOmdbEnabled = isOmdbConfigured && health.omdbConfigured;
       const cacheKey = `${JSON.stringify(filters())}:0`;
       let candidates = DISCOVERY_CACHE.get(cacheKey);
       if (!candidates) {
@@ -516,12 +520,12 @@
 
   const loadingSteps = $derived([
     { id: 'fetch', label: 'Finding titles that fit your answers' },
-    ...(isOmdbConfigured ? [{ id: 'ratings', label: 'Checking critic ratings' }] : []),
+    ...(runtimeOmdbEnabled ? [{ id: 'ratings', label: 'Checking critic ratings' }] : []),
     { id: 'rank', label: 'Ranking against your taste' },
   ]);
 
   const activeLoadingIdx = $derived(
-    isOmdbConfigured ? phaseIndex : phaseIndex === 0 ? 0 : loadingSteps.length - 1
+    runtimeOmdbEnabled ? phaseIndex : phaseIndex === 0 ? 0 : loadingSteps.length - 1
   );
 
   const ratedResultCount = $derived(Object.keys(resultRatings).length);

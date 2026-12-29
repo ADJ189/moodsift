@@ -114,7 +114,7 @@
   <div class="setting">
     <div class="setting-label">Local taste memory</div>
     <p class="setting-hint">
-      Your ratings and watchlist are stored only in this browser. They are not uploaded, and no AI model receives them. Storage is compressed to save space — that is not encryption, so anyone with access to this browser profile can still read it.
+      Your ratings and watchlist are stored only in this browser as plain local data. They are not uploaded, and no AI model receives them. This is not encryption, so anyone with access to this browser profile can read it.
     </p>
     <p class="tm-status" role="status" aria-live="polite" data-state={info.status}>
       {STATUS_TEXT[info.status]}
@@ -135,8 +135,8 @@
       <dd>{info.mostRecentRatingAt ? new Date(info.mostRecentRatingAt).toLocaleDateString() : '—'}</dd>
       <dt>Storage used</dt>
       <dd>
-        {info.rawChars !== null && info.storedChars !== null
-          ? `${info.storedChars.toLocaleString()} characters stored, down from ${info.rawChars.toLocaleString()} uncompressed (${Math.round((info.storedChars / Math.max(1, info.rawChars)) * 100)}% of the original). Characters are what the browser counts toward its storage limit.`
+        {info.storedChars !== null
+          ? `${info.storedChars.toLocaleString()} characters stored (plain JSON). Characters are what the browser counts toward its storage limit.`
           : 'Not measured yet'}
       </dd>
     </dl>

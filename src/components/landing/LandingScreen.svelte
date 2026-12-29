@@ -132,7 +132,7 @@
           <div class="vibe-card-actions">
             <button class="btn-text" type="button" onclick={() => dismissVibe(true)}>Skip</button>
             <button class="btn-text" type="button" onclick={() => dismissVibe(false)}>Not now</button>
-            <button class="btn-text" type="button" onclick={() => uiState.openAppearancePanel('theme')}>More options…</button>
+            <button class="btn-text" type="button" onclick={() => uiState.openAppearancePanel('appearance')}>More options…</button>
           </div>
         </section>
       {/if}
@@ -150,4 +150,10 @@
       <TopShelfHero onUnavailable={handleCarouselUnavailable} />
     {/if}
   </div>
+
+  <footer class="landing-attribution" aria-label="Data attribution">
+    <p data-tmdb-attribution="">
+      This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </p>
+  </footer>
 </div>
