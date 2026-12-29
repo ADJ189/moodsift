@@ -94,8 +94,8 @@ test.describe('settings workspace', () => {
     const profileTab = page.getByRole('tab', { name: 'Profile & Taste' });
     await profileTab.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tab', { name: 'Appearance' })).toBeFocused();
+    await expect(page.getByRole('tab', { name: 'Discovery' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Discovery' })).toBeFocused();
     await page.keyboard.press('End');
     await expect(page.getByRole('tab', { name: 'About & Advanced' })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Home');
@@ -148,7 +148,7 @@ test.describe('unified SearchStage', () => {
     await searchInput(page).fill('midnight');
     await searchInput(page).press('Enter');
     await expect(page.locator('#search-stage-results')).toBeVisible();
-    await expect(page.locator('.search-tile', { hasText: 'The Midnight Reel' })).toContainText('7.8');
+    await expect(page.locator('.search-top-shelf', { hasText: 'The Midnight Reel' })).toContainText('7.8');
     await expect(page.locator('.search-tile', { hasText: 'Midnight Express Lane' })).not.toContainText('7.8');
     await page.locator('.search-person-card', { hasText: 'Mira Calloway' }).click();
     await expect(page.locator('.search-detail-view')).toBeVisible();

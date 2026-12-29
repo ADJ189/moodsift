@@ -9,7 +9,7 @@ import { MODELS } from '../src/lib/ai-policy';
 // handleModelProxy(), so this covers the routing logic used in all three places.
 
 const ORIGIN = 'https://moodsift.example';
-const MODEL = MODELS['smollm2-135m'];
+const MODEL = MODELS['lfm2.5-350m'];
 const FILE_PATH = `/models/${MODEL.repo}/resolve/${MODEL.revision}/config.json`;
 
 interface Recorded {
