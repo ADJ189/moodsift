@@ -42,7 +42,7 @@ export function evaluateV1Holdout(
     eng.processQuiz({ ...baseQuiz, era: 'any' });
     for (const r of train) {
       const cat = catalogByKey.get(r.key);
-      if (cat) eng.processResultRating(cat, r.value);
+      if (cat) eng.processResultRating(cat, r.value, r.source && r.source !== 'in-app' ? 0.7 : 1);
     }
     return eng.getResults([...catalog], {}).map((item) => ({
       key: keyOf(item),
@@ -99,13 +99,12 @@ export function runShadowComparison(
   const v1Holdout = evaluateV1Holdout(candidates, ctx.ratings, ctx.quiz, k);
   const v2Holdout = evaluateHoldout(richPool, ctx.ratings, ctx.quiz, k);
 
-  // Auto-promotion gate: v2 wins when it ties or beats v1 on NDCG & precision
-  // (or when insufficient holdout ratings exist, v2 wins for expanded genres,
-  // MMR diversity, and deterministic labelled exploration).
-  const hasHoldout = v1Holdout.evaluatedRatings >= 1 && v2Holdout.evaluatedRatings >= 1;
+  // Locked auto-promotion gate (2026-12-29): require real holdout evidence
+  // (>= 4 evaluated ratings) AND strict NDCG improvement without precision drop.
+  const hasHoldout = v1Holdout.evaluatedRatings >= 4 && v2Holdout.evaluatedRatings >= 4;
   const v2BeatsV1 = hasHoldout
-    ? v2Holdout.ndcgAtK >= v1Holdout.ndcgAtK && v2Holdout.precisionAtK >= v1Holdout.precisionAtK
-    : true;
+    ? v2Holdout.ndcgAtK > v1Holdout.ndcgAtK && v2Holdout.precisionAtK >= v1Holdout.precisionAtK
+    : false;
 
   const activeEngine: 'v1' | 'v2' =
     mode === 'v1' ? 'v1' : mode === 'v2' ? 'v2' : v2BeatsV1 ? 'v2' : 'v1';

@@ -69,7 +69,7 @@ export function evaluateHoldoutWith(
 
   return {
     evaluatedRatings: holdoutRanked.length,
-    precisionAtK: topK.length > 0 ? relevantInTopK / topK.length : 0,
+    precisionAtK: safeK > 0 ? relevantInTopK / safeK : 0,
     ndcgAtK: idcg > 0 ? dcg / idcg : 0,
     mae: holdoutRanked.length > 0 ? absErrSum / holdoutRanked.length : 0,
     k: safeK,
