@@ -8,6 +8,11 @@ pub mod rank;
 pub mod score;
 pub mod search;
 
+/// Hard safety ceilings matching `src/lib/wasm/engine-worker.ts` (H-03).
+const MAX_ALLOC_BYTES: usize = 32 * 1024 * 1024;
+const MAX_BATCH_ITEMS: usize = 50_000;
+const MAX_BATCH_DIMS: usize = 256;
+
 /// Exported ABI version verified by `src/lib/wasm/coreBridge.ts`.
 #[no_mangle]
 pub extern "C" fn moodsift_abi_version() -> u32 {
@@ -15,9 +20,17 @@ pub extern "C" fn moodsift_abi_version() -> u32 {
 }
 
 /// Allocates `len` bytes inside WASM linear memory for typed-array batch calls.
+/// Returns null if `len` exceeds `MAX_ALLOC_BYTES` so hostile callers cannot OOM-trap.
 #[no_mangle]
 pub extern "C" fn moodsift_alloc(len: usize) -> *mut u8 {
-    let mut buf: Vec<u8> = Vec::with_capacity(len.max(1));
+    if len > MAX_ALLOC_BYTES {
+        return core::ptr::null_mut();
+    }
+    let cap = len.max(1);
+    let mut buf: Vec<u8> = Vec::new();
+    if buf.try_reserve_exact(cap).is_err() {
+        return core::ptr::null_mut();
+    }
     let ptr = buf.as_mut_ptr();
     core::mem::forget(buf);
     ptr
@@ -29,7 +42,7 @@ pub extern "C" fn moodsift_alloc(len: usize) -> *mut u8 {
 /// `ptr` and `len` must match the original `moodsift_alloc` call.
 #[no_mangle]
 pub unsafe extern "C" fn moodsift_free(ptr: *mut u8, len: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || len > MAX_ALLOC_BYTES {
         return;
     }
     unsafe {
@@ -69,6 +82,8 @@ pub unsafe extern "C" fn moodsift_score_batch(
 ) {
     if n_items == 0
         || dims == 0
+        || n_items > MAX_BATCH_ITEMS
+        || dims > MAX_BATCH_DIMS
         || matrix_ptr.is_null()
         || session_ptr.is_null()
         || profile_ptr.is_null()
@@ -78,7 +93,16 @@ pub unsafe extern "C" fn moodsift_score_batch(
     {
         return;
     }
-    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, n_items * dims) };
+    let Some(matrix_len) = n_items.checked_mul(dims) else {
+        return;
+    };
+    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
+        return;
+    };
+    if matrix_bytes > MAX_ALLOC_BYTES {
+        return;
+    }
+    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
     let session = unsafe { core::slice::from_raw_parts(session_ptr, dims) };
     let profile = unsafe { core::slice::from_raw_parts(profile_ptr, dims) };
     let quality = unsafe { core::slice::from_raw_parts(quality_ptr, n_items) };
