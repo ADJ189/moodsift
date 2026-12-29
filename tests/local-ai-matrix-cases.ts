@@ -342,7 +342,7 @@ export async function testConstrainedProfiles(): Promise<void> {
     for (const mode of ['best', 'balanced', 'fastest'] as const) {
       const h = harness(profiles[name]!);
       await h.run(load(mode));
-      assert.ok(h.pipeline.every((repo) => repo === MODELS['gemma-3-270m'].repo), `${name}/${mode}`);
+      assert.ok(h.pipeline.every((repo) => repo === MODELS['lfm2.5-350m'].repo), `${name}/${mode}`);
     }
   }
 }
