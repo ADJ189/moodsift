@@ -174,7 +174,7 @@ test('Rust WASM parity & SHA-256 verification: ABI v4 scalars, batch scoring, 38
     ): void;
     moodsift_cosine_batch(n: number, d: number, mp: number, qp: number, op: number): void;
   };
-  assert.equal(ex.moodsift_abi_version(), 4);
+  assert.equal(ex.moodsift_abi_version(), 5);
 
   for (const s of [-5, -1, 0, 0.2, 0.5, 1.0, 3.0, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(ex.moodsift_calibrate_match(s), calibrateMatchV2(s), `calibration mismatch for ${s}`);

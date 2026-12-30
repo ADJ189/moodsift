@@ -70,8 +70,8 @@ test('Taste v3 client: lightweight mode performs zero cache, worker, or cosine c
 });
 
 test('Taste v3 client: cache hits skip embedTexts and compute holdout-gated shadow metrics', async () => {
-  const catalog = makeCatalog(16);
-  const ratings: RatingSignal[] = catalog.map((c) => ({
+  const catalog = makeCatalog(24);
+  const ratings: RatingSignal[] = catalog.slice(0, 16).map((c) => ({
     key: `movie:${c.id}`,
     value: c.id % 2 === 0 ? 5 : 1,
     source: 'in-app',
@@ -95,7 +95,7 @@ test('Taste v3 client: cache hits skip embedTexts and compute holdout-gated shad
   });
   assert.ok(summary !== null);
   assert.equal(embedCalls, 0);
-  assert.equal(summary.cachedCount, 16);
+  assert.equal(summary.cachedCount, 24);
   assert.equal(summary.computedCount, 0);
   assert.ok(summary.evaluatedRatings >= 4);
   assert.ok(summary.blendedTopKeys.length > 0);
