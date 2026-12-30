@@ -168,36 +168,48 @@ export function fuzzyMatchScoreTs(query: string, candidate: string): number {
   return 0;
 }
 
+async function callWasmWorker<T>(
+  msg: Record<string, unknown>,
+  timeoutMs: number,
+  extract: (data: Record<string, unknown>) => T | undefined,
+  fallback: () => T
+): Promise<T> {
+  return defaultResourceGuard
+    .run(
+      'light',
+      'wasm',
+      async () => {
+        const w = getWorker();
+        if (!w) return fallback();
+        const id = nextReqId++;
+        return new Promise<T>((resolve) => {
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            scheduleIdleTerminate();
+            resolve(fallback());
+          }, timeoutMs);
+          pending.set(id, (data) => {
+            clearTimeout(timer);
+            const value = data.ok ? extract(data) : undefined;
+            resolve(value !== undefined ? value : fallback());
+          });
+          w.postMessage({ id, ...msg });
+        });
+      },
+      { timeoutMs: timeoutMs + 1000 }
+    )
+    .catch(fallback);
+}
+
 /** Batch local fuzzy search via WASM Worker with instant TS fallback. */
 export async function fuzzyMatchBatch(query: string, candidates: readonly string[]): Promise<number[]> {
   if (!query || candidates.length === 0) return candidates.map(() => 0);
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return candidates.map((c) => fuzzyMatchScoreTs(query, c));
-
-      const id = nextReqId++;
-      return new Promise<number[]>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(candidates.map((c) => fuzzyMatchScoreTs(query, c)));
-        }, 1500);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          if (data.ok && data.scores instanceof Uint32Array) {
-            resolve([...data.scores]);
-          } else {
-            resolve(candidates.map((c) => fuzzyMatchScoreTs(query, c)));
-          }
-        });
-        w.postMessage({ id, kind: 'fuzzy-batch', query, candidates: [...candidates] });
-      });
-    },
-    { timeoutMs: 2500 }
-  ).catch(() => candidates.map((c) => fuzzyMatchScoreTs(query, c)));
+  return callWasmWorker(
+    { kind: 'fuzzy-batch', query, candidates: [...candidates] },
+    1500,
+    (data) => (data.scores instanceof Uint32Array ? [...data.scores] : undefined),
+    () => candidates.map((c) => fuzzyMatchScoreTs(query, c))
+  );
 }
 
 /** Batch raw scoring via WASM Worker (typed-array transfer), TS fallback on error. */
@@ -212,33 +224,12 @@ export async function scoreBatchWasm(payload: {
   bonus: Float64Array;
 }): Promise<Float64Array | null> {
   if (payload.nItems === 0) return null;
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return null;
-
-      const id = nextReqId++;
-      return new Promise<Float64Array | null>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(null);
-        }, 2500);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          if (data.ok && data.scores instanceof Float64Array) {
-            resolve(data.scores);
-          } else {
-            resolve(null);
-          }
-        });
-        w.postMessage({ id, kind: 'score-batch', ...payload });
-      });
-    },
-    { timeoutMs: 3500 }
-  ).catch(() => null);
+  return callWasmWorker<Float64Array | null>(
+    { kind: 'score-batch', ...payload },
+    2500,
+    (data) => (data.scores instanceof Float64Array ? data.scores : undefined),
+    () => null
+  );
 }
 
 /** Batch cosine similarity via WASM Worker (ABI v4 `moodsift_cosine_batch`)
@@ -253,60 +244,22 @@ export async function cosineBatchWasm(
   if (matrix.length !== nItems * dims || query.length !== dims) {
     return cosineBatchTs(nItems, dims, matrix, query);
   }
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return cosineBatchTs(nItems, dims, matrix, query);
-
-      const id = nextReqId++;
-      return new Promise<Float64Array>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(cosineBatchTs(nItems, dims, matrix, query));
-        }, 2500);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          if (data.ok && data.scores instanceof Float64Array && data.scores.length === nItems) {
-            resolve(data.scores);
-          } else {
-            resolve(cosineBatchTs(nItems, dims, matrix, query));
-          }
-        });
-        w.postMessage({ id, kind: 'cosine-batch', nItems, dims, matrix, query });
-      });
-    },
-    { timeoutMs: 3500 }
-  ).catch(() => cosineBatchTs(nItems, dims, matrix, query));
+  return callWasmWorker(
+    { kind: 'cosine-batch', nItems, dims, matrix, query },
+    2500,
+    (data) => (data.scores instanceof Float64Array && data.scores.length === nItems ? data.scores : undefined),
+    () => cosineBatchTs(nItems, dims, matrix, query)
+  );
 }
 
-async function runNormWasm(kind: 'zscore-batch' | 'rank-norm-batch', values: Float64Array): Promise<Float64Array> {
-  const fallback = () => (kind === 'zscore-batch' ? zscoreBatchTs(values) : rankNormBatchTs(values));
-  if (values.length === 0) return new Float64Array(0);
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return fallback();
-      const id = nextReqId++;
-      return new Promise<Float64Array>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(fallback());
-        }, 2000);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          resolve(data.ok && data.values instanceof Float64Array && data.values.length === values.length ? data.values : fallback());
-        });
-        w.postMessage({ id, kind, values });
-      });
-    },
-    { timeoutMs: 3000 }
-  ).catch(fallback);
+function runNormWasm(kind: 'zscore-batch' | 'rank-norm-batch', values: Float64Array): Promise<Float64Array> {
+  if (values.length === 0) return Promise.resolve(new Float64Array(0));
+  return callWasmWorker(
+    { kind, values },
+    2000,
+    (data) => (data.values instanceof Float64Array && data.values.length === values.length ? data.values : undefined),
+    () => (kind === 'zscore-batch' ? zscoreBatchTs(values) : rankNormBatchTs(values))
+  );
 }
 
 /** ABI v5 z-score normalization via WASM worker with TS fallback. */
@@ -328,30 +281,13 @@ export async function rocchioCentroidWasm(
   negWeights: Float64Array,
   negScale: number
 ): Promise<Float64Array> {
-  const fallback = () => rocchioCentroidTs(nItems, dims, matrix, posWeights, negWeights, negScale);
   if (nItems <= 0 || dims <= 0) return new Float64Array(Math.max(0, dims));
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return fallback();
-      const id = nextReqId++;
-      return new Promise<Float64Array>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(fallback());
-        }, 2500);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          resolve(data.ok && data.centroid instanceof Float64Array && data.centroid.length === dims ? data.centroid : fallback());
-        });
-        w.postMessage({ id, kind: 'rocchio-centroid', nItems, dims, matrix, posWeights, negWeights, negScale });
-      });
-    },
-    { timeoutMs: 3500 }
-  ).catch(fallback);
+  return callWasmWorker(
+    { kind: 'rocchio-centroid', nItems, dims, matrix, posWeights, negWeights, negScale },
+    2500,
+    (data) => (data.centroid instanceof Float64Array && data.centroid.length === dims ? data.centroid : undefined),
+    () => rocchioCentroidTs(nItems, dims, matrix, posWeights, negWeights, negScale)
+  );
 }
 
 /** ABI v5 multi-interest soft max-sim via WASM worker with TS fallback. */
@@ -364,30 +300,13 @@ export async function multiInterestMaxSimWasm(
   likedWeights: Float64Array,
   topK = 3
 ): Promise<Float64Array> {
-  const fallback = () => multiInterestMaxSimTs(nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK);
   if (nCands <= 0 || nLiked <= 0 || dims <= 0 || topK <= 0) return new Float64Array(Math.max(0, nCands));
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return fallback();
-      const id = nextReqId++;
-      return new Promise<Float64Array>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(fallback());
-        }, 2500);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          resolve(data.ok && data.scores instanceof Float64Array && data.scores.length === nCands ? data.scores : fallback());
-        });
-        w.postMessage({ id, kind: 'multi-interest-max-sim', nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK });
-      });
-    },
-    { timeoutMs: 3500 }
-  ).catch(fallback);
+  return callWasmWorker(
+    { kind: 'multi-interest-max-sim', nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK },
+    2500,
+    (data) => (data.scores instanceof Float64Array && data.scores.length === nCands ? data.scores : undefined),
+    () => multiInterestMaxSimTs(nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK)
+  );
 }
 
 /** ABI v5 deterministic MMR selection via WASM worker with TS fallback. */
@@ -399,28 +318,11 @@ export async function mmrSelectWasm(
   lambda = 0.78,
   selectK = nItems
 ): Promise<Uint32Array> {
-  const fallback = () => mmrSelectTs(nItems, dims, scores, matrix, lambda, selectK);
   if (nItems <= 0 || dims <= 0 || selectK <= 0) return new Uint32Array(0);
-  return defaultResourceGuard.run(
-    'light',
-    'wasm',
-    async () => {
-      const w = getWorker();
-      if (!w) return fallback();
-      const id = nextReqId++;
-      return new Promise<Uint32Array>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          scheduleIdleTerminate();
-          resolve(fallback());
-        }, 2500);
-        pending.set(id, (data) => {
-          clearTimeout(timer);
-          resolve(data.ok && data.indices instanceof Uint32Array ? data.indices : fallback());
-        });
-        w.postMessage({ id, kind: 'mmr-select', nItems, dims, scores, matrix, lambda, selectK });
-      });
-    },
-    { timeoutMs: 3500 }
-  ).catch(fallback);
+  return callWasmWorker(
+    { kind: 'mmr-select', nItems, dims, scores, matrix, lambda, selectK },
+    2500,
+    (data) => (data.indices instanceof Uint32Array ? data.indices : undefined),
+    () => mmrSelectTs(nItems, dims, scores, matrix, lambda, selectK)
+  );
 }

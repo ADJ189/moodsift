@@ -20,6 +20,35 @@ function inMemoryBounds(memory: WebAssembly.Memory, ptr: number, byteLen: number
   return ptr > 0 && byteLen >= 0 && ptr + byteLen <= memory.buffer.byteLength;
 }
 
+function withWasmAllocs(
+  core: WorkerCoreExports,
+  msgId: number,
+  sizes: readonly number[],
+  fn: (ptrs: readonly number[]) => void
+): void {
+  const ptrs: number[] = [];
+  try {
+    for (const bytes of sizes) {
+      const ptr = core.moodsift_alloc(bytes);
+      if (!inMemoryBounds(core.memory, ptr, bytes)) {
+        if (ptr) core.moodsift_free(ptr, bytes);
+        self.postMessage({ id: msgId, ok: false, error: 'wasm-alloc-failed' });
+        return;
+      }
+      ptrs.push(ptr);
+    }
+    fn(ptrs);
+  } finally {
+    for (let i = ptrs.length - 1; i >= 0; i--) {
+      core.moodsift_free(ptrs[i]!, sizes[i]!);
+    }
+  }
+}
+
+function writeF64(core: WorkerCoreExports, ptr: number, data: Float64Array): void {
+  new Float64Array(core.memory.buffer, ptr, data.length).set(data);
+}
+
 interface WorkerCoreExports {
   memory: WebAssembly.Memory;
   moodsift_abi_version(): number;
@@ -221,61 +250,21 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         return;
       }
 
-      let matrixPtr = 0;
-      let sessionPtr = 0;
-      let profilePtr = 0;
-      let qualityPtr = 0;
-      let bonusPtr = 0;
-      let outPtr = 0;
-
-      try {
-        matrixPtr = core.moodsift_alloc(matrixBytes);
-        sessionPtr = core.moodsift_alloc(vecBytes);
-        profilePtr = core.moodsift_alloc(vecBytes);
-        qualityPtr = core.moodsift_alloc(itemBytes);
-        bonusPtr = core.moodsift_alloc(itemBytes);
-        outPtr = core.moodsift_alloc(itemBytes);
-
-        if (
-          !inMemoryBounds(core.memory, matrixPtr, matrixBytes) ||
-          !inMemoryBounds(core.memory, sessionPtr, vecBytes) ||
-          !inMemoryBounds(core.memory, profilePtr, vecBytes) ||
-          !inMemoryBounds(core.memory, qualityPtr, itemBytes) ||
-          !inMemoryBounds(core.memory, bonusPtr, itemBytes) ||
-          !inMemoryBounds(core.memory, outPtr, itemBytes)
-        ) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
+      withWasmAllocs(
+        core,
+        msg.id,
+        [matrixBytes, vecBytes, vecBytes, itemBytes, itemBytes, itemBytes],
+        ([matrixPtr, sessionPtr, profilePtr, qualityPtr, bonusPtr, outPtr]) => {
+          writeF64(core, matrixPtr!, matrix);
+          writeF64(core, sessionPtr!, session);
+          writeF64(core, profilePtr!, profile);
+          writeF64(core, qualityPtr!, quality);
+          writeF64(core, bonusPtr!, bonus);
+          core.moodsift_score_batch(nItems, dims, matrixPtr!, sessionPtr!, profilePtr!, profileConf, qualityPtr!, bonusPtr!, outPtr!);
+          const scores = new Float64Array(core.memory.buffer, outPtr!, nItems).slice();
+          workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
         }
-
-        new Float64Array(core.memory.buffer, matrixPtr, matrix.length).set(matrix);
-        new Float64Array(core.memory.buffer, sessionPtr, session.length).set(session);
-        new Float64Array(core.memory.buffer, profilePtr, profile.length).set(profile);
-        new Float64Array(core.memory.buffer, qualityPtr, quality.length).set(quality);
-        new Float64Array(core.memory.buffer, bonusPtr, bonus.length).set(bonus);
-
-        core.moodsift_score_batch(
-          nItems,
-          dims,
-          matrixPtr,
-          sessionPtr,
-          profilePtr,
-          profileConf,
-          qualityPtr,
-          bonusPtr,
-          outPtr
-        );
-
-        const scores = new Float64Array(core.memory.buffer, outPtr, nItems).slice();
-        workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
-      } finally {
-        if (outPtr) core.moodsift_free(outPtr, itemBytes);
-        if (bonusPtr) core.moodsift_free(bonusPtr, itemBytes);
-        if (qualityPtr) core.moodsift_free(qualityPtr, itemBytes);
-        if (profilePtr) core.moodsift_free(profilePtr, vecBytes);
-        if (sessionPtr) core.moodsift_free(sessionPtr, vecBytes);
-        if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
-      }
+      );
       return;
     }
 
@@ -309,31 +298,13 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         return;
       }
 
-      let matrixPtr = 0;
-      let queryPtr = 0;
-      let outPtr = 0;
-      try {
-        matrixPtr = core.moodsift_alloc(matrixBytes);
-        queryPtr = core.moodsift_alloc(vecBytes);
-        outPtr = core.moodsift_alloc(itemBytes);
-        if (
-          !inMemoryBounds(core.memory, matrixPtr, matrixBytes) ||
-          !inMemoryBounds(core.memory, queryPtr, vecBytes) ||
-          !inMemoryBounds(core.memory, outPtr, itemBytes)
-        ) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
-        }
-        new Float64Array(core.memory.buffer, matrixPtr, matrix.length).set(matrix);
-        new Float64Array(core.memory.buffer, queryPtr, query.length).set(query);
-        core.moodsift_cosine_batch(nItems, dims, matrixPtr, queryPtr, outPtr);
-        const scores = new Float64Array(core.memory.buffer, outPtr, nItems).slice();
+      withWasmAllocs(core, msg.id, [matrixBytes, vecBytes, itemBytes], ([matrixPtr, queryPtr, outPtr]) => {
+        writeF64(core, matrixPtr!, matrix);
+        writeF64(core, queryPtr!, query);
+        core.moodsift_cosine_batch(nItems, dims, matrixPtr!, queryPtr!, outPtr!);
+        const scores = new Float64Array(core.memory.buffer, outPtr!, nItems).slice();
         workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
-      } finally {
-        if (outPtr) core.moodsift_free(outPtr, itemBytes);
-        if (queryPtr) core.moodsift_free(queryPtr, vecBytes);
-        if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
-      }
+      });
       return;
     }
 
@@ -344,24 +315,13 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         return;
       }
       const bytes = values.length * 8;
-      let vp = 0;
-      let op = 0;
-      try {
-        vp = core.moodsift_alloc(bytes);
-        op = core.moodsift_alloc(bytes);
-        if (!inMemoryBounds(core.memory, vp, bytes) || !inMemoryBounds(core.memory, op, bytes)) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
-        }
-        new Float64Array(core.memory.buffer, vp, values.length).set(values);
-        if (msg.kind === 'zscore-batch') core.moodsift_zscore_batch(values.length, vp, op);
-        else core.moodsift_rank_norm_batch(values.length, vp, op);
-        const out = new Float64Array(core.memory.buffer, op, values.length).slice();
+      withWasmAllocs(core, msg.id, [bytes, bytes], ([vp, op]) => {
+        writeF64(core, vp!, values);
+        if (msg.kind === 'zscore-batch') core.moodsift_zscore_batch(values.length, vp!, op!);
+        else core.moodsift_rank_norm_batch(values.length, vp!, op!);
+        const out = new Float64Array(core.memory.buffer, op!, values.length).slice();
         workerScope.postMessage({ id: msg.id, ok: true, values: out }, [out.buffer]);
-      } finally {
-        if (op) core.moodsift_free(op, bytes);
-        if (vp) core.moodsift_free(vp, bytes);
-      }
+      });
       return;
     }
 
@@ -377,28 +337,15 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-rocchio-payload' });
         return;
       }
-      const mB = mLen * 8;
       const iB = nItems * 8;
-      const dB = dims * 8;
-      let mp = 0; let pp = 0; let np = 0; let op = 0;
-      try {
-        mp = core.moodsift_alloc(mB); pp = core.moodsift_alloc(iB); np = core.moodsift_alloc(iB); op = core.moodsift_alloc(dB);
-        if (!inMemoryBounds(core.memory, mp, mB) || !inMemoryBounds(core.memory, pp, iB) || !inMemoryBounds(core.memory, np, iB) || !inMemoryBounds(core.memory, op, dB)) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
-        }
-        new Float64Array(core.memory.buffer, mp, mLen).set(matrix);
-        new Float64Array(core.memory.buffer, pp, nItems).set(posWeights);
-        new Float64Array(core.memory.buffer, np, nItems).set(negWeights);
-        core.moodsift_rocchio_centroid(nItems, dims, mp, pp, np, negScale, op);
-        const centroid = new Float64Array(core.memory.buffer, op, dims).slice();
+      withWasmAllocs(core, msg.id, [mLen * 8, iB, iB, dims * 8], ([mp, pp, np, op]) => {
+        writeF64(core, mp!, matrix);
+        writeF64(core, pp!, posWeights);
+        writeF64(core, np!, negWeights);
+        core.moodsift_rocchio_centroid(nItems, dims, mp!, pp!, np!, negScale, op!);
+        const centroid = new Float64Array(core.memory.buffer, op!, dims).slice();
         workerScope.postMessage({ id: msg.id, ok: true, centroid }, [centroid.buffer]);
-      } finally {
-        if (op) core.moodsift_free(op, dB);
-        if (np) core.moodsift_free(np, iB);
-        if (pp) core.moodsift_free(pp, iB);
-        if (mp) core.moodsift_free(mp, mB);
-      }
+      });
       return;
     }
 
@@ -417,26 +364,14 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-mi-payload' });
         return;
       }
-      const cB = cLen * 8; const lB = lLen * 8; const lwB = nLiked * 8; const oB = nCands * 8;
-      let cp = 0; let lp = 0; let lwp = 0; let op = 0;
-      try {
-        cp = core.moodsift_alloc(cB); lp = core.moodsift_alloc(lB); lwp = core.moodsift_alloc(lwB); op = core.moodsift_alloc(oB);
-        if (!inMemoryBounds(core.memory, cp, cB) || !inMemoryBounds(core.memory, lp, lB) || !inMemoryBounds(core.memory, lwp, lwB) || !inMemoryBounds(core.memory, op, oB)) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
-        }
-        new Float64Array(core.memory.buffer, cp, cLen).set(candMatrix);
-        new Float64Array(core.memory.buffer, lp, lLen).set(likedMatrix);
-        new Float64Array(core.memory.buffer, lwp, nLiked).set(likedWeights);
-        core.moodsift_multi_interest_max_sim(nCands, nLiked, dims, cp, lp, lwp, topK, op);
-        const scores = new Float64Array(core.memory.buffer, op, nCands).slice();
+      withWasmAllocs(core, msg.id, [cLen * 8, lLen * 8, nLiked * 8, nCands * 8], ([cp, lp, lwp, op]) => {
+        writeF64(core, cp!, candMatrix);
+        writeF64(core, lp!, likedMatrix);
+        writeF64(core, lwp!, likedWeights);
+        core.moodsift_multi_interest_max_sim(nCands, nLiked, dims, cp!, lp!, lwp!, topK, op!);
+        const scores = new Float64Array(core.memory.buffer, op!, nCands).slice();
         workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
-      } finally {
-        if (op) core.moodsift_free(op, oB);
-        if (lwp) core.moodsift_free(lwp, lwB);
-        if (lp) core.moodsift_free(lp, lB);
-        if (cp) core.moodsift_free(cp, cB);
-      }
+      });
       return;
     }
 
@@ -453,24 +388,13 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-mmr-payload' });
         return;
       }
-      const mB = mLen * 8; const sB = nItems * 8; const oB = selectK * 4;
-      let mp = 0; let sp = 0; let op = 0;
-      try {
-        mp = core.moodsift_alloc(mB); sp = core.moodsift_alloc(sB); op = core.moodsift_alloc(oB);
-        if (!inMemoryBounds(core.memory, mp, mB) || !inMemoryBounds(core.memory, sp, sB) || !inMemoryBounds(core.memory, op, oB)) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
-        }
-        new Float64Array(core.memory.buffer, mp, mLen).set(matrix);
-        new Float64Array(core.memory.buffer, sp, nItems).set(scores);
-        const count = core.moodsift_mmr_select(nItems, dims, sp, mp, lambda, selectK, op);
-        const indices = new Uint32Array(core.memory.buffer, op, count).slice();
+      withWasmAllocs(core, msg.id, [mLen * 8, nItems * 8, selectK * 4], ([mp, sp, op]) => {
+        writeF64(core, mp!, matrix);
+        writeF64(core, sp!, scores);
+        const count = core.moodsift_mmr_select(nItems, dims, sp!, mp!, lambda, selectK, op!);
+        const indices = new Uint32Array(core.memory.buffer, op!, count).slice();
         workerScope.postMessage({ id: msg.id, ok: true, indices }, [indices.buffer]);
-      } finally {
-        if (op) core.moodsift_free(op, oB);
-        if (sp) core.moodsift_free(sp, sB);
-        if (mp) core.moodsift_free(mp, mB);
-      }
+      });
       return;
     }
 
