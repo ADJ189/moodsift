@@ -148,7 +148,7 @@ test.describe('unified SearchStage', () => {
     await searchInput(page).fill('midnight');
     await searchInput(page).press('Enter');
     await expect(page.locator('#search-stage-results')).toBeVisible();
-    await expect(page.locator('.search-tile', { hasText: 'The Midnight Reel' })).toContainText('7.8');
+    await expect(page.locator('.search-top-shelf', { hasText: 'The Midnight Reel' })).toContainText('7.8');
     await expect(page.locator('.search-tile', { hasText: 'Midnight Express Lane' })).not.toContainText('7.8');
     await page.locator('.search-person-card', { hasText: 'Mira Calloway' }).click();
     await expect(page.locator('.search-detail-view')).toBeVisible();

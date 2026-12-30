@@ -72,8 +72,9 @@ button:focus-visible,
 a:focus-visible,
 select:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid transparent;
   outline-offset: 2px;
   box-shadow: var(--focus-ring);
 }
@@ -139,7 +140,7 @@ img {
 .btn-primary {
   background: var(--gradient-match);
   background-size: 200% 200%;
-  color: #0a0714;
+  color: var(--on-accent);
   animation: gradient-shift 6s ease infinite;
 }
 

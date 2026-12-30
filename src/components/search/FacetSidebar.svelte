@@ -237,7 +237,7 @@
 
   <div class="facet-group">
     <label class="facet-label" for="facet-rating">Min rating: {minRating > 0 ? `${minRating.toFixed(1)}+` : 'Any'}</label>
-    <input id="facet-rating" type="range" min="0" max="9" step="0.5" bind:value={minRating} onchange={onApply} />
+    <input id="facet-rating" type="range" class="stg-slider" min="0" max="9" step="0.5" bind:value={minRating} onchange={onApply} />
   </div>
 
   <div class="facet-group">

@@ -3,7 +3,9 @@
 import {
   getProfile,
   getStats,
+  historyRatingFor,
   isPersistenceAvailable,
+  recordRating,
   removeFromWatchlist,
   resetProfile,
   setAvatar,
@@ -12,7 +14,7 @@ import {
   toggleWatchlist,
   type LocalProfile,
 } from '../lib/profile';
-import type { CatalogItem } from '../lib/types';
+import type { CatalogItem, RatingValue } from '../lib/types';
 
 function createProfileBridge() {
   let version = $state(0);
@@ -53,6 +55,14 @@ function createProfileBridge() {
       const added = toggleWatchlist(item);
       version += 1;
       return added;
+    },
+    ratingFor(item: { id: number; tmdbType: 'movie' | 'tv' }): RatingValue | undefined {
+      void version;
+      return historyRatingFor(item);
+    },
+    rateItem(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
+      recordRating(item, rating, source);
+      version += 1;
     },
     reset(): void {
       resetProfile();

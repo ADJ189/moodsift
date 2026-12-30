@@ -19,9 +19,11 @@ export function keyOf(item: { id: number; tmdbType: TmdbMediaType }): MediaKey {
 
 /** Parses a key back out; returns null for anything malformed. */
 export function parseMediaKey(key: string): { tmdbType: TmdbMediaType; id: number } | null {
-  const m = /^(movie|tv):(\d+)$/.exec(key);
+  const m = /^(movie|tv):([1-9]\d*)$/.exec(key);
   if (!m) return null;
-  return { tmdbType: m[1] as TmdbMediaType, id: Number(m[2]) };
+  const id = Number(m[2]);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return { tmdbType: m[1] as TmdbMediaType, id };
 }
 
 /** Safe for use inside a CSS attribute selector value (keys are already

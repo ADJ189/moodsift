@@ -50,7 +50,7 @@ const VALID_NEW = new Set<SettingsSection>([
 export function resolveSettingsSection(raw: string | undefined): SettingsSection {
   if (!raw) return 'appearance';
   if (VALID_NEW.has(raw as SettingsSection)) return raw as SettingsSection;
-  if (raw in LEGACY_MAP) return LEGACY_MAP[raw as LegacyTab];
+  if (Object.hasOwn(LEGACY_MAP, raw)) return LEGACY_MAP[raw as LegacyTab];
   return 'appearance';
 }
 

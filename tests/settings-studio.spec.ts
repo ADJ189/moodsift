@@ -29,10 +29,10 @@ test.describe('settings shell', () => {
     void mock;
     await page.goto('/');
     await openSettings(page);
-    const wide = (page.viewportSize()?.width ?? 1280) > 680;
+    const wide = (page.viewportSize()?.width ?? 1280) > 960;
     for (const name of SECTIONS) {
       await selectSettingsTab(page, name);
-      const head = page.locator('.stg-section-head');
+      const head = page.locator('.stg-section-head').filter({ has: page.getByRole('heading', { level: 3, name, exact: true }) });
       await expect(head).toBeVisible();
       await expect(head.locator('h3')).toHaveText(name);
       await expect(head.locator('p')).not.toBeEmpty();
@@ -45,7 +45,7 @@ test.describe('settings shell', () => {
     await page.goto('/');
     await openSettings(page, 'Appearance');
     await page.getByRole('radio', { name: 'Editorial' }).click();
-    await page.getByRole('radio', { name: 'Glass' }).click();
+    await page.getByRole('radio', { name: 'Glass', exact: true }).click();
     const previewCard = page.locator('.stg-preview-card');
     await expect(previewCard).toHaveAttribute('data-card-type', 'editorial');
     await expect(previewCard).toHaveAttribute('data-design-style', 'glass');

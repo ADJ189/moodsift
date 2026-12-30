@@ -74,6 +74,16 @@
   color: var(--cyan);
 }
 
+.landing-mood-accent {
+  margin: 0;
+  font-family: var(--font-accent);
+  font-style: italic;
+  font-size: clamp(1.15rem, 1.8vw, 1.45rem);
+  line-height: 1.2;
+  color: var(--violet);
+  letter-spacing: 0.005em;
+}
+
 .landing-title {
   font-size: clamp(2.25rem, 5.6vw, 4rem);
   line-height: 1.04;
@@ -138,7 +148,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #0a0714;
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -280,9 +290,7 @@
 
 .hero-sample-label {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
@@ -344,4 +352,21 @@
   .landing-actions .btn {
     width: 100%;
   }
+}
+
+.landing-attribution {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: var(--space-6) auto 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.landing-attribution p {
+  margin: 0;
 }

@@ -24,6 +24,7 @@ import { safeGet, safeSet } from './storage';
 
 export type Mode = 'system' | 'dark' | 'light';
 export type PaletteId =
+  | 'graphite'
   | 'aurora'
   | 'noir-gold'
   | 'oceanic'
@@ -56,7 +57,7 @@ export interface AppearancePreferences {
   density: 'compact' | 'comfortable';
   posterSize: 'small' | 'medium' | 'large';
   cardShape: 'sharp' | 'standard' | 'rounded';
-  surfaceStyle: 'solid' | 'glass';
+  surfaceStyle: 'solid' | 'translucent' | 'glass';
   contrast: 'standard' | 'high';
   transparency: 'standard' | 'reduced';
   motion: MotionProfile;
@@ -98,7 +99,8 @@ export interface PaletteInfo {
 }
 
 export const PALETTES: PaletteInfo[] = [
-  { id: 'aurora', label: 'Cinema Aurora', mood: 'Cinematic, atmospheric', swatch: ['#07050f', '#a78bfa', '#22d3ee', '#f7f3ee', '#7c5cf0', '#0b7d8f'] },
+  { id: 'graphite', label: 'Cinema Graphite', mood: 'Neutral darkroom, warm gold accent', swatch: ['#111216', '#d8b66c', '#9ec5cc', '#f4f1ea', '#6e4e18', '#2a5f6b'] },
+  { id: 'aurora', label: 'Cinema Aurora', mood: 'Atmospheric dusk (optional)', swatch: ['#0a0b12', '#a78bfa', '#5ecad8', '#f7f3ee', '#6a45e6', '#09707f'] },
   { id: 'noir-gold', label: 'Noir & Gold', mood: 'Classic cinema, prestige', swatch: ['#0b0a08', '#d9b44a', '#efe3c0', '#f6f2e9', '#8a6414', '#5c4a1c'] },
   { id: 'oceanic', label: 'Oceanic', mood: 'Calm, modern, precise', swatch: ['#050d14', '#38bdf8', '#2dd4bf', '#edf5f8', '#0369a1', '#0f766e'] },
   { id: 'ember', label: 'Ember / Sunset', mood: 'Warm and expressive', swatch: ['#0f0709', '#fb7185', '#fbbf24', '#fbf2ec', '#c2410c', '#a16207'] },
@@ -111,7 +113,7 @@ export const PALETTES: PaletteInfo[] = [
 export const DEFAULT_PREFERENCES: AppearancePreferences = {
   version: 1,
   mode: 'system',
-  palette: 'aurora',
+  palette: 'graphite',
   fontPreset: 'default',
   textScale: 100,
   lineSpacing: 'comfortable',
@@ -175,7 +177,7 @@ const FIELD_OPTIONS = {
   density: ['compact', 'comfortable'],
   posterSize: ['small', 'medium', 'large'],
   cardShape: ['sharp', 'standard', 'rounded'],
-  surfaceStyle: ['solid', 'glass'],
+  surfaceStyle: ['solid', 'translucent', 'glass'],
   contrast: ['standard', 'high'],
   transparency: ['standard', 'reduced'],
   motion: ['system', 'full', 'subtle', 'off'],
@@ -517,8 +519,16 @@ function commit(next: AppearancePreferences, opts: { history?: boolean; immediat
     if (undoStack.length > HISTORY_CAP) undoStack.shift();
     redoStack = [];
   }
+  const prev = prefs;
   prefs = next;
-  applyPreferences(prefs);
+  const themeChanged = prev.mode !== next.mode || prev.palette !== next.palette;
+  const motionOk = effectiveMotion() !== 'off';
+  const doc = typeof document !== 'undefined' ? (document as Document & { startViewTransition?: (cb: () => void) => unknown }) : null;
+  if (themeChanged && motionOk && typeof doc?.startViewTransition === 'function') {
+    doc.startViewTransition(() => applyPreferences(prefs));
+  } else {
+    applyPreferences(prefs);
+  }
   save(opts.immediate ?? false);
   notify();
 }

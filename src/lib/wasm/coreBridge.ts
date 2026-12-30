@@ -1,10 +1,8 @@
 // src/lib/wasm/coreBridge.ts
 //
-// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v3) with seamless TS
+// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v4) with seamless TS
 // fallback and optional off-main-thread Web Worker batch execution.
-// Selects `+simd128` variant via `browser-profile.ts`'s zero-network probe.
 
-import { supportsWasmSimd } from '../browser-profile.ts';
 import { bayesianQuality } from '../taste/features.ts';
 import { calibrateMatchV2 } from '../taste/reference-v2.ts';
 import { loadVerifiedWasm } from './verifiedWasm.ts';
@@ -17,6 +15,7 @@ interface CoreExports {
   moodsift_calibrate_match(rawScore: number): number;
   moodsift_bayesian_quality(voteAverage: number, voteCount: number): number;
   moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
+  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
 }
 
 let corePromise: Promise<CoreExports | null> | null = null;
@@ -32,23 +31,28 @@ export function getLoadedCoreExports(): CoreExports | null {
 export async function initMoodsiftCore(): Promise<boolean> {
   if (loadedCore) return true;
   if (!corePromise) {
-    const url = supportsWasmSimd() ? '/wasm/moodsift_core_simd.wasm' : '/wasm/moodsift_core.wasm';
-    corePromise = loadVerifiedWasm(url).then((inst) => {
-      if (!inst) return null;
-      const ex = inst.instance.exports as unknown as Partial<CoreExports>;
-      if (
-        typeof ex.moodsift_abi_version !== 'function' ||
-        ex.moodsift_abi_version() !== 3 ||
-        typeof ex.moodsift_calibrate_match !== 'function' ||
-        typeof ex.moodsift_bayesian_quality !== 'function'
-      ) {
-        return null;
-      }
-      loadedCore = ex as CoreExports;
-      return loadedCore;
-    });
+    corePromise = loadVerifiedWasm('/wasm/moodsift_core.wasm')
+      .then((inst) => {
+        if (!inst) return null;
+        const ex = inst.instance.exports as unknown as Partial<CoreExports>;
+        if (
+          typeof ex.moodsift_abi_version !== 'function' ||
+          ex.moodsift_abi_version() !== 4 ||
+          typeof ex.moodsift_calibrate_match !== 'function' ||
+          typeof ex.moodsift_bayesian_quality !== 'function' ||
+          typeof ex.moodsift_cosine_batch !== 'function'
+        ) {
+          return null;
+        }
+        loadedCore = ex as CoreExports;
+        return loadedCore;
+      })
+      .catch(() => null);
   }
-  return (await corePromise) !== null;
+  const resolved = await corePromise;
+  // L-06: clear failed init so transient load errors can retry later.
+  if (!resolved) corePromise = null;
+  return resolved !== null;
 }
 
 function getWorker(): Worker | null {

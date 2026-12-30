@@ -6,10 +6,14 @@ through its Cloudflare Worker origin.
 
 | Area | Boundary / Constraint | Safe Handling in Moodsift |
 | --- | --- | --- |
-| **TMDB Free API** | Rate limits & metadata gaps (missing votes, runtime, or posters) | Worker edge caching (60s search, 300s–1800s discover, 24h genres); votes displayed only when `voteCount > 0`. |
+| **TMDB Free API** | Shared rate limits & metadata gaps (missing votes, runtime, or posters) | Worker edge caching + per-relay rate limits (`worker/rate-limit.ts`); votes displayed only when `voteCount > 0`. |
 | **OMDb Free Tier** | 1,000 requests/day limit per key | Entirely optional; fails soft on `503`/errors; 24h Worker cache. |
+| **TMDB Attribution** | Text-only non-endorsement notice in **Settings → About & Advanced**; logo SVG omitted | Partial compliance accepted for now; revisit official TMDB logo before public launch. |
 | **WASM Multi-Threading** | Requires `COOP: same-origin` + `COEP: credentialless` (`SharedArrayBuffer`) | Safari/non-isolated contexts automatically run single-threaded WASM. |
-| **On-Device AI** | Model weight downloads (117–512 MB approx.) & mobile RAM limits | Strictly opt-in; `Lightweight / data saver` makes zero downloads; falls back cleanly to deterministic rule-based reasons. |
-| **Local Storage** | Blocked in strict private browsing or full quota | All touches go through `safeGet`/`safeSet`/`safeRemove`; degrades honestly to session-only mode. |
+| **On-Device AI (Rewording)** | Weight downloads (~255–618 MB approx. across `LFM2.5-350M` and `Qwen3-0.6B`) & mobile RAM limits; `LFM2.5-350M` uses `license=other` | Strictly opt-in; `Lightweight / data saver` makes zero downloads; falls back cleanly to rule-based reasons. No live WebGPU/WASM eval harness run yet; review Liquid Open License before commercial use. |
+| **Taste v3 Embeddings** | `Xenova/bge-small-en-v1.5` (~34 MB `q8`) pinned & allowlisted with IndexedDB cache, **not yet wired into a live Web Worker** | Shadow evaluation vs v2/v1 pending; current runtime uses Taste v1 / v2 (`Auto` requires holdout evidence). |
+| **Legacy `lz-string`** | Retained in `package.json` solely to decode existing `MOODPROFILE\|2\|lz-utf16\|` profiles | New writes are plain JSON v3 (`MOODPROFILE\|3\|json\|`); remove `lz-string` one release after dual-read ships. |
+| **Worker Traces** | OMDb/TMDB fallback query params carry API keys | `observability.traces.enabled: false` in `wrangler.jsonc` until outbound fetch-span URL redaction is verified. |
+| **Local Storage** | Blocked in strict private browsing or full quota | All touches go through `safeGet`/`safeSet`/`safeRemove` (`storage.ts`); degrades honestly to session-only mode. |
 | **CORS** | Cross-origin requests blocked unless listed in `ALLOWED_ORIGINS` | Same-origin works unconditionally; preflights return `403` for unlisted origins. |
-| **Jellyfin Integration** | Full `/library`, `/collections`, and Server Connect are **on hold** | Not active in this build; avoid mixed-content/CORS burden until prioritized. |
+| **Jellyfin Integration** | Full `/library`, `/collections`, and Server Connect are **on hold** | Routes removed from `src/lib/router.ts` so nothing renders blank. |

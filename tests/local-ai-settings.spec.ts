@@ -65,6 +65,9 @@ test.describe('local AI engine settings', () => {
     expect(JSON.parse((await page.evaluate((k) => localStorage.getItem(k), KEY)) ?? 'null').mode).toBe('fastest');
 
     await page.keyboard.press('Escape');
+    if (await page.getByRole('dialog', { name: 'Settings' }).count() > 0) {
+      await page.keyboard.press('Escape');
+    }
     await page.reload();
     await openAiTab(page);
     await expect(page.getByRole('radio', { name: /Fastest/ })).toHaveAttribute('aria-checked', 'true');

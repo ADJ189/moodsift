@@ -138,14 +138,19 @@ test('dead legacy cleanup: src/screens removed and no stale Cinematch GitHub URL
 
 test('CSS floor compliance: focus-visible, reduced-motion, no transition: all', () => {
   const styleDir = resolve(ROOT, 'src/styles');
-  const combined = readdirSync(styleDir)
-    .filter((f) => f.endsWith('.css'))
-    .map((f) => readFileSync(resolve(styleDir, f), 'utf8'))
+  const combined = walkFiles(styleDir, /\.css$/)
+    .map((full) => readFileSync(full, 'utf8'))
     .join('\n');
 
   assert.ok(combined.includes(':focus-visible'), 'CSS must define :focus-visible rings');
+  assert.ok(combined.includes('textarea:focus-visible'), 'global CSS must style textarea:focus-visible');
   assert.ok(combined.includes('prefers-reduced-motion: reduce'), 'CSS must respect prefers-reduced-motion');
   assert.ok(!combined.includes('transition: all'), 'CSS must never use transition: all');
+
+  const searchCss = read('src/styles/search.css');
+  for (const dead of ['.search-bar', '.search-field', '.search-box-wrap', '.search-panel', '.search-hero-inner', '.search-similar-section']) {
+    assert.equal(searchCss.includes(dead), false, `dead selector "${dead}" must stay removed from src/styles/search.css`);
+  }
 });
 
 test('worker hygiene: /api/recommend removed, proxy routes & COOP/COEP headers preserved', () => {
@@ -156,4 +161,24 @@ test('worker hygiene: /api/recommend removed, proxy routes & COOP/COEP headers p
   assert.ok(workerSrc.includes('TMDB_PREFIX'), 'TMDB Worker relay required');
   assert.ok(workerSrc.includes('OMDB_PATH'), 'OMDb Worker relay required');
   assert.ok(workerSrc.includes('IMAGE_PREFIX'), 'Image Worker relay required');
+});
+
+test('TMDB attribution: text-only disclaimer in Settings About only, absent from Landing, zero logo SVG', () => {
+  const notice = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+  assert.equal(read('src/components/landing/LandingScreen.svelte').includes(notice), false, 'Landing must not show TMDB notice (moved to Settings -> About)');
+  assert.equal(read('src/components/landing/LandingScreen.svelte').includes('data-tmdb-attribution'), false, 'Landing must not render data-tmdb-attribution');
+  assert.ok(read('src/components/settings/SettingsSectionView.svelte').includes(notice), 'Settings About must include TMDB wording');
+  assert.equal(existsSync(resolve(ROOT, 'public/tmdb-logo.svg')), false, 'TMDB logo SVG must not be shipped (text-only decision)');
+});
+
+test('deferred Jellyfin routes stay absent from router', () => {
+  const routerSrc = read('src/lib/router.ts');
+  assert.equal(routerSrc.includes("'/library'"), false, '/library route must remain removed');
+  assert.equal(routerSrc.includes("'/collections'"), false, '/collections route must remain removed');
+});
+
+test('CI & schema hygiene: duplicate matrix spec absent, graphite default in schema', () => {
+  assert.equal(existsSync(resolve(ROOT, 'tests/local-ai-matrix.spec.ts')), false, 'duplicate local-ai-matrix.spec.ts must stay deleted');
+  const schemaSrc = read('src/lib/settings-schema.ts');
+  assert.ok(schemaSrc.includes("defaultValue: 'graphite'"), 'settings-schema palette default must match Cinema Graphite');
 });

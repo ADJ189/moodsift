@@ -8,16 +8,29 @@ pub mod rank;
 pub mod score;
 pub mod search;
 
+/// Hard safety ceilings matching `src/lib/wasm/engine-worker.ts` (H-03).
+const MAX_ALLOC_BYTES: usize = 32 * 1024 * 1024;
+const MAX_BATCH_ITEMS: usize = 50_000;
+const MAX_BATCH_DIMS: usize = 512;
+
 /// Exported ABI version verified by `src/lib/wasm/coreBridge.ts`.
 #[no_mangle]
 pub extern "C" fn moodsift_abi_version() -> u32 {
-    3
+    4
 }
 
 /// Allocates `len` bytes inside WASM linear memory for typed-array batch calls.
+/// Returns null if `len` exceeds `MAX_ALLOC_BYTES` so hostile callers cannot OOM-trap.
 #[no_mangle]
 pub extern "C" fn moodsift_alloc(len: usize) -> *mut u8 {
-    let mut buf: Vec<u8> = Vec::with_capacity(len.max(1));
+    if len > MAX_ALLOC_BYTES {
+        return core::ptr::null_mut();
+    }
+    let cap = len.max(1);
+    let mut buf: Vec<u8> = Vec::new();
+    if buf.try_reserve_exact(cap).is_err() {
+        return core::ptr::null_mut();
+    }
     let ptr = buf.as_mut_ptr();
     core::mem::forget(buf);
     ptr
@@ -29,7 +42,7 @@ pub extern "C" fn moodsift_alloc(len: usize) -> *mut u8 {
 /// `ptr` and `len` must match the original `moodsift_alloc` call.
 #[no_mangle]
 pub unsafe extern "C" fn moodsift_free(ptr: *mut u8, len: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || len > MAX_ALLOC_BYTES {
         return;
     }
     unsafe {
@@ -69,6 +82,8 @@ pub unsafe extern "C" fn moodsift_score_batch(
 ) {
     if n_items == 0
         || dims == 0
+        || n_items > MAX_BATCH_ITEMS
+        || dims > MAX_BATCH_DIMS
         || matrix_ptr.is_null()
         || session_ptr.is_null()
         || profile_ptr.is_null()
@@ -78,7 +93,16 @@ pub unsafe extern "C" fn moodsift_score_batch(
     {
         return;
     }
-    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, n_items * dims) };
+    let Some(matrix_len) = n_items.checked_mul(dims) else {
+        return;
+    };
+    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
+        return;
+    };
+    if matrix_bytes > MAX_ALLOC_BYTES {
+        return;
+    }
+    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
     let session = unsafe { core::slice::from_raw_parts(session_ptr, dims) };
     let profile = unsafe { core::slice::from_raw_parts(profile_ptr, dims) };
     let quality = unsafe { core::slice::from_raw_parts(quality_ptr, n_items) };
@@ -158,4 +182,71 @@ pub unsafe extern "C" fn moodsift_seeded_hash_byte_sum(seed: i32, ptr: *const u8
     }
     let slice = unsafe { core::slice::from_raw_parts(ptr, len) };
     rank::seeded_hash(seed, slice)
+}
+
+/// Batch cosine similarity kernel for Taste v3 dense embeddings (e.g. 384-d MiniLM).
+/// `matrix` holds `n_items * dims` values; `query` holds `dims` values; writes
+/// `n_items` cosine scores in `[-1, 1]` to `out`.
+///
+/// # Safety
+/// All pointers must be valid for their declared slice lengths and non-overlapping with `out`.
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_cosine_batch(
+    n_items: usize,
+    dims: usize,
+    matrix_ptr: *const f64,
+    query_ptr: *const f64,
+    out_ptr: *mut f64,
+) {
+    if n_items == 0
+        || dims == 0
+        || n_items > MAX_BATCH_ITEMS
+        || dims > MAX_BATCH_DIMS
+        || matrix_ptr.is_null()
+        || query_ptr.is_null()
+        || out_ptr.is_null()
+    {
+        return;
+    }
+    let Some(matrix_len) = n_items.checked_mul(dims) else {
+        return;
+    };
+    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
+        return;
+    };
+    if matrix_bytes > MAX_ALLOC_BYTES {
+        return;
+    }
+    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
+    let query = unsafe { core::slice::from_raw_parts(query_ptr, dims) };
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, n_items) };
+
+    let mut q_norm_sq = 0.0;
+    for &qv in query {
+        q_norm_sq += qv * qv;
+    }
+    let q_norm = q_norm_sq.sqrt();
+    if q_norm <= 1e-9 {
+        for v in out.iter_mut() {
+            *v = 0.0;
+        }
+        return;
+    }
+
+    for i in 0..n_items {
+        let row = &matrix[i * dims..(i + 1) * dims];
+        let mut dot = 0.0;
+        let mut r_norm_sq = 0.0;
+        for d in 0..dims {
+            let rv = row[d];
+            dot += rv * query[d];
+            r_norm_sq += rv * rv;
+        }
+        let r_norm = r_norm_sq.sqrt();
+        out[i] = if r_norm > 1e-9 {
+            (dot / (r_norm * q_norm)).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+    }
 }

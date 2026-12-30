@@ -79,7 +79,7 @@
 
 .mode-btn.active {
   background: var(--gradient-match);
-  color: #0a0714;
+  color: var(--on-accent);
 }
 
 .mode-btn:not(.active):hover {
@@ -115,6 +115,16 @@
   gap: 20px;
 }
 
+.result-flip-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.result-flip-wrap > .result-card {
+  flex: 1 1 auto;
+}
+
 .result-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -122,7 +132,13 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  contain: layout style;
   transition: transform var(--dur-fast) var(--ease-spring), border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.shelf + .shelf {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
 }
 
 .result-card:hover {
@@ -233,18 +249,27 @@
   position: absolute;
   top: 8px;
   right: 8px;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  background: rgba(7, 5, 15, 0.55);
+  color: var(--text-on-scrim, #fff);
+  background: var(--scrim-pill, rgba(7, 5, 15, 0.72));
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-pill);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   transition: color var(--dur-fast), transform var(--dur-fast) var(--ease-spring), background var(--dur-fast);
   z-index: 1;
+}
+
+@media (max-width: 860px) {
+  .watchlist-btn,
+  .result-quick-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .watchlist-btn svg {
@@ -624,6 +649,16 @@
 }
 
 /* ── Card refinements: poster hover choreography, real buttons ──────── */
+.result-flip-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.result-flip-wrap > .result-card {
+  flex: 1 1 auto;
+}
+
 .result-card {
   box-shadow: var(--shadow-card);
 }
@@ -666,10 +701,9 @@
   font-weight: 600;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
-  color: #fff;
-  background: rgba(7, 5, 15, 0.62);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  color: var(--text-on-scrim, #fff);
+  background: var(--scrim-pill, rgba(7, 5, 15, 0.78));
+  border: 1px solid rgba(255, 255, 255, 0.14);
   pointer-events: none;
 }
 
@@ -723,15 +757,16 @@
 /* Touch targets: 44px minimum for the small controls. */
 @media (pointer: coarse) {
   .star {
+    position: relative;
     min-width: 28px;
-    min-height: 36px;
+    min-height: var(--hit);
   }
   .modal-card .star {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: var(--hit);
+    min-height: var(--hit);
   }
   .watchlist-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--hit);
+    height: var(--hit);
   }
 }

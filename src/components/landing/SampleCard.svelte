@@ -13,7 +13,7 @@
         <li class="chip">dark</li>
         <li class="chip">2016+</li>
       </ul>
-      <p class="hero-sample-reason">Matches your thriller pick · Has that dark vibe</p>
+      <p class="hero-sample-reason">Matches your thriller pick / Has that dark vibe</p>
     </div>
   </div>
 </div>

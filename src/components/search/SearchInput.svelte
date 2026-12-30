@@ -4,7 +4,7 @@
 
   let {
     value = $bindable(''),
-    placeholder = 'Search titles, directors, or try: director:"Nolan" genre:scifi year:2010-2024 rating>=8',
+    placeholder = 'Search titles, directors, people…',
     loading = false,
     recentSearches = [],
     onSubmit,
@@ -86,21 +86,26 @@
       onSubmit();
     }}
   >
-    <div class="search-box-wrap">
-      <input
-        bind:this={inputEl}
-        bind:value
-        class="search-input"
-        type="search"
-        role="combobox"
-        aria-label="Search for a title"
-        aria-expanded="false"
-        aria-controls="search-stage-results"
-        aria-autocomplete="list"
-        autocomplete="off"
-        spellcheck="false"
-        {placeholder}
-      />
+    <div class="search-pill-row">
+      <label class="search-hitarea">
+        <span class="search-hitarea-icon" aria-hidden="true">
+          <Icon svg={ICON.search} size={18} />
+        </span>
+        <input
+          bind:this={inputEl}
+          bind:value
+          class="search-input search-pill-input"
+          type="search"
+          role="combobox"
+          aria-label="Search for a title"
+          aria-expanded="false"
+          aria-controls="search-stage-results"
+          aria-autocomplete="list"
+          autocomplete="off"
+          spellcheck="false"
+          {placeholder}
+        />
+      </label>
       {#if value}
         <button
           type="button"
@@ -130,6 +135,16 @@
       </button>
     </div>
   </form>
+
+  {#if !value.trim()}
+    <div class="search-prefix-hints" aria-label="Search shortcuts">
+      <span class="search-hint-key"><code>director:</code></span>
+      <span class="search-hint-key"><code>genre:</code></span>
+      <span class="search-hint-key"><code>p:</code> person</span>
+      <span class="search-hint-key"><code>y:</code> year</span>
+      <span class="search-hint-key"><code>Esc</code> clear</span>
+    </div>
+  {/if}
 
   {#if recentSearches.length > 0 && !value.trim()}
     <div class="search-recents" aria-label="Recent searches on this device">

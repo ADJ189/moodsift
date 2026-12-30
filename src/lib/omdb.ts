@@ -8,8 +8,39 @@ import type { ExternalRatings } from './types';
 export const isOmdbConfigured = import.meta.env.VITE_OMDB_DISABLED !== 'true';
 
 const OMDB_TIMEOUT_MS = 3500;
+const CACHE_MAX_ENTRIES = 200;
+const POSITIVE_TTL_MS = 30 * 60_000;
+const NEGATIVE_TTL_MS = 60_000;
 
-const cache = new Map<string, ExternalRatings | null>();
+interface CacheEntry {
+  value: ExternalRatings | null;
+  expiresAt: number;
+}
+
+const cache = new Map<string, CacheEntry>();
+
+function readCache(key: string, now: number): { hit: true; value: ExternalRatings | null } | { hit: false } {
+  const entry = cache.get(key);
+  if (!entry) return { hit: false };
+  if (entry.expiresAt <= now) {
+    cache.delete(key);
+    return { hit: false };
+  }
+  // Refresh LRU order.
+  cache.delete(key);
+  cache.set(key, entry);
+  return { hit: true, value: entry.value };
+}
+
+function writeCache(key: string, value: ExternalRatings | null, ttlMs: number, now: number): void {
+  cache.delete(key);
+  cache.set(key, { value, expiresAt: now + ttlMs });
+  while (cache.size > CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 
 export async function fetchExternalRatings(
   title: string,
@@ -18,7 +49,9 @@ export async function fetchExternalRatings(
   if (!isOmdbConfigured) return null;
 
   const cacheKey = `${title}:${year}`;
-  if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
+  const now = Date.now();
+  const cached = readCache(cacheKey, now);
+  if (cached.hit) return cached.value;
 
   try {
     const params = new URLSearchParams({
@@ -39,7 +72,7 @@ export async function fetchExternalRatings(
       Ratings?: { Source: string; Value: string }[];
     };
     if (data.Response !== 'True') {
-      cache.set(cacheKey, null);
+      writeCache(cacheKey, null, NEGATIVE_TTL_MS, Date.now());
       return null;
     }
 
@@ -54,10 +87,11 @@ export async function fetchExternalRatings(
       metacritic: parseFinite(data.Metascore),
       rottenTomatoes: parseFinite(rt?.replace('%', '')),
     };
-    cache.set(cacheKey, result);
+    writeCache(cacheKey, result, POSITIVE_TTL_MS, Date.now());
     return result;
   } catch {
-    cache.set(cacheKey, null);
+    // Short negative TTL so transient network blips recover without permanent misses.
+    writeCache(cacheKey, null, NEGATIVE_TTL_MS, Date.now());
     return null;
   }
 }

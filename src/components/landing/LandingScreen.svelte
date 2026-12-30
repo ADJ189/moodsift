@@ -68,6 +68,9 @@
     style={lockedMinHeight ? `min-height:${lockedMinHeight}` : undefined}
   >
     <div class="landing-content">
+      <p class="landing-mood-accent reveal" style="--reveal: 0">
+        Curated for tonight’s mood
+      </p>
       <h1 class="landing-title reveal" style="--reveal: 1" tabindex="-1">
         Find something you’ll actually like
       </h1>
@@ -82,7 +85,7 @@
           </span>
           <span>
             <strong>Welcome back, {p.displayName}</strong>
-            · {stats.ratedCount} title{stats.ratedCount === 1 ? '' : 's'} rated here so far. New picks build on all of it.
+            — {stats.ratedCount} title{stats.ratedCount === 1 ? '' : 's'} rated here so far. New picks build on all of it.
           </span>
         </p>
       {/if}
@@ -105,7 +108,7 @@
       </div>
 
       <p class="landing-trust reveal" style="--reveal: 4">
-        No account · your profile stays on this device · about a minute
+        No account required. Your profile stays on this device, and it takes about a minute.
       </p>
 
       {#if showVibeCard}
@@ -132,7 +135,7 @@
           <div class="vibe-card-actions">
             <button class="btn-text" type="button" onclick={() => dismissVibe(true)}>Skip</button>
             <button class="btn-text" type="button" onclick={() => dismissVibe(false)}>Not now</button>
-            <button class="btn-text" type="button" onclick={() => uiState.openAppearancePanel('theme')}>More options…</button>
+            <button class="btn-text" type="button" onclick={() => uiState.openAppearancePanel('appearance')}>More options…</button>
           </div>
         </section>
       {/if}

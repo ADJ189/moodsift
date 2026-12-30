@@ -296,6 +296,10 @@ function onWorkerMessage(w: Worker, msg: WorkerOutMsg): void {
       if (status !== 'loading') return;
       failLoad(msg.message || "This browser can't run the on-device model.", msg.result);
       return;
+    case 'fatal-timeout':
+      // H-04: terminate wedged worker immediately so orphaned inference stops.
+      failLoad(msg.message || 'The on-device model timed out during verification.');
+      return;
     case 'started':
       clearGenTimer();
       genTimerId = msg.id;

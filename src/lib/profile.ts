@@ -17,14 +17,15 @@
 //      the app before, not a cold start every time.
 
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
-import { safeGet, safeRemove, safeSet, storageAccessible } from './storage';
-import { decodeProfileRecord, encodeProfileRecord } from './profile-codec';
-import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key';
+import { safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
+import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
+import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key.ts';
 
 /** Anything with a TMDB id + media type identifies a title. */
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
 
-// Storage keys. v2 holds the LZ-String-compressed record (profile-codec.ts);
+// Storage keys. v2 holds the versioned profile record (profile-codec.ts:
+// plain JSON v3 writes with legacy LZ-String v2 dual-read);
 // v1 is the legacy plain-JSON profile, read once for migration and removed
 // only after the v2 copy has been written, read back and verified.
 const KEY_V1 = 'cinematch.profile.v1';
@@ -54,7 +55,7 @@ export interface HistoryEntry {
   /** Exact 0.5-5 rating when it came from an import (rating is its rounded 1-5 form). */
   stars?: number;
   ratedAt: number;
-  source: 'calibration' | 'result' | 'import';
+  source: 'calibration' | 'result' | 'search' | 'import';
   /** Imports only: which file format produced this rating. */
   provider?: ImportProvider;
   /** Imports only: the rating exactly as the source stated it (e.g. 7 on a 10 scale)… */
@@ -159,7 +160,14 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     rating: rating as RatingValue,
     stars: typeof raw.stars === 'number' && raw.stars >= 0.5 && raw.stars <= 5 ? raw.stars : undefined,
     ratedAt: num(raw.ratedAt, Date.now()),
-    source: raw.source === 'calibration' ? 'calibration' : raw.source === 'import' ? 'import' : 'result',
+    source:
+      raw.source === 'calibration'
+        ? 'calibration'
+        : raw.source === 'search'
+          ? 'search'
+          : raw.source === 'import'
+            ? 'import'
+            : 'result',
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
@@ -251,8 +259,30 @@ function loadStored(): Loaded {
     const decoded = decodeProfileRecord(raw2);
     const profile = decoded.ok ? parseProfileText(decoded.json) : null;
     if (profile) return { profile, source: 'v2', issue: null };
-    // Never overwrite the only copy unless this exact record is kept aside.
-    const preserved = safeGet(KEY_UNREADABLE) === raw2 || safeSet(KEY_UNREADABLE, raw2);
+    // Never overwrite a previously saved unreadable copy (H-07).
+    // Preserve the first slot as-is; store distinct later corrupt payloads under
+    // a unique timestamped suffix key (bounded to protect storage quota).
+    const existingUnreadable = safeGet(KEY_UNREADABLE);
+    let preserved = false;
+    if (existingUnreadable === raw2) {
+      preserved = true;
+    } else if (!existingUnreadable) {
+      preserved = safeSet(KEY_UNREADABLE, raw2);
+    } else {
+      const ts = Date.now();
+      for (let i = 0; i < 5; i++) {
+        const slot = `${KEY_UNREADABLE}.${ts}.${i}`;
+        const cur = safeGet(slot);
+        if (cur === raw2) {
+          preserved = true;
+          break;
+        }
+        if (!cur) {
+          preserved = safeSet(slot, raw2);
+          break;
+        }
+      }
+    }
     v2WriteBlocked = !preserved;
     issue = preserved
       ? 'Saved taste memory could not be read. The unreadable data was kept aside and not deleted.'
@@ -390,7 +420,7 @@ export function setAvatar(color: string, emoji: string | undefined): void {
 
 /** Replaces this title's rating, appends it as the newest history row and attempts
  * to save. Drops leading history rows beyond the 1,000-entry cap. */
-export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result'): void {
+export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
   const p = getProfile();
   const entry: HistoryEntry = {
     id: item.id,
@@ -550,10 +580,11 @@ export function historyRatingFor(ref: TitleRef): RatingValue | undefined {
 /** Reconstructs a minimal CatalogItem from a history entry — just enough
  * for engine.processResultRating(), which only reads genres/vibe/
  * language/voteAverage/popularity/id off it. */
-export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean }[] {
+export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean; ratedAt: number }[] {
   return getProfile().history.map((h) => ({
     rating: h.stars ?? h.rating,
     imported: h.source === 'import',
+    ratedAt: h.ratedAt,
     item: {
       id: h.id,
       title: h.title,

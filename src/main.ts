@@ -3,10 +3,12 @@ import { initSentry, installEarlyErrorCapture } from './lib/sentry';
 // Capture synchronous startup/mount errors before Sentry initializes.
 installEarlyErrorCapture();
 
-// Default font pairing is self-hosted and bundled (no third-party font
-// request on first paint). Other presets load on demand — see lib/fonts.ts.
-import '@fontsource-variable/sora/wght.css';
-import '@fontsource-variable/manrope/wght.css';
+// Default font pairing is 100% SIL OFL 1.1 self-hosted via Fontsource
+// (zero third-party font requests on first paint).
+import '@fontsource-variable/space-grotesk/wght.css';
+import '@fontsource-variable/geist/wght.css';
+import '@fontsource-variable/geist-mono/wght.css';
+import '@fontsource/instrument-serif/400-italic.css';
 import './styles/global.css';
 import './styles/palettes.css';
 import './styles/primitives.css';
@@ -20,7 +22,10 @@ import './styles/results.css';
 import './styles/modal.css';
 import './styles/search.css';
 import './styles/credits.css';
-import './styles/settings.css';
+import './styles/settings/shell.css';
+import './styles/settings/index-cards.css';
+import './styles/settings/controls.css';
+import './styles/settings/cards.css';
 import './styles/effects.css';
 import './styles/cards.css';
 

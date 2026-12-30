@@ -63,10 +63,8 @@ export function applyCorsHeaders(headers: Headers, request: Request, env: CorsEn
   if (check.allowed && check.crossOrigin && check.origin) {
     headers.set('Access-Control-Allow-Origin', check.origin);
     headers.set('Access-Control-Expose-Headers', EXPOSE_HEADERS);
-    appendVaryOrigin(headers);
-  } else if (check.crossOrigin) {
-    appendVaryOrigin(headers);
   }
+  appendVaryOrigin(headers);
 }
 
 function appendVaryOrigin(headers: Headers): void {

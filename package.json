@@ -18,6 +18,7 @@
     "worker:dev": "wrangler dev",
     "deploy": "npm run build && wrangler deploy",
     "test": "playwright test --project=chromium-desktop --project=chromium-mobile",
+    "test:logic": "playwright test --workers=3 --project=logic",
     "test:unit": "node --test tests/unit/*.test.ts",
     "test:unit:bun": "bun test tests/unit",
     "test:engines": "playwright test --workers=3 --project=webkit-desktop --project=webkit-mobile --project=firefox-desktop --project=firefox-mobile",
@@ -33,11 +34,11 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1",
-    "@sentry/bundler-plugins": "^11.29.0",
+    "@sentry/bundler-plugins": "^11.30.0",
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "26.6.12",
-    "oxlint": "^1.99.0",
+    "oxlint": "^1.100.0",
     "svelte-check": "^4.8.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
@@ -51,6 +52,8 @@
     "@fontsource-variable/bricolage-grotesque": "6.0.1",
     "@fontsource-variable/dm-sans": "6.0.0",
     "@fontsource-variable/fraunces": "6.0.1",
+    "@fontsource-variable/geist": "^6.0.1",
+    "@fontsource-variable/geist-mono": "^6.0.1",
     "@fontsource-variable/inter": "6.0.1",
     "@fontsource-variable/manrope": "6.0.0",
     "@fontsource-variable/plus-jakarta-sans": "6.0.1",
@@ -58,8 +61,9 @@
     "@fontsource-variable/space-grotesk": "6.0.1",
     "@fontsource/ibm-plex-mono": "6.0.1",
     "@fontsource/ibm-plex-sans": "6.0.1",
-    "@sentry/svelte": "^11.29.0",
+    "@fontsource/instrument-serif": "^6.0.0",
+    "@sentry/svelte": "^11.30.0",
     "lz-string": "1.5.0",
-    "svelte": "^5.63.0"
+    "svelte": "^5.63.1"
   }
 }

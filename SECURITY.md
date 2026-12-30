@@ -2,47 +2,60 @@
 
 ## Supported versions
 
-Only the latest commit on `main` is supported. This is a small, actively-developed
-project — there are no maintained release branches to backport fixes to.
+Only the latest commit on `main` is supported. There are no maintained release
+branches to backport fixes to.
 
 ## Reporting a vulnerability
 
 Please **do not** open a public GitHub issue for security vulnerabilities.
-
-Instead, use GitHub's private vulnerability reporting for this repository
-(**Security** tab → **Report a vulnerability**), or open a draft security
-advisory. Include:
-
-- A description of the vulnerability and its potential impact
-- Steps to reproduce, or a proof of concept
-- Any suggested fix, if you have one
-
-You should get an initial response within a few days. This project has no
-paid security program or bounty, but confirmed reports will be credited in
-the fix's changelog entry unless you'd prefer to stay anonymous.
+Use GitHub's private vulnerability reporting (**Security** tab → **Report a
+vulnerability**), or open a draft security advisory with description,
+reproduction steps, and any suggested fix.
 
 ## Scope notes
 
-- Client-side app: the primary risk surface is XSS via untrusted API
-  responses (TMDB/OMDb) rendered into the DOM, and any handling of
-  user-supplied files (the Letterboxd and IMDb CSV importers and the
-  taste-memory backup import, which rejects oversized files and
-  sanitises every field on load).
+- **Client-side app:** primary risk surface is XSS via untrusted API responses
+  (TMDB/OMDb) rendered into the DOM, and user-supplied files (Letterboxd / IMDb
+  CSV importers and taste-memory backup imports, which enforce a 10 MiB size
+  guard and field-by-field sanitization).
 - **Same-origin Cloudflare Worker relays (`worker/`):**
   - `worker/tmdb-proxy.ts` (`/api/tmdb/*`), `worker/omdb-proxy.ts` (`/api/omdb`),
     `worker/image-proxy.ts` (`/api/img/*`), and `worker/model-proxy.ts`
     (`/models/*`) keep `TMDB_TOKEN`, `TMDB_KEY`, and `OMDB_KEY` strictly in
     Cloudflare Worker secrets (never baked into `dist/`).
+  - `wrangler.jsonc` enables `run_worker_first: true`,
+    `compatibility_flags: ["fetch_redirect_error"]`,
+    `observability.redact_query_string: true`, and keeps
+    `observability.traces.enabled: false` until outbound fetch-span URL
+    query-string redaction is verified.
   - Every relay enforces route/parameter allowlists, rejects traversal and
-    encoded separators, forwards only `GET`/`HEAD`/`OPTIONS`, strips upstream
-    cookies, enforces timeouts, and preserves empty `HEAD` bodies.
+    encoded separators, forwards only `GET`/`HEAD`/`OPTIONS`, applies per-relay
+    rate limits (`worker/rate-limit.ts`), strips upstream cookies, enforces
+    timeouts, and preserves empty `HEAD` and null-body (`101`/`204`/`205`/`304`)
+    responses.
   - `worker/cors.ts` allows same-origin unconditionally and cross-origin only
-    for exact entries in `ALLOWED_ORIGINS` (never wildcard `*` with credentials).
+    for exact entries in `ALLOWED_ORIGINS`.
   - `/wasm/*.wasm` serves with `Content-Type: application/wasm`,
-    `Cross-Origin-Resource-Policy: same-origin`, and SHA-256 verification before
-    instantiation (`src/lib/wasm/verifiedWasm.ts`).
+    `Cross-Origin-Resource-Policy: same-origin`, immutable caching, and
+    SHA-256 verification before instantiation (`src/lib/wasm/verifiedWasm.ts`).
+  - `/models/*` allows only exact repos and 40-char commit SHAs from
+    `src/lib/ai-policy.ts` (`Qwen3-0.6B`, `LFM2.5-350M`) and
+    `src/lib/taste/embeddings.ts` (`bge-small-en-v1.5`), verified against the
+    26-entry committed SHA-256 manifest (`src/data/ai-manifest.json`).
+  - Source maps (`*.map`) are blocked publicly with `404` from static assets;
+    unknown `/api/*` and `/models` paths return JSON `404`.
   - The former unused `/api/recommend` Workers AI route was removed.
-- **CSP:** Enforces `frame-ancestors 'self'` and tightens `img-src 'self' data: blob:`
-  and `connect-src` (no direct TMDB/OMDb/image.tmdb.org origins needed); full
-  CSP ships enforced once verified across the 5-project Playwright matrix.
-- CI runs `npm audit --audit-level=high`, CodeQL (`javascript-typescript`, `actions`, and `rust`), and Dependabot is configured for weekly npm, GitHub Actions, and Cargo checks.
+- **CSP (enforced):** `worker/index.ts` sends an enforced
+  `Content-Security-Policy` header (`default-src 'self'`, `img-src 'self' data:
+  blob:`, `font-src 'self' data:`, `object-src 'none'`, `base-uri 'self'`,
+  `form-action 'self'`, `frame-ancestors 'self'`, allowlisted `script-src` and
+  `connect-src` for optional on-device AI CDNs and Sentry ingest), alongside
+  `COOP: same-origin`, `COEP: credentialless`, `X-Content-Type-Options: nosniff`,
+  and `Referrer-Policy: strict-origin-when-cross-origin`.
+- **Crash-diagnostics privacy (`src/lib/sentry-privacy.ts`):** strict
+  allowlist `beforeSend` scrubber plus structural IPv4/IPv6 loopback and private
+  hostname parser (replaced hardcoded literal IPs flagged by SonarCloud S1313
+  on PR #102).
+- **CI gates:** `npm audit --audit-level=high`, CodeQL (`javascript-typescript`,
+  `actions`, and `rust` with `security-extended`), and weekly Dependabot checks
+  for npm, GitHub Actions, and Cargo.

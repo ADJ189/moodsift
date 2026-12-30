@@ -103,3 +103,27 @@ test('rated titles nudge affinity in the expected direction', () => {
   assert.equal(liked!.score > other!.score, true);
   assert.equal(liked!.matchedTags.includes('comedy'), true);
 });
+
+test('H-05: non-finite TMDB/OMDb values never produce NaN scores or non-deterministic order', () => {
+  assert.equal(calibratedMatch(Number.NaN), 50);
+  assert.equal(calibratedMatch(Number.POSITIVE_INFINITY), 50);
+  assert.equal(calibratedMatch(Number.NEGATIVE_INFINITY), 50);
+
+  const engine = new RecommendationEngine();
+  engine.processQuiz({ era: 'any' });
+  const out = engine.getResults(
+    [
+      item({ id: 2, voteAverage: Number.NaN, popularity: Number.POSITIVE_INFINITY, externalRatings: { rottenTomatoes: Number.NaN, metacritic: Number.NEGATIVE_INFINITY } }),
+      item({ id: 1, voteAverage: Number.NEGATIVE_INFINITY, popularity: -50 }),
+    ],
+    {}
+  );
+  assert.equal(out.length, 2);
+  for (const r of out) {
+    assert.equal(Number.isFinite(r.score), true);
+    assert.equal(Number.isFinite(r.matchPct), true);
+    assert.ok(r.matchPct >= 1 && r.matchPct <= 99);
+  }
+  // Equal normalized scores break ties deterministically by media key.
+  assert.deepEqual(ids(out), ['movie:1', 'movie:2']);
+});

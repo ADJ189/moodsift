@@ -11,6 +11,7 @@
   import TelemetryNotice from './components/shell/TelemetryNotice.svelte';
   import TopNavBar from './components/shell/TopNavBar.svelte';
   import ToastHost from './components/ui/ToastHost.svelte';
+  import GlassFilterDefs from './components/ui/GlassFilterDefs.svelte';
   import { appearanceState } from './state/appearance.svelte';
   import { resolveSettingsSection } from './state/ui.svelte';
 
@@ -287,6 +288,7 @@
   </div>
 </div>
 
+<GlassFilterDefs />
 <ToastHost />
 <TelemetryNotice />
 

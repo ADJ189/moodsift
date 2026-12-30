@@ -211,7 +211,11 @@ function toCatalogItem(raw: TmdbRawResult, tmdbType: 'movie' | 'tv'): CatalogIte
   const dateStr = raw.release_date ?? raw.first_air_date;
   if (!title || !dateStr) return null;
   const year = Number(dateStr.slice(0, 4));
-  if (!year) return null;
+  if (!Number.isSafeInteger(year) || year < 1870 || year > 2100) return null;
+
+  const safeVoteAvg = Number.isFinite(raw.vote_average) ? Math.max(0, Math.min(10, raw.vote_average)) : 0;
+  const safeVoteCount = Number.isFinite(raw.vote_count) && raw.vote_count > 0 ? Math.floor(raw.vote_count) : 0;
+  const safePopularity = Number.isFinite(raw.popularity) && raw.popularity > 0 ? raw.popularity : 0;
 
   const genres = mapGenres(raw.genre_ids ?? [], tmdbType, raw.original_language);
   return {
@@ -224,13 +228,13 @@ function toCatalogItem(raw: TmdbRawResult, tmdbType: 'movie' | 'tv'): CatalogIte
     backdropPath: raw.backdrop_path,
     genreIds: raw.genre_ids ?? [],
     genres,
-    vibe: inferVibe(genres, raw.vote_average, raw.popularity),
+    vibe: inferVibe(genres, safeVoteAvg, safePopularity),
     language: raw.original_language,
     era: classifyEra(year),
-    voteAverage: raw.vote_average,
-    voteCount: raw.vote_count,
-    popularity: raw.popularity,
-    overview: raw.overview,
+    voteAverage: safeVoteAvg,
+    voteCount: safeVoteCount,
+    popularity: safePopularity,
+    overview: typeof raw.overview === 'string' ? raw.overview : '',
   };
 }
 
@@ -914,6 +918,7 @@ export async function getGenreList(tmdbType: 'movie' | 'tv', signal?: AbortSigna
 export interface SearchFacetSpec {
   format?: 'movie' | 'tv' | 'both';
   genreIds?: number[];
+  genreMatch?: 'any' | 'all';
   excludeGenreIds?: number[];
   directorId?: number;
   castId?: number;
@@ -949,7 +954,9 @@ export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSi
           ? 'first_air_date.desc'
           : FACET_SORT_MAP[facets.sort ?? 'popularity'],
     };
-    if (facets.genreIds && facets.genreIds.length > 0) params.with_genres = facets.genreIds.join(',');
+    if (facets.genreIds && facets.genreIds.length > 0) {
+      params.with_genres = facets.genreIds.join(facets.genreMatch === 'any' ? '|' : ',');
+    }
     if (facets.excludeGenreIds && facets.excludeGenreIds.length > 0) {
       params.without_genres = facets.excludeGenreIds.join(',');
     }

@@ -7,14 +7,22 @@ const scan = (page: import('@playwright/test').Page) => new AxeBuilder({ page })
 
 const waitSettled = (page: import('@playwright/test').Page, selector: string) =>
   page.waitForFunction((sel) => {
-    const els = [...document.querySelectorAll<HTMLElement>(sel)];
-    return (
-      els.length > 0 &&
-      els.every((e) => {
-        const s = getComputedStyle(e);
-        return parseFloat(s.opacity) >= 0.99 && e.getAnimations().every((a) => a.playState === 'finished');
-      })
-    );
+    const all = [...document.querySelectorAll<HTMLElement>(sel)];
+    if (all.length === 0) return false;
+    // Prefer in-viewport elements so off-screen content-visibility:auto shelves never stall
+    // Firefox/WebKit; fall back to the first matched element when a tall hero pushes all below fold.
+    const inView = all.filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+    });
+    const targets = inView.length > 0 ? inView : all.slice(0, 1);
+    return targets.every((e) => {
+      const s = getComputedStyle(e);
+      return (
+        parseFloat(s.opacity) >= 0.99 &&
+        e.getAnimations().every((a) => a.playState === 'finished' || a.playState === 'idle')
+      );
+    });
   }, selector);
 
 const settleFrames = (page: import('@playwright/test').Page) =>
@@ -35,6 +43,8 @@ test('landing has no serious/critical axe violations in default dark and light',
 
 test('settings shell and results have no serious/critical violations', async ({ page, mock }) => {
   void mock;
+  // Settle staggered entrance fades immediately so axe never scans mid-fade poster badges.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
   await waitSettled(page, '.stg-shell');

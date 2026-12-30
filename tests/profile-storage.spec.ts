@@ -91,15 +91,16 @@ test.describe('profile codec', () => {
     ];
     for (const json of cases) {
       const rec = encodeProfileRecord(json)!;
-      expect(rec.startsWith('MOODPROFILE|2|lz-utf16|')).toBe(true);
+      expect(rec.startsWith('MOODPROFILE|3|json|')).toBe(true);
       expect(decodeProfileRecord(rec)).toEqual({ ok: true, json });
     }
   });
 
-  test('a realistic profile stores in well under its plain size', () => {
-    const json = JSON.stringify(legacy(1500));
+  test('a realistic max-size profile stores cleanly under the 5 MB storage budget', () => {
+    const json = JSON.stringify(legacy(1000));
     const rec = encodeProfileRecord(json)!;
-    expect(rec.length).toBeLessThan(json.length * 0.6);
+    expect(rec).toBe(`MOODPROFILE|3|json|${json}`);
+    expect(rec.length).toBeLessThan(1_000_000);
   });
 
   test('bad input is rejected, never thrown', () => {
@@ -134,7 +135,7 @@ test.describe('profile persistence (v1 → v2)', () => {
     m.__resetInMemoryStateForTests();
     expect(m.getProfile().history.map((h) => h.title)).toEqual(p.history.map((h) => h.title));
     const info = m.getTasteMemoryInfo();
-    expect(info.storedChars!).toBeLessThan(info.rawChars!);
+    expect(info.storedChars!).toBe(info.rawChars! + 'MOODPROFILE|3|json|'.length);
   });
 
   test('if the v2 write fails (full), v1 is kept, the app keeps working, and status says session-only', async () => {
@@ -214,19 +215,28 @@ test.describe('profile persistence (v1 → v2)', () => {
 
       m.__resetInMemoryStateForTests();
       expect(m.getProfile().history).toHaveLength(3);
-      expect(storage.map.get(UNREADABLE)).toBe(raw2);
+      // H-07: if an older aside exists, it stays intact and the new record is saved in a suffix key.
+      const allUnreadable = [...storage.map.entries()]
+        .filter(([k]) => k === UNREADABLE || k.startsWith(`${UNREADABLE}.`))
+        .map(([, v]) => v);
+      expect(allUnreadable).toContain(raw2);
+      if (aside !== null) expect(storage.map.get(UNREADABLE)).toBe(aside);
       expect(m.getPersistenceStatus()).toBe('saved');
     });
   }
 
-  test('an existing aside must match the current unreadable record before v2 is replaced', async () => {
+  test('an existing aside is preserved (never overwritten) when a new unreadable record arrives (H-07)', async () => {
     const raw2 = 'current unreadable data';
     const m = await fresh((s) => {
       s.setItem(V2, raw2);
       s.setItem(UNREADABLE, 'older unreadable data');
     });
     m.getProfile();
-    expect(storage.map.get(UNREADABLE)).toBe(raw2);
+    expect(storage.map.get(UNREADABLE)).toBe('older unreadable data');
+    const suffixCopies = [...storage.map.entries()]
+      .filter(([k]) => k.startsWith(`${UNREADABLE}.`))
+      .map(([, v]) => v);
+    expect(suffixCopies).toContain(raw2);
     expect(m.getPersistenceStatus()).toBe('saved');
   });
 

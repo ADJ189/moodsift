@@ -34,7 +34,7 @@ export function resolveExternalLink(rawInput: string): ResolvedExternalLink | nu
   } catch {
     return null;
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.protocol !== 'https:') return null;
 
   const host = url.hostname.toLowerCase();
   const segments = url.pathname.split('/').filter(Boolean);

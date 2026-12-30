@@ -12,8 +12,6 @@ export type AppRoute =
   | { name: 'search'; query?: string }
   | { name: 'title'; mediaType: 'movie' | 'tv'; id: number }
   | { name: 'person'; id: number }
-  | { name: 'library' }
-  | { name: 'collections' }
   | { name: 'settings'; section?: string };
 
 const SAFE_SECTION_RE = /^[a-z-]{1,32}$/;
@@ -33,8 +31,6 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
   if (cleanPath === '/quiz') return { name: 'quiz' };
   if (cleanPath === '/rating') return { name: 'rating' };
   if (cleanPath === '/results') return { name: 'results' };
-  if (cleanPath === '/library') return { name: 'library' };
-  if (cleanPath === '/collections') return { name: 'collections' };
   if (cleanPath === '/search') {
     const q = params.get('q')?.trim().slice(0, 200);
     return q ? { name: 'search', query: q } : { name: 'search' };
@@ -66,10 +62,6 @@ export function formatRoute(route: AppRoute): string {
       return '/rating';
     case 'results':
       return '/results';
-    case 'library':
-      return '/library';
-    case 'collections':
-      return '/collections';
     case 'search':
       return route.query ? `/search?q=${encodeURIComponent(route.query.slice(0, 200))}` : '/search';
     case 'title':

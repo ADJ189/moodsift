@@ -2,6 +2,66 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased] — Search pill & Command Palette hitboxes, unified focus ring, hit-target floor, Settings directional crossfade & dependency updates (`Quadro`)
+
+### Added
+
+- **Focus & hitbox regression gate** (`tests/focus-hitboxes.spec.ts`, `tests/search-integrity.spec.ts`, `tests/settings-integrity.spec.ts`, `tests/settings-studio.spec.ts`, `tests/unit/hallmark.test.ts`): asserts Command Palette & Search icon clicks focus their inputs with ring-free inner inputs, single unified `--focus-ring` across Search & Settings controls (incl. `textarea` and range sliders), coarse-pointer `>= 44px` hit areas via `elementFromPoint`, rapid `ArrowDown` tab settling + instant `Motion: Off`, nav indicator alignment after resize, mobile reverse drill-in, `320px` pill wrapping, and dead search selector absence.
+
+### Changed
+
+- **Search pill (Variant B) & Command Palette `<label>` wrap** (`src/components/search/SearchInput.svelte`, `src/styles/search.css`, `src/components/modals/CommandPalette.svelte`, `src/styles/effects.css`): replaced the underline bar with a `56px` `<label class="search-hitarea">` capsule pill owning click focus and `:focus-within` ring, moved Clear/Voice/Search out as matching pill siblings (wrapping cleanly at `≤ 480px`), shortened placeholder to `Search titles, directors, people…`, converted `.cmd-bar` to `<label>` (`cursor: text`) with inner input ring suppressed and inset `2px` violet bottom underline kept.
+- **Unified focus language & hit-target floor** (`src/styles/global.css`, `src/styles/primitives.css`, `src/styles/cards.css`, `src/styles/results.css`, `src/styles/rating.css`, `src/styles/header.css`, `src/styles/modal.css`, `src/styles/liquid-glass.css`, `src/styles/settings/{controls,index-cards,shell}.css`, `src/components/search/FacetSidebar.svelte`): replaced conflicting cyan outline + violet shadow with a single `--focus-ring` halo (`outline: 2px solid transparent; box-shadow: var(--focus-ring);`), added `textarea:focus-visible`, kept `.result-card :focus-visible` accent-independent for poster contrast, removed redundant local violet outlines, fixed `40px` coarse-pointer overrides (`cards.css`, `results.css`), added non-overlapping `::after` expansion on `.star`, `.stg-switch`, `.modal-close`, and `.sidebar-collapse-btn`, bumped `.watchlist-row-remove` (`32px` / `44px` coarse) and profile swatches/emoji (`24px`/`28px` desktop, `32px`/`40px` coarse, `8px` gap), and styled `#facet-rating` with `.stg-slider`.
+- **Settings directional crossfade (Variant A), indicator stability & mobile reverse drill-out** (`src/components/settings/{SettingsShell,SettingsNav}.svelte`, `src/styles/settings/{shell,index-cards}.css`): derived `forward`/`back` direction from `SETTINGS_SECTIONS` index order, moved `.stg-section-head` inside `.stg-stage-host > .stg-section-stage` for overlapped `12px` / `220ms` crossfade (leaving `SettingsPreviewStage` steady), used `onintrostart`/`onoutrostart` + `stageIn` cleanup so `aria-hidden`/`data-exiting` never stick on reversed transitions, added `ResizeObserver` + window resize + `document.fonts.ready` indicator remeasure with double-rAF transition suppression, added `200ms` mobile reverse drill-out animation, and skipped transitions on `jumpToSetting` / `Motion: Off` / `prefers-reduced-motion: reduce`.
+- **Dependencies** (`package.json`, `package-lock.json`, `bun.lock`): updated `svelte` `5.63.0` → `5.63.1`, `@sentry/svelte` and `@sentry/bundler-plugins` `11.29.0` → `11.30.0`, and `oxlint` `1.99.0` → `1.100.0` (kept `@axe-core/playwright` `4.14.1` and pinned static `@fontsource-variable/*` binaries).
+
+### Removed
+
+- Deleted ~576 lines of unreferenced legacy CSS from `src/styles/search.css` (`.search-bar`, `.search-field`, `.search-box-wrap`, `.search-panel*`, `.search-hero-inner`, `.search-similar-section`).
+
+### Verification
+
+- **Passed:** `bun run lint` (`oxlint 1.100.0`, 0 warnings / 0 errors); `bun test tests/unit` (**110/110**, 19 files, ~319 ms, incl. `bun.lock` parity); `npm run typecheck` (0 errors, 0 warnings); `bun x vite build`; `bun x playwright test --project=logic` (**96/96**); Chromium desktop + mobile (`settings-studio`, `settings-integrity`, `search-integrity`, `focus-hitboxes`: **46/46**); WebKit desktop (`settings-studio`, `settings-integrity`: **13/13**); `tests/a11y.spec.ts` (pre-dep-update run, Chromium desktop + mobile).
+- **Known unrelated note:** `tests/search-integrity.spec.ts:76` (`Genre popover Escape`) fails on `webkit-desktop` because Safari doesn't focus a `<button>` on click before `Escape` (`SearchFilterBar.svelte` unchanged).
+
+## [Unreleased] — Search redesign & ratings, SonarCloud S1313 fix, AI lineup & Taste v3 foundation, Hallmark sweep, CI optimization & docs sync (`Quadro`)
+
+### Added
+
+- **Search star ratings → Taste Memory → recency decay** (`src/lib/profile.ts`, `src/state/profile.svelte.ts`, `src/components/search/{ResultShelves,SearchStage}.svelte`, `src/components/results/ResultsScreen.svelte`): widened `HistoryEntry.source` to include `'search'`, exposed `profileState.ratingFor()` / `rateItem()`, added inline `<StarRating>` on Top Shelf hero, title detail view, history shelf, and result cards with live Taste Memory toast feedback, and passed `timestampMs: ratedAt` into `runShadowComparison()` so Taste v2's 180-day recency decay activates. Search *discovery* remains strictly on TMDB endpoints.
+- **Redesigned Search stage** (`src/components/search/{SearchFilterBar,SentenceFilterBar,SearchInput,ResultShelves,SearchStage}.svelte`, `src/lib/tmdb.ts`, `src/styles/search.css`): Spotlight underline input with prefix hints, editable sentence filter summary, icon filter chip bar with **Genre multiselect popover** (count badge, `All selected` / `Any selected` toggle joining TMDB `with_genres` with `,` vs `|`, `+N more`, `Clear genres`, URL-synced `gmatch=any`), Top Shelf backdrop-scrim hero, and collapsed-by-default horizontal Refine sheet wrapping `FacetSidebar`.
+- **Taste v3 embedding foundation** (`src/lib/taste/embeddings.ts`, `src/lib/taste/embedding-cache.ts`, `worker/model-proxy.ts`, `src/data/ai-manifest.json`): pinned `Xenova/bge-small-en-v1.5` (`ea104dacec62c0de699686887e3f920caeb4f3e3`, single-file `q8` ~34.0 MB, 384-d, 512 ctx, MIT), allowlisted it in `/models/`, added a bounded IndexedDB cache module, and regenerated `src/data/ai-manifest.json` (26 SHA-256 entries across `qwen3-0.6b`, `lfm2.5-350m`, and `bge-small-en-v1.5`). Runtime embedding Worker wiring is deferred to a follow-up.
+- **Apple-style Settings icon** (`src/lib/icons.ts`, `src/components/shell/{TopNavBar,MobileNavBar,SpatialSidebar}.svelte`): added `ICON.settings` (24×24 rounded gear) and updated visible nav label to `Settings` while preserving `aria-label="Appearance settings"`.
+- **Browser-free `logic` Playwright project & CI optimization** (`playwright.config.ts`, `package.json`, `.github/workflows/{ci,e2e,lighthouse,codeql}.yml`): added `npm run test:logic` / `logic-specs` CI job running 8 non-browser specs once with zero browser downloads instead of 5× across Chromium/WebKit/Firefox, switched `webServer` commands to `node node_modules/vite/bin/vite.js` (cross-platform), lowered `e2e-dist` artifact retention from `30` to `3` days, added `paths-ignore` for `**.md` / `docs/**` across workflows, and raised CI unit-test floor from `80` to `105` (`110` passing across 19 files).
+- **Structural IPv4/IPv6 loopback parser** (`src/lib/sentry-privacy.ts`, `tests/unit/sentry-privacy.test.ts`): resolved PR #102 SonarCloud S1313 (`::ffff:127.0.0.1`) and added coverage for bracketed/hex IPv4-mapped IPv6 (`[::ffff:7f00:1]`), `127.0.0.0/8`, and RFC 1918 private ranges.
+
+### Changed
+
+- **AI model lineup refresh** (`src/lib/ai-policy.ts`, `src/lib/ai-settings.ts`, `src/lib/ai-diagnostics.ts`, `src/data/ai-manifest.json`): keeps **Qwen3-0.6B-ONNX** (`q4f16` 570 MB / `q8` 618 MB, Apache-2.0, `/no_think`) for *Best quality* and **LFM2.5-350M-ONNX** (`q4f16` 255 MB / `q8` 510 MB, `license=other`, default) for *Balanced* and *Fastest*. Pruned `Gemma-3-270M-ONNX`, `Qwen2.5-0.5B`, `SmolLM2-360M`, and `SmolLM2-135M`.
+- **Typography, Cinema Graphite default & Hallmark sweep** (`src/styles/tokens.css`, `src/styles/*.css`, `src/lib/fonts.ts`, `src/lib/appearance.ts`, `src/lib/settings-schema.ts`, UI components): 100% self-hosted SIL OFL 1.1 **Space Grotesk Variable** + **Geist Variable** + **Geist Mono Variable** + static **Instrument Serif** `400-italic` accent; **Cinema Graphite** default (`defaultValue: 'graphite'`, 9 palettes / 9 font presets); removed uppercase eyebrows and decorative `·` separators in UI components.
+- **Plain JSON v3 profile writes with v2 dual-read** (`src/lib/profile-codec.ts`): writes `MOODPROFILE|3|json|…` and keeps reading legacy `MOODPROFILE|2|lz-utf16|…` (`lz-string` retained until the next release).
+- **Strict Taste v2 holdout promotion gate** (`src/lib/taste/shadow.ts`): `auto` mode promotes v2 only when `evaluatedRatings >= 4 && ndcgAtK > v1 && precisionAtK >= v1`.
+- **TMDB attribution & deferred routes** (`src/components/settings/SettingsSectionView.svelte`, `src/components/landing/LandingScreen.svelte`, `src/lib/router.ts`, `tests/unit/hallmark.test.ts`): text-only TMDB non-endorsement notice lives exclusively in **Settings → About & Advanced** (zero logo SVG); deferred Jellyfin `/library` and `/collections` routes removed.
+- **Documentation sync**: updated `README.md`, `AGENTS.md`, `PRIVACY.md`, `CREDITS.md`, `CONTRIBUTING.md`, `ACCESSIBILITY.md`, `LIMITATIONS.md`, `SECURITY.md`, `STANDARDS.md`, `design.md`, `docs/*.md`, and `.github/ISSUE_TEMPLATE/*.md` to match `Quadro @ 2a13d6b` (incl. enforced CSP status, ABI v4 WASM, 45 components, 19 unit files / 110 tests, and reverted Settings rail layout).
+
+### Reverted
+
+- **Settings desktop Concept 2 card index** (`2a13d6b`): reverted `SettingsNav.svelte`, `SettingsShell.svelte`, `index-cards.css`, `shell.css`, `SETTINGS_SECTIONS` grouping, and `tests/design-options.spec.ts` back to the `cabfc44` desktop left-rail + animated pill layout per maintainer request (keeping `defaultValue: 'graphite'` and `ICON.settings`).
+
+### Removed
+
+- `src/components/search/FilterChips.svelte` (replaced by `SearchFilterBar.svelte` and `SentenceFilterBar.svelte`).
+- `tests/local-ai-matrix.spec.ts` (100% duplicate of `tests/unit/local-ai-matrix.test.ts`, enforced absent by `hallmark.test.ts`).
+
+### Fixed
+
+- Fixed remote Cloudflare `TS2353` build failure by syncing `ResultShelves.svelte` `ratingsByKey` prop and removing `FilterChips.svelte` (`f14676b`).
+
+### Verification
+
+- **Passed:** `bun test tests/unit` (**110/110**, 19 files, ~224 ms) and `npm run test:unit` (Node 26, **110/110**); `oxlint` 0 warnings / 0 errors; `npm run typecheck` 0 errors; `npm run build` / `build:e2e` / `build:e2e:nokey`; `npm run test:rust` (**8/8**); `npm run test:logic` (**96/96**); targeted Playwright after `2a13d6b` revert (`settings-integrity`, `settings-studio`, `design-options`, `a11y`: **63 passed, 0 failed, 1 skipped**).
+- **Not run:** `npm run test:engines` (Firefox/WebKit) and full `npm test` re-run after `2a13d6b`; live WebGPU/WASM LLM benchmark (`scripts/eval-ai-models.mjs` not created yet); Taste v3 runtime Worker wiring.
+
 ## [Unreleased] — Worker proxies & CORS, Bun preload, Taste v2 shadow/WASM v3, IMDb-style SearchStage, 8-section Settings redo & docs overhaul
 
 ### Added
