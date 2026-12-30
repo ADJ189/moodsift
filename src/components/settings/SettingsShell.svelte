@@ -28,8 +28,70 @@
   let dialogEl = $state<HTMLElement | null>(null);
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let mainColEl = $state<HTMLElement | null>(null);
-  let mobileDrillIn = $state(uiState.settingsInitial !== 'appearance');
+  let navDirection = $state<'forward' | 'back'>('forward');
+  let skipSectionTransition = $state(false);
+  let drillState = $state<'index' | 'open' | 'exiting'>(uiState.settingsInitial !== 'appearance' ? 'open' : 'index');
+  let drillExitTimer: number | null = null;
   let pulseTimer: number | null = null;
+
+  function motionDisabled(): boolean {
+    if (typeof document === 'undefined') return true;
+    if (document.documentElement.dataset.motion === 'off') return true;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  function easeSmooth(t: number): number {
+    return 1 - (1 - t) ** 3;
+  }
+
+  function stageIn(node: HTMLElement) {
+    node.removeAttribute('aria-hidden');
+    node.removeAttribute('data-exiting');
+    if (motionDisabled() || skipSectionTransition) return { duration: 0 };
+    const dir = navDirection === 'forward' ? 1 : -1;
+    return {
+      duration: 220,
+      easing: easeSmooth,
+      css: (t: number) => `opacity: ${t}; transform: translateY(${(1 - t) * 12 * dir}px);`,
+    };
+  }
+
+  function stageOut(node: HTMLElement) {
+    void node;
+    if (motionDisabled() || skipSectionTransition) return { duration: 0 };
+    const dir = navDirection === 'forward' ? -1 : 1;
+    return {
+      duration: 220,
+      easing: easeSmooth,
+      css: (t: number) =>
+        `position: absolute; inset: 0 0 auto 0; width: 100%; pointer-events: none; opacity: ${t}; transform: translateY(${(1 - t) * 12 * dir}px);`,
+    };
+  }
+
+  function openMobileDrill() {
+    if (drillExitTimer !== null) {
+      window.clearTimeout(drillExitTimer);
+      drillExitTimer = null;
+    }
+    drillState = 'open';
+  }
+
+  function closeMobileDrill() {
+    if (drillExitTimer !== null) {
+      window.clearTimeout(drillExitTimer);
+      drillExitTimer = null;
+    }
+    const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches;
+    if (!narrow || motionDisabled()) {
+      drillState = 'index';
+      return;
+    }
+    drillState = 'exiting';
+    drillExitTimer = window.setTimeout(() => {
+      drillState = 'index';
+      drillExitTimer = null;
+    }, 200);
+  }
 
   let aiModeState = $state<AiMode>(getAiMode());
   let telemetryState = $state(isTelemetryEnabled());
@@ -84,22 +146,33 @@
       searchActiveIdx = 0;
       return;
     }
-    if (mobileDrillIn && typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches) {
-      mobileDrillIn = false;
+    if (drillState === 'open' && typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches) {
+      closeMobileDrill();
       return;
     }
     close();
   }
 
-  function selectSection(id: SettingsSectionId, fromKeyboard = false) {
+  function selectSection(id: SettingsSectionId, fromKeyboard = false, opts?: { instant?: boolean }) {
+    const oldIdx = SETTINGS_SECTIONS.findIndex((s) => s.id === activeSection);
+    const newIdx = SETTINGS_SECTIONS.findIndex((s) => s.id === id);
+    if (oldIdx !== -1 && newIdx !== -1 && oldIdx !== newIdx) {
+      navDirection = newIdx > oldIdx ? 'forward' : 'back';
+    }
+    skipSectionTransition = Boolean(opts?.instant);
     activeSection = id;
-    if (!fromKeyboard) mobileDrillIn = true;
+    if (!fromKeyboard) openMobileDrill();
     searchQuery = '';
     searchActiveIdx = 0;
+    if (skipSectionTransition) {
+      queueMicrotask(() => {
+        skipSectionTransition = false;
+      });
+    }
   }
 
   function jumpToSetting(section: SettingsSectionId, settingId: string) {
-    selectSection(section);
+    selectSection(section, false, { instant: true });
     recentlyChanged = settingId;
     pulseId = settingId;
     if (pulseTimer !== null) window.clearTimeout(pulseTimer);
@@ -175,6 +248,7 @@
       : () => {};
     return () => {
       if (pulseTimer !== null) window.clearTimeout(pulseTimer);
+      if (drillExitTimer !== null) window.clearTimeout(drillExitTimer);
       unsubAi();
       unsubTel();
       release();
@@ -190,15 +264,15 @@
 >
   <div
     bind:this={dialogEl}
-    class={['stg-shell', mobileDrillIn && 'drill-in']}
+    class={['stg-shell', drillState === 'open' && 'drill-in', drillState === 'exiting' && 'drill-exiting']}
     role="dialog"
     aria-modal="true"
     aria-labelledby="stg-title"
   >
     <header class="stg-header">
       <div class="stg-header-left">
-        {#if mobileDrillIn}
-          <button type="button" class="btn-text stg-back-btn" onclick={() => (mobileDrillIn = false)}>
+        {#if drillState === 'open'}
+          <button type="button" class="btn-text stg-back-btn" onclick={closeMobileDrill}>
             ← Sections
           </button>
         {/if}
@@ -246,27 +320,42 @@
       </div>
 
       <div bind:this={mainColEl} class="stg-main-col" role="tabpanel" aria-label={sectionMeta.label}>
-        <div class="stg-section-head">
-          <div>
-            <h3>{sectionMeta.label}</h3>
-            <p>{sectionMeta.description}</p>
-          </div>
-          {#if hasPrefReset}
-            <button type="button" class="btn-text stg-head-reset" onclick={resetSectionHeader}>
-              Reset section defaults
-            </button>
-          {/if}
+        <div class="stg-stage-host">
+          {#key activeSection}
+            <div
+              class="stg-section-stage"
+              data-direction={navDirection}
+              in:stageIn
+              out:stageOut
+              onintrostart={(e) => {
+                e.currentTarget.removeAttribute('aria-hidden');
+                e.currentTarget.removeAttribute('data-exiting');
+              }}
+              onoutrostart={(e) => {
+                e.currentTarget.setAttribute('aria-hidden', 'true');
+                e.currentTarget.setAttribute('data-exiting', 'true');
+              }}
+            >
+              <div class="stg-section-head">
+                <div>
+                  <h3>{sectionMeta.label}</h3>
+                  <p>{sectionMeta.description}</p>
+                </div>
+                {#if hasPrefReset}
+                  <button type="button" class="btn-text stg-head-reset" onclick={resetSectionHeader}>
+                    Reset section defaults
+                  </button>
+                {/if}
+              </div>
+              <SettingsSectionView
+                section={activeSection}
+                {recentlyChanged}
+                {pulseId}
+                onMarkChanged={(id) => (recentlyChanged = id)}
+              />
+            </div>
+          {/key}
         </div>
-        {#key activeSection}
-          <div class="stg-section-stage">
-            <SettingsSectionView
-              section={activeSection}
-              {recentlyChanged}
-              {pulseId}
-              onMarkChanged={(id) => (recentlyChanged = id)}
-            />
-          </div>
-        {/key}
       </div>
 
       <div class="stg-preview-col">

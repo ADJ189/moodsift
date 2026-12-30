@@ -79,11 +79,6 @@
   font-size: 0.875rem;
 }
 
-.stg-search:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-
 .stg-search-results {
   position: absolute;
   inset-inline: 0;
@@ -196,19 +191,16 @@
   min-height: 44px;
 }
 
-.stg-section-stage {
-  animation: stg-section-in 220ms var(--ease-smooth) both;
+.stg-stage-host {
+  position: relative;
+  flex: 1 0 auto;
+  min-width: 0;
 }
 
-@keyframes stg-section-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.stg-section-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .stg-footer {
@@ -231,18 +223,24 @@
 }
 
 :root[data-motion='off'] .stg-nav-indicator,
+:root[data-motion='off'] .stg-stage-host,
 :root[data-motion='off'] .stg-section-stage,
 :root[data-motion='off'] .stg-item-wrap.pulse-arrive,
-:root[data-motion='off'] .stg-main-col {
+:root[data-motion='off'] .stg-main-col,
+:root[data-motion='off'] .stg-shell.drill-in .stg-main-col,
+:root[data-motion='off'] .stg-shell.drill-exiting .stg-main-col {
   transition: none !important;
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .stg-nav-indicator,
+  .stg-stage-host,
   .stg-section-stage,
   .stg-item-wrap.pulse-arrive,
-  .stg-main-col {
+  .stg-main-col,
+  .stg-shell.drill-in .stg-main-col,
+  .stg-shell.drill-exiting .stg-main-col {
     transition: none !important;
     animation: none !important;
   }
@@ -275,15 +273,21 @@
   .stg-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .stg-shell:not(.drill-in) .stg-main-col {
+  .stg-shell:not(.drill-in):not(.drill-exiting) .stg-main-col {
     display: none;
   }
-  .stg-shell.drill-in .stg-nav-col {
+  .stg-shell.drill-in .stg-nav-col,
+  .stg-shell.drill-exiting .stg-nav-col {
     display: none;
   }
   .stg-shell.drill-in .stg-main-col {
     padding: var(--space-4);
     animation: stg-drill-in 200ms var(--ease-smooth) both;
+  }
+  .stg-shell.drill-exiting .stg-main-col {
+    padding: var(--space-4);
+    pointer-events: none;
+    animation: stg-drill-out 200ms var(--ease-smooth) both;
   }
   .stg-shell.drill-in .stg-back-btn {
     display: inline-flex;
@@ -305,5 +309,16 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes stg-drill-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(16px);
   }
 }

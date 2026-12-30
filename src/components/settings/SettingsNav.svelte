@@ -17,17 +17,64 @@
   let pillTop = $state(0);
   let pillHeight = $state(60);
   let pillReady = $state(false);
+  let suppressTransition = $state(false);
+  let rafId = 0;
 
-  $effect(() => {
-    const current = activeSection;
-    void current;
+  function measureIndicator(suppress = false) {
     const list = tablistEl;
     if (!list) return;
     const activeBtn = list.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
     if (!activeBtn) return;
+    if (suppress) suppressTransition = true;
     pillTop = activeBtn.offsetTop;
     pillHeight = activeBtn.offsetHeight || 60;
     pillReady = true;
+    if (suppress) {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = requestAnimationFrame(() => {
+          suppressTransition = false;
+          rafId = 0;
+        });
+      });
+    }
+  }
+
+  $effect(() => {
+    const current = activeSection;
+    void current;
+    measureIndicator(false);
+  });
+
+  $effect(() => {
+    const list = tablistEl;
+    if (!list) return;
+    let alive = true;
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (alive) measureIndicator(true);
+          })
+        : null;
+    ro?.observe(list);
+    const onWinResize = () => {
+      if (alive) measureIndicator(true);
+    };
+    window.addEventListener('resize', onWinResize);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (alive) measureIndicator(true);
+      });
+    }
+    return () => {
+      alive = false;
+      window.removeEventListener('resize', onWinResize);
+      ro?.disconnect();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
   });
 
   function onKeydown(e: KeyboardEvent, idx: number) {
@@ -53,6 +100,7 @@
       <span
         class="stg-nav-indicator"
         aria-hidden="true"
+        data-no-transition={suppressTransition ? 'true' : undefined}
         style={`transform: translateY(${pillTop}px); height: ${pillHeight}px;`}
       ></span>
     {/if}

@@ -24,6 +24,10 @@
   transition: transform 240ms var(--ease-spring), height 240ms var(--ease-spring);
 }
 
+.stg-nav-indicator[data-no-transition='true'] {
+  transition: none !important;
+}
+
 .stg-nav-item {
   position: relative;
   z-index: 1;
@@ -45,11 +49,6 @@
 
 .stg-nav-item:hover {
   color: var(--text-primary);
-}
-
-.stg-nav-item:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
 }
 
 .stg-nav-item.active {
