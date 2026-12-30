@@ -109,7 +109,7 @@ export async function initMoodsiftCore(): Promise<boolean> {
 }
 
 function getWorker(): Worker | null {
-  if (typeof Worker === 'undefined') return null;
+  if (typeof Worker === 'undefined' || typeof location === 'undefined') return null;
   clearIdleTimer();
   if (!worker) {
     try {
