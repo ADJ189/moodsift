@@ -1,6 +1,6 @@
 // src/lib/wasm/coreBridge.ts
 //
-// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v4) with seamless TS
+// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v3) with seamless TS
 // fallback and optional off-main-thread Web Worker batch execution.
 
 import { bayesianQuality } from '../taste/features.ts';
@@ -15,7 +15,6 @@ interface CoreExports {
   moodsift_calibrate_match(rawScore: number): number;
   moodsift_bayesian_quality(voteAverage: number, voteCount: number): number;
   moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
-  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
 }
 
 let corePromise: Promise<CoreExports | null> | null = null;
@@ -37,10 +36,9 @@ export async function initMoodsiftCore(): Promise<boolean> {
         const ex = inst.instance.exports as unknown as Partial<CoreExports>;
         if (
           typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 4 ||
+          ex.moodsift_abi_version() !== 3 ||
           typeof ex.moodsift_calibrate_match !== 'function' ||
-          typeof ex.moodsift_bayesian_quality !== 'function' ||
-          typeof ex.moodsift_cosine_batch !== 'function'
+          typeof ex.moodsift_bayesian_quality !== 'function'
         ) {
           return null;
         }
