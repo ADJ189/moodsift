@@ -105,5 +105,11 @@ test('M-07: sanitizeErrorEvent handles malformed exception values and strips sig
 test('isLocalPreviewHostname recognizes localhost and LAN dev hosts', () => {
   assert.equal(isLocalPreviewHostname('localhost'), true);
   assert.equal(isLocalPreviewHostname('127.0.0.1'), true);
+  assert.equal(isLocalPreviewHostname('[::1]'), true);
+  assert.equal(isLocalPreviewHostname('::ffff:127.0.0.1'), true);
+  assert.equal(isLocalPreviewHostname('[::ffff:127.0.0.1]'), true);
+  assert.equal(isLocalPreviewHostname('[::ffff:7f00:1]'), true);
+  assert.equal(isLocalPreviewHostname('::ffff:localhost'), false);
+  assert.equal(isLocalPreviewHostname('7f00:1'), false);
   assert.equal(isLocalPreviewHostname('moodsift.adj189.workers.dev'), false);
 });

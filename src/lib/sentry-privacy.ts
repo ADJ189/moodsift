@@ -174,15 +174,14 @@ export function sanitizeErrorEvent<T extends SanitizeErrorEventInput>(
 }
 
 export function isLocalPreviewHostname(hostname: string): boolean {
-  const h = hostname.toLowerCase();
+  const lower = hostname.toLowerCase();
+  const bare = lower.startsWith('[') && lower.endsWith(']') ? lower.slice(1, -1) : lower;
+  if (bare === 'localhost' || bare === '::1' || bare.endsWith('.local')) return true;
+  const h = bare.startsWith('::ffff:') ? bare.slice(7) : bare;
   return (
-    h === 'localhost' ||
     h === '0.0.0.0' ||
     h === '127.0.0.1' ||
-    h === '::1' ||
-    h === '[::1]' ||
-    h === '::ffff:127.0.0.1' ||
-    h.endsWith('.local') ||
+    (bare.startsWith('::ffff:') && h === '7f00:1') ||
     h.startsWith('10.') ||
     h.startsWith('192.168.') ||
     /^172\.(?:1[6-9]|2\d|3[01])\./.test(h)
