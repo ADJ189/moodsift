@@ -4,7 +4,7 @@
 // for off-main-thread batch scoring and local fuzzy matching.
 // Falls back cleanly to TS on any instantiation/allocation/timeout failure.
 
-import { loadVerifiedWasm } from './verifiedWasm.ts';
+import { loadMoodsiftCoreAbi5 } from './verifiedWasm.ts';
 
 const MAX_ALLOC_BYTES = 32 * 1024 * 1024;
 const MAX_BATCH_ITEMS = 50_000;
@@ -145,31 +145,29 @@ type WorkerRequest =
 let corePromise: Promise<WorkerCoreExports | null> | null = null;
 const encoder = new TextEncoder();
 
+const isValidMatrix = (nItems: unknown, dims: unknown, matrix: unknown): matrix is Float64Array => {
+  if (!isPosSafeInt(nItems) || !isPosSafeInt(dims) || nItems > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS) return false;
+  if (!(matrix instanceof Float64Array)) return false;
+  const len = nItems * dims;
+  return Number.isSafeInteger(len) && matrix.length === len && len * 8 <= MAX_ALLOC_BYTES;
+};
+
+const REQUIRED_WORKER_FNS = [
+  'moodsift_alloc',
+  'moodsift_free',
+  'moodsift_score_batch',
+  'moodsift_cosine_batch',
+  'moodsift_zscore_batch',
+  'moodsift_rank_norm_batch',
+  'moodsift_rocchio_centroid',
+  'moodsift_multi_interest_max_sim',
+  'moodsift_mmr_select',
+  'moodsift_fuzzy_match',
+] as const satisfies readonly (keyof WorkerCoreExports & string)[];
+
 async function getCore(): Promise<WorkerCoreExports | null> {
   if (!corePromise) {
-    corePromise = loadVerifiedWasm('/wasm/moodsift_core.wasm')
-      .then((inst) => {
-        if (!inst) return null;
-        const ex = inst.instance.exports as unknown as Partial<WorkerCoreExports>;
-        if (
-          !(ex.memory instanceof WebAssembly.Memory) ||
-          typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 5 ||
-          typeof ex.moodsift_alloc !== 'function' ||
-          typeof ex.moodsift_free !== 'function' ||
-          typeof ex.moodsift_score_batch !== 'function' ||
-          typeof ex.moodsift_cosine_batch !== 'function' ||
-          typeof ex.moodsift_zscore_batch !== 'function' ||
-          typeof ex.moodsift_rank_norm_batch !== 'function' ||
-          typeof ex.moodsift_rocchio_centroid !== 'function' ||
-          typeof ex.moodsift_multi_interest_max_sim !== 'function' ||
-          typeof ex.moodsift_mmr_select !== 'function' ||
-          typeof ex.moodsift_fuzzy_match !== 'function'
-        ) {
-          return null;
-        }
-        return ex as WorkerCoreExports;
-      })
+    corePromise = loadMoodsiftCoreAbi5<WorkerCoreExports>('/wasm/moodsift_core.wasm', REQUIRED_WORKER_FNS, true)
       .catch(() => null);
   }
   const resolved = await corePromise;
@@ -215,40 +213,24 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
     if (msg.kind === 'score-batch') {
       const { nItems, dims, matrix, session, profile, profileConf, quality, bonus } = msg;
       if (
-        !isPosSafeInt(nItems) ||
-        !isPosSafeInt(dims) ||
-        nItems > MAX_BATCH_ITEMS ||
-        dims > MAX_BATCH_DIMS ||
-        !(matrix instanceof Float64Array) ||
+        !isValidMatrix(nItems, dims, matrix) ||
         !(session instanceof Float64Array) ||
         !(profile instanceof Float64Array) ||
         !(quality instanceof Float64Array) ||
         !(bonus instanceof Float64Array) ||
         typeof profileConf !== 'number' ||
-        !Number.isFinite(profileConf)
-      ) {
-        self.postMessage({ id: msg.id, ok: false, error: 'invalid-score-payload' });
-        return;
-      }
-      const expectedMatrixLen = nItems * dims;
-      if (
-        !Number.isSafeInteger(expectedMatrixLen) ||
-        matrix.length !== expectedMatrixLen ||
+        !Number.isFinite(profileConf) ||
         session.length !== dims ||
         profile.length !== dims ||
         quality.length !== nItems ||
         bonus.length !== nItems
       ) {
-        self.postMessage({ id: msg.id, ok: false, error: 'score-length-mismatch' });
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-score-payload' });
         return;
       }
-      const matrixBytes = expectedMatrixLen * 8;
+      const matrixBytes = nItems * dims * 8;
       const vecBytes = dims * 8;
       const itemBytes = nItems * 8;
-      if (matrixBytes > MAX_ALLOC_BYTES || vecBytes > MAX_ALLOC_BYTES || itemBytes > MAX_ALLOC_BYTES) {
-        self.postMessage({ id: msg.id, ok: false, error: 'score-payload-too-large' });
-        return;
-      }
 
       withWasmAllocs(
         core,
@@ -270,35 +252,11 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
 
     if (msg.kind === 'cosine-batch') {
       const { nItems, dims, matrix, query } = msg;
-      if (
-        !isPosSafeInt(nItems) ||
-        !isPosSafeInt(dims) ||
-        nItems > MAX_BATCH_ITEMS ||
-        dims > MAX_BATCH_DIMS ||
-        !(matrix instanceof Float64Array) ||
-        !(query instanceof Float64Array)
-      ) {
+      if (!isValidMatrix(nItems, dims, matrix) || !(query instanceof Float64Array) || query.length !== dims) {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-cosine-payload' });
         return;
       }
-      const expectedMatrixLen = nItems * dims;
-      if (
-        !Number.isSafeInteger(expectedMatrixLen) ||
-        matrix.length !== expectedMatrixLen ||
-        query.length !== dims
-      ) {
-        self.postMessage({ id: msg.id, ok: false, error: 'cosine-length-mismatch' });
-        return;
-      }
-      const matrixBytes = expectedMatrixLen * 8;
-      const vecBytes = dims * 8;
-      const itemBytes = nItems * 8;
-      if (matrixBytes > MAX_ALLOC_BYTES || vecBytes > MAX_ALLOC_BYTES || itemBytes > MAX_ALLOC_BYTES) {
-        self.postMessage({ id: msg.id, ok: false, error: 'cosine-payload-too-large' });
-        return;
-      }
-
-      withWasmAllocs(core, msg.id, [matrixBytes, vecBytes, itemBytes], ([matrixPtr, queryPtr, outPtr]) => {
+      withWasmAllocs(core, msg.id, [nItems * dims * 8, dims * 8, nItems * 8], ([matrixPtr, queryPtr, outPtr]) => {
         writeF64(core, matrixPtr!, matrix);
         writeF64(core, queryPtr!, query);
         core.moodsift_cosine_batch(nItems, dims, matrixPtr!, queryPtr!, outPtr!);
@@ -327,18 +285,17 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
 
     if (msg.kind === 'rocchio-centroid') {
       const { nItems, dims, matrix, posWeights, negWeights, negScale } = msg;
-      const mLen = nItems * dims;
       if (
-        !isPosSafeInt(nItems) || !isPosSafeInt(dims) || nItems > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS ||
-        !(matrix instanceof Float64Array) || !(posWeights instanceof Float64Array) || !(negWeights instanceof Float64Array) ||
-        !Number.isSafeInteger(mLen) || matrix.length !== mLen || posWeights.length !== nItems || negWeights.length !== nItems ||
-        typeof negScale !== 'number' || !Number.isFinite(negScale) || mLen * 8 > MAX_ALLOC_BYTES
+        !isValidMatrix(nItems, dims, matrix) ||
+        !(posWeights instanceof Float64Array) || !(negWeights instanceof Float64Array) ||
+        posWeights.length !== nItems || negWeights.length !== nItems ||
+        typeof negScale !== 'number' || !Number.isFinite(negScale)
       ) {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-rocchio-payload' });
         return;
       }
       const iB = nItems * 8;
-      withWasmAllocs(core, msg.id, [mLen * 8, iB, iB, dims * 8], ([mp, pp, np, op]) => {
+      withWasmAllocs(core, msg.id, [nItems * dims * 8, iB, iB, dims * 8], ([mp, pp, np, op]) => {
         writeF64(core, mp!, matrix);
         writeF64(core, pp!, posWeights);
         writeF64(core, np!, negWeights);
@@ -351,20 +308,14 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
 
     if (msg.kind === 'multi-interest-max-sim') {
       const { nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK } = msg;
-      const cLen = nCands * dims;
-      const lLen = nLiked * dims;
       if (
-        !isPosSafeInt(nCands) || !isPosSafeInt(nLiked) || !isPosSafeInt(dims) || !isPosSafeInt(topK) ||
-        nCands > MAX_BATCH_ITEMS || nLiked > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS ||
-        !(candMatrix instanceof Float64Array) || !(likedMatrix instanceof Float64Array) || !(likedWeights instanceof Float64Array) ||
-        !Number.isSafeInteger(cLen) || !Number.isSafeInteger(lLen) ||
-        candMatrix.length !== cLen || likedMatrix.length !== lLen || likedWeights.length !== nLiked ||
-        cLen * 8 > MAX_ALLOC_BYTES || lLen * 8 > MAX_ALLOC_BYTES
+        !isValidMatrix(nCands, dims, candMatrix) || !isValidMatrix(nLiked, dims, likedMatrix) ||
+        !isPosSafeInt(topK) || !(likedWeights instanceof Float64Array) || likedWeights.length !== nLiked
       ) {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-mi-payload' });
         return;
       }
-      withWasmAllocs(core, msg.id, [cLen * 8, lLen * 8, nLiked * 8, nCands * 8], ([cp, lp, lwp, op]) => {
+      withWasmAllocs(core, msg.id, [nCands * dims * 8, nLiked * dims * 8, nLiked * 8, nCands * 8], ([cp, lp, lwp, op]) => {
         writeF64(core, cp!, candMatrix);
         writeF64(core, lp!, likedMatrix);
         writeF64(core, lwp!, likedWeights);
@@ -377,18 +328,15 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
 
     if (msg.kind === 'mmr-select') {
       const { nItems, dims, scores, matrix, lambda, selectK } = msg;
-      const mLen = nItems * dims;
       if (
-        !isPosSafeInt(nItems) || !isPosSafeInt(dims) || !isPosSafeInt(selectK) ||
-        nItems > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS || selectK > nItems ||
-        !(scores instanceof Float64Array) || !(matrix instanceof Float64Array) ||
-        !Number.isSafeInteger(mLen) || scores.length !== nItems || matrix.length !== mLen ||
-        typeof lambda !== 'number' || !Number.isFinite(lambda) || mLen * 8 > MAX_ALLOC_BYTES
+        !isValidMatrix(nItems, dims, matrix) || !isPosSafeInt(selectK) || selectK > nItems ||
+        !(scores instanceof Float64Array) || scores.length !== nItems ||
+        typeof lambda !== 'number' || !Number.isFinite(lambda)
       ) {
         self.postMessage({ id: msg.id, ok: false, error: 'invalid-mmr-payload' });
         return;
       }
-      withWasmAllocs(core, msg.id, [mLen * 8, nItems * 8, selectK * 4], ([mp, sp, op]) => {
+      withWasmAllocs(core, msg.id, [nItems * dims * 8, nItems * 8, selectK * 4], ([mp, sp, op]) => {
         writeF64(core, mp!, matrix);
         writeF64(core, sp!, scores);
         const count = core.moodsift_mmr_select(nItems, dims, sp!, mp!, lambda, selectK, op!);

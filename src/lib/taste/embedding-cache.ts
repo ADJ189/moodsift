@@ -12,6 +12,14 @@ const STORE_NAME = 'vectors';
 const DB_VERSION = 1;
 const MAX_ENTRIES = 600;
 
+let cacheGeneration = 0;
+
+/** Monotonic generation incremented on every cache clear so stale writes from
+ * earlier evaluations cannot repopulate IndexedDB after an erase. */
+export function getEmbeddingCacheGeneration(): number {
+  return cacheGeneration;
+}
+
 interface CachedVectorRecord {
   key: string;
   revision: string;
@@ -100,10 +108,16 @@ export async function getCachedEmbedding(mediaKey: string): Promise<Float32Array
   }
 }
 
-export async function setCachedEmbedding(mediaKey: string, vector: Float32Array): Promise<void> {
+export async function setCachedEmbedding(
+  mediaKey: string,
+  vector: Float32Array,
+  expectedGeneration?: number
+): Promise<boolean> {
+  if (expectedGeneration !== undefined && expectedGeneration !== cacheGeneration) return false;
   const db = await openDb();
-  if (!db) return;
+  if (!db) return false;
   try {
+    if (expectedGeneration !== undefined && expectedGeneration !== cacheGeneration) return false;
     const copy = vector.buffer.slice(vector.byteOffset, vector.byteOffset + vector.byteLength) as ArrayBuffer;
     const record: CachedVectorRecord = {
       key: makeCacheKey(mediaKey),
@@ -113,7 +127,11 @@ export async function setCachedEmbedding(mediaKey: string, vector: Float32Array)
       data: copy,
       updatedAt: Date.now(),
     };
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
+      if (expectedGeneration !== undefined && expectedGeneration !== cacheGeneration) {
+        resolve(false);
+        return;
+      }
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       store.put(record);
@@ -132,32 +150,35 @@ export async function setCachedEmbedding(mediaKey: string, vector: Float32Array)
           cursor.continue();
         };
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
   } catch {
-    // Cache is strictly best-effort
+    return false;
   } finally {
     db.close();
   }
 }
 
 /** Clears all cached Taste v3 embeddings (called when erasing Taste Memory).
- * Best-effort no-op when IndexedDB is unavailable or blocked. */
-export async function clearEmbeddingCache(): Promise<void> {
+ * Advances the cache generation synchronously before awaiting IndexedDB so
+ * earlier in-flight evaluations cannot write after the erase. Returns true
+ * only when the clear transaction completed. */
+export async function clearEmbeddingCache(): Promise<boolean> {
+  cacheGeneration += 1;
   const db = await openDb();
-  if (!db) return;
+  if (!db) return false;
   try {
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     });
   } catch {
-    // Cache cleanup is strictly best-effort
+    return false;
   } finally {
     db.close();
   }

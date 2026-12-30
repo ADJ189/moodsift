@@ -39,3 +39,21 @@ export async function loadVerifiedWasm(
     return null;
   }
 }
+
+export async function loadMoodsiftCoreAbi5<T extends { moodsift_abi_version(): number }>(
+  url: TrustedWasmUrl,
+  requiredFns: readonly (keyof T & string)[],
+  requireMemory = false
+): Promise<T | null> {
+  const inst = await loadVerifiedWasm(url);
+  if (!inst) return null;
+  const ex = inst.instance.exports as Record<string, unknown>;
+  if (requireMemory && !(ex.memory instanceof WebAssembly.Memory)) return null;
+  if (typeof ex.moodsift_abi_version !== 'function' || (ex.moodsift_abi_version as () => number)() !== 5) {
+    return null;
+  }
+  for (const name of requiredFns) {
+    if (typeof ex[name] !== 'function') return null;
+  }
+  return ex as unknown as T;
+}

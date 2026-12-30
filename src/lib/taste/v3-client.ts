@@ -12,9 +12,9 @@
 //
 // Pure TypeScript, zero Svelte imports, Node 26 strip-only safe.
 
-import { getAiMode } from '../ai-settings.ts';
+import { getAiMode, subscribeAiMode } from '../ai-settings.ts';
 import { keyOf } from '../media-key.ts';
-import { defaultResourceGuard } from '../resource-guard.ts';
+import { createIdleTimer, defaultResourceGuard } from '../resource-guard.ts';
 import type { CatalogItem, QuizAnswers, ScoredItem } from '../types.ts';
 import {
   cosineBatchWasm,
@@ -24,7 +24,7 @@ import {
   rocchioCentroidWasm,
   zscoreBatchWasm,
 } from '../wasm/coreBridge.ts';
-import { getCachedEmbedding, setCachedEmbedding } from './embedding-cache.ts';
+import { getCachedEmbedding, getEmbeddingCacheGeneration, setCachedEmbedding } from './embedding-cache.ts';
 import type { EmbedResponse } from './embedding-worker.ts';
 import {
   blendV3Score,
@@ -96,34 +96,51 @@ export interface V3ClientDeps {
 }
 
 let worker: Worker | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let nextReqId = 1;
 let lastBackend: V3BackendKind = null;
 let lastShaderF16 = false;
+let modeAbort = new AbortController();
 const pending = new Map<number, (resp: EmbedResponse) => void>();
 
-function clearIdleTimer(): void {
-  if (idleTimer !== null) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
+const idleUnload = createIdleTimer(EMBED_WORKER_IDLE_MS, () => {
+  if (pending.size === 0 && worker) {
+    worker.terminate();
+    worker = null;
   }
-}
+});
 
-function scheduleIdleTerminate(): void {
-  clearIdleTimer();
-  if (!worker || pending.size > 0) return;
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    if (pending.size === 0 && worker) {
-      worker.terminate();
-      worker = null;
-    }
-  }, EMBED_WORKER_IDLE_MS);
+subscribeAiMode((nextMode) => {
+  if (nextMode === 'lightweight') {
+    const prev = modeAbort;
+    modeAbort = new AbortController();
+    prev.abort();
+    terminateEmbeddingWorker();
+    updateTasteDiagnostics({ state: 'disabled', fallbackReason: 'lightweight' });
+  }
+});
+
+function combineSignals(primary: AbortSignal | undefined, secondary: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+  if (!primary) return { signal: secondary, cleanup: () => {} };
+  const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  if (primary.aborted || secondary.aborted) {
+    ctrl.abort();
+    return { signal: ctrl.signal, cleanup: () => {} };
+  }
+  primary.addEventListener('abort', abort, { once: true });
+  secondary.addEventListener('abort', abort, { once: true });
+  return {
+    signal: ctrl.signal,
+    cleanup: () => {
+      primary.removeEventListener('abort', abort);
+      secondary.removeEventListener('abort', abort);
+    },
+  };
 }
 
 /** Terminates the embedding Worker immediately to free WebGPU/ONNX memory. */
 export function terminateEmbeddingWorker(): void {
-  clearIdleTimer();
+  idleUnload.clear();
   if (worker) {
     worker.terminate();
     worker = null;
@@ -136,7 +153,7 @@ export function terminateEmbeddingWorker(): void {
 
 function getWorker(): Worker | null {
   if (typeof Worker === 'undefined' || typeof location === 'undefined') return null;
-  clearIdleTimer();
+  idleUnload.clear();
   if (!worker) {
     try {
       worker = new Worker(new URL('./embedding-worker.ts', import.meta.url), { type: 'module' });
@@ -157,11 +174,11 @@ function getWorker(): Worker | null {
         if (resolve) {
           pending.delete(data.id);
           resolve(data);
-          scheduleIdleTerminate();
+          if (pending.size === 0) idleUnload.schedule();
         }
       });
       worker.addEventListener('error', () => {
-        clearIdleTimer();
+        idleUnload.clear();
         updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'worker-error' });
         for (const [id, resolve] of pending) {
           resolve({ id, ok: false, error: 'worker-error' });
@@ -176,47 +193,66 @@ function getWorker(): Worker | null {
   return worker;
 }
 
-async function defaultEmbedTexts(texts: readonly string[], signal?: AbortSignal): Promise<EmbedBatchResult | null> {
-  if (texts.length === 0 || signal?.aborted) return null;
-  return defaultResourceGuard
-    .run(
-      'heavy',
-      'ai',
-      async () => {
-        const w = getWorker();
-        if (!w || signal?.aborted) return null;
-        const id = nextReqId++;
-        return new Promise<EmbedBatchResult | null>((resolve) => {
-          const onAbort = () => {
-            pending.delete(id);
-            terminateEmbeddingWorker();
-            resolve(null);
-          };
-          signal?.addEventListener('abort', onAbort, { once: true });
-          const timer = setTimeout(() => {
-            signal?.removeEventListener('abort', onAbort);
-            pending.delete(id);
-            scheduleIdleTerminate();
-            updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'timeout' });
-            resolve(null);
-          }, EMBED_TIMEOUT_MS);
-          pending.set(id, (resp) => {
-            clearTimeout(timer);
-            signal?.removeEventListener('abort', onAbort);
-            if ('ok' in resp && resp.ok) {
-              lastBackend = resp.backend;
-              lastShaderF16 = resp.shaderF16;
-              resolve({ vectors: resp.vectors, backend: resp.backend, shaderF16: resp.shaderF16 });
-            } else {
+async function defaultEmbedTexts(
+  texts: readonly string[],
+  signal?: AbortSignal,
+  getModeFn: () => string = getAiMode
+): Promise<EmbedBatchResult | null> {
+  if (texts.length === 0 || signal?.aborted || getModeFn() === 'lightweight') return null;
+  const combined = combineSignals(signal, modeAbort.signal);
+  try {
+    return await defaultResourceGuard
+      .run(
+        'heavy',
+        'ai',
+        async () => {
+          if (combined.signal.aborted || getModeFn() === 'lightweight') return null;
+          const w = getWorker();
+          if (!w || combined.signal.aborted || getModeFn() === 'lightweight') return null;
+          const id = nextReqId++;
+          return new Promise<EmbedBatchResult | null>((resolve) => {
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            const onAbort = () => {
+              if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+              }
+              pending.delete(id);
+              terminateEmbeddingWorker();
               resolve(null);
-            }
+            };
+            combined.signal.addEventListener('abort', onAbort, { once: true });
+            timer = setTimeout(() => {
+              timer = null;
+              combined.signal.removeEventListener('abort', onAbort);
+              pending.delete(id);
+              terminateEmbeddingWorker();
+              updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'timeout' });
+              resolve(null);
+            }, EMBED_TIMEOUT_MS);
+            pending.set(id, (resp) => {
+              if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+              }
+              combined.signal.removeEventListener('abort', onAbort);
+              if ('ok' in resp && resp.ok) {
+                lastBackend = resp.backend;
+                lastShaderF16 = resp.shaderF16;
+                resolve({ vectors: resp.vectors, backend: resp.backend, shaderF16: resp.shaderF16 });
+              } else {
+                resolve(null);
+              }
+            });
+            w.postMessage({ id, kind: 'embed-batch', texts: [...texts] });
           });
-          w.postMessage({ id, kind: 'embed-batch', texts: [...texts] });
-        });
-      },
-      { signal, timeoutMs: EMBED_TIMEOUT_MS + 2000 }
-    )
-    .catch(() => null);
+        },
+        { signal: combined.signal, timeoutMs: EMBED_TIMEOUT_MS + 2000 }
+      )
+      .catch(() => null);
+  } finally {
+    combined.cleanup();
+  }
 }
 
 function mergePool(
@@ -348,12 +384,23 @@ export function evaluateV3Shadow(
   const nowMs = opts?.nowMs ?? Date.now();
   const byKey = new Map<string, RichCatalogItem>(fullPool.map((c) => [keyOf(c), c]));
 
+  const holdoutQuiz = { ...quiz, era: 'any' as const };
+  const holdoutSlice = Math.max(k, fullPool.length);
+  const genresByKey = new Map<string, readonly string[]>();
+  for (const [key, item] of byKey) genresByKey.set(key, item.genres);
+
   const v1Holdout = evaluateV1Holdout(candidates as readonly CatalogItem[], ratings, quiz, k, opts?.profileCatalog);
   const v2Holdout = evaluateHoldoutWith(
     ratings,
     k,
     (train) =>
-      rankCandidatesV2(fullPool, { quiz, ratings: train, explorationCount: 0, nowMs }).map((x) => ({
+      rankCandidatesV2(fullPool, {
+        quiz: holdoutQuiz,
+        ratings: train,
+        sliceSize: holdoutSlice,
+        explorationCount: 0,
+        nowMs,
+      }).map((x) => ({
         key: x.key,
         matchPct: x.matchPct,
       })),
@@ -364,7 +411,14 @@ export function evaluateV3Shadow(
     ratings,
     k,
     (train) => {
-      const v2Ranked = rankCandidatesV2(fullPool, { quiz, ratings: train, explorationCount: 0, nowMs, disableMmr: v3Opts.disableMmr });
+      const v2Ranked = rankCandidatesV2(fullPool, {
+        quiz: holdoutQuiz,
+        ratings: train,
+        sliceSize: holdoutSlice,
+        explorationCount: 0,
+        nowMs,
+        disableMmr: v3Opts.disableMmr,
+      });
       if (v2Ranked.length === 0) return [];
       const candKeys = v2Ranked.map((x) => x.key);
       const psychSims = computePsychSemanticScoresSync(candKeys, train, vectorsByKey, v3Opts, nowMs);
@@ -380,6 +434,10 @@ export function evaluateV3Shadow(
         if (!profileVec) return v2Ranked.map((x) => ({ key: x.key, matchPct: x.matchPct }));
       }
 
+      const trainWeight =
+        v3Opts.adaptiveBlend === false
+          ? weight
+          : computeAdaptiveBlendWeight(train, genresByKey);
       const v2Raw = Float64Array.from(v2Ranked.map((x) => x.rawScore));
       const sims = psychSims ?? new Float64Array(v2Ranked.length);
       const v2Norm = norm === 'zscore' ? zscoreBatchTs(v2Raw) : norm === 'rank' ? rankNormBatchTs(v2Raw) : v2Raw;
@@ -388,7 +446,7 @@ export function evaluateV3Shadow(
       return v2Ranked
         .map((x, i) => {
           const hasVec = vectorsByKey.has(x.key);
-          const score = hasVec ? blendV3Score(v2Norm[i] ?? 0, sNorm[i] ?? 0, weight) : v2Norm[i] ?? 0;
+          const score = hasVec ? blendV3Score(v2Norm[i] ?? 0, sNorm[i] ?? 0, trainWeight, norm !== 'zscore') : v2Norm[i] ?? 0;
           return { key: x.key, matchPct: calibrateMatchV3(score, norm), score };
         })
         .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.key.localeCompare(b.key)))
@@ -447,9 +505,11 @@ export async function runV3ShadowEvaluation(
     return null;
   }
 
+  const getModeFn = deps?.getMode ?? getAiMode;
   const readCache = deps?.readCache ?? getCachedEmbedding;
-  const writeCache = deps?.writeCache ?? setCachedEmbedding;
-  const embedTexts = deps?.embedTexts ?? defaultEmbedTexts;
+  const customWriteCache = deps?.writeCache;
+  const cacheGen = getEmbeddingCacheGeneration();
+  const embedTexts = deps?.embedTexts ?? ((texts: readonly string[], signal?: AbortSignal) => defaultEmbedTexts(texts, signal, getModeFn));
   const cosineBatch = deps?.cosineBatch ?? cosineBatchWasm;
   const nowMs = opts?.nowMs ?? Date.now();
   const v3Opts = opts?.v3Options ?? {};
@@ -509,7 +569,10 @@ export async function runV3ShadowEvaluation(
       const key = keyOf(missing[i]!);
       vectorsByKey.set(key, vec);
       computedCount += 1;
-      await writeCache(key, vec);
+      if (getEmbeddingCacheGeneration() === cacheGen) {
+        if (customWriteCache) await customWriteCache(key, vec);
+        else await setCachedEmbedding(key, vec, cacheGen);
+      }
     }
   }
 
@@ -638,7 +701,7 @@ export async function runV3ShadowEvaluation(
     const blendedScores = new Float64Array(v2Base.length);
     for (let i = 0; i < v2Base.length; i++) {
       blendedScores[i] = vectorsByKey.has(v2Base[i]!.key)
-        ? blendV3Score(v2Norm[i] ?? 0, sNorm[i] ?? 0, adaptiveWeight)
+        ? blendV3Score(v2Norm[i] ?? 0, sNorm[i] ?? 0, adaptiveWeight, norm !== 'zscore')
         : v2Norm[i] ?? 0;
     }
 

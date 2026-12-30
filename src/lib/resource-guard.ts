@@ -187,4 +187,23 @@ export class ResourceGuard {
   }
 }
 
+export function createIdleTimer(idleMs: number, onIdle: () => void): { clear(): void; schedule(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return {
+    clear() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+    schedule() {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        onIdle();
+      }, idleMs);
+    },
+  };
+}
+
 export const defaultResourceGuard = new ResourceGuard();

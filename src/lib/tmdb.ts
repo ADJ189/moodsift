@@ -627,7 +627,37 @@ export async function searchMulti(query: string, signal?: AbortSignal): Promise<
  * recommendations is thin, which it often is for less mainstream titles.
  * Deduped, with the source title itself excluded.
  */
-export async function getSimilarTitles(id: number, tmdbType: 'movie' | 'tv'): Promise<CatalogItem[]> {
+function matchesDiscoverFilters(item: CatalogItem, filters?: DiscoverFilters): boolean {
+  if (!filters) return true;
+  if (filters.era && filters.era !== 'any' && item.era !== filters.era) return false;
+  const sitcomOnly = filters.contentType === 'sitcom';
+  const wantMovies = filters.format !== 'series' && !sitcomOnly;
+  const wantSeries = sitcomOnly || filters.format !== 'movie';
+  if (item.tmdbType === 'movie' && !wantMovies) return false;
+  if (item.tmdbType === 'tv' && !wantSeries) return false;
+  if (filters.contentType === 'anime') {
+    if (item.language !== 'ja' || !item.genres.includes('anime')) return false;
+  } else if (filters.contentType === 'cartoon') {
+    if (!item.genres.includes('cartoon')) return false;
+  } else if (filters.contentType === 'sitcom') {
+    if (!item.genres.includes('sitcom')) return false;
+  } else if (filters.language === 'english' && item.language !== 'en') {
+    return false;
+  }
+  return true;
+}
+
+export async function getSimilarTitles(
+  id: number,
+  tmdbType: 'movie' | 'tv',
+  filters?: DiscoverFilters
+): Promise<CatalogItem[]> {
+  if (filters) {
+    const sitcomOnly = filters.contentType === 'sitcom';
+    const wantMovies = filters.format !== 'series' && !sitcomOnly;
+    const wantSeries = sitcomOnly || filters.format !== 'movie';
+    if ((tmdbType === 'movie' && !wantMovies) || (tmdbType === 'tv' && !wantSeries)) return [];
+  }
   let failures = 0;
   const soft = () => {
     failures++;
@@ -648,7 +678,7 @@ export async function getSimilarTitles(id: number, tmdbType: 'movie' | 'tv'): Pr
     if (seen.has(raw.id)) continue;
     seen.add(raw.id);
     const item = toCatalogItem(raw, tmdbType);
-    if (item) items.push(item);
+    if (item && matchesDiscoverFilters(item, filters)) items.push(item);
   }
   return items;
 }
@@ -1111,7 +1141,7 @@ export async function discoverMultiSourceCandidates(
 
   for (const seed of (opts.lovedSeeds ?? []).slice(0, 2)) {
     extraJobs.push(
-      getSimilarTitles(seed.id, seed.tmdbType).catch(() => [])
+      getSimilarTitles(seed.id, seed.tmdbType, filters).catch(() => [])
     );
   }
 

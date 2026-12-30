@@ -3,7 +3,7 @@
 // Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v5) with seamless TS
 // fallback, shared ResourceGuard scheduling, and idle worker termination.
 
-import { defaultResourceGuard } from '../resource-guard.ts';
+import { createIdleTimer, defaultResourceGuard } from '../resource-guard.ts';
 import {
   cosineBatchTs,
   mmrSelectTs,
@@ -14,7 +14,7 @@ import {
 } from '../taste/embeddings.ts';
 import { bayesianQuality } from '../taste/features.ts';
 import { calibrateMatchV2 } from '../taste/reference-v2.ts';
-import { loadVerifiedWasm } from './verifiedWasm.ts';
+import { loadMoodsiftCoreAbi5 } from './verifiedWasm.ts';
 
 interface CoreExports {
   memory: WebAssembly.Memory;
@@ -43,32 +43,19 @@ const WORKER_IDLE_MS = 60_000;
 let corePromise: Promise<CoreExports | null> | null = null;
 let loadedCore: CoreExports | null = null;
 let worker: Worker | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let nextReqId = 1;
 const pending = new Map<number, (data: Record<string, unknown>) => void>();
 
-function clearIdleTimer(): void {
-  if (idleTimer !== null) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
+const idleUnload = createIdleTimer(WORKER_IDLE_MS, () => {
+  if (pending.size === 0 && worker) {
+    worker.terminate();
+    worker = null;
   }
-}
-
-function scheduleIdleTerminate(): void {
-  clearIdleTimer();
-  if (!worker || pending.size > 0) return;
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    if (pending.size === 0 && worker) {
-      worker.terminate();
-      worker = null;
-    }
-  }, WORKER_IDLE_MS);
-}
+});
 
 /** Terminates the WASM batch worker immediately (safe to call when idle). */
 export function terminateWasmWorker(): void {
-  clearIdleTimer();
+  idleUnload.clear();
   if (worker) {
     worker.terminate();
     worker = null;
@@ -81,24 +68,19 @@ export function getLoadedCoreExports(): CoreExports | null {
   return loadedCore;
 }
 
+const REQUIRED_CORE_FNS = [
+  'moodsift_calibrate_match',
+  'moodsift_bayesian_quality',
+  'moodsift_cosine_batch',
+] as const satisfies readonly (keyof CoreExports & string)[];
+
 export async function initMoodsiftCore(): Promise<boolean> {
   if (loadedCore) return true;
   if (!corePromise) {
-    corePromise = loadVerifiedWasm('/wasm/moodsift_core.wasm')
-      .then((inst) => {
-        if (!inst) return null;
-        const ex = inst.instance.exports as unknown as Partial<CoreExports>;
-        if (
-          typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 5 ||
-          typeof ex.moodsift_calibrate_match !== 'function' ||
-          typeof ex.moodsift_bayesian_quality !== 'function' ||
-          typeof ex.moodsift_cosine_batch !== 'function'
-        ) {
-          return null;
-        }
-        loadedCore = ex as CoreExports;
-        return loadedCore;
+    corePromise = loadMoodsiftCoreAbi5<CoreExports>('/wasm/moodsift_core.wasm', REQUIRED_CORE_FNS)
+      .then((ex) => {
+        if (ex) loadedCore = ex;
+        return ex;
       })
       .catch(() => null);
   }
@@ -110,7 +92,7 @@ export async function initMoodsiftCore(): Promise<boolean> {
 
 function getWorker(): Worker | null {
   if (typeof Worker === 'undefined' || typeof location === 'undefined') return null;
-  clearIdleTimer();
+  idleUnload.clear();
   if (!worker) {
     try {
       worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module' });
@@ -121,11 +103,11 @@ function getWorker(): Worker | null {
         if (resolve) {
           pending.delete(id);
           resolve(event.data);
-          scheduleIdleTerminate();
+          if (pending.size === 0) idleUnload.schedule();
         }
       });
       worker.addEventListener('error', () => {
-        clearIdleTimer();
+        idleUnload.clear();
         for (const resolve of pending.values()) resolve({ ok: false, error: 'worker-error' });
         pending.clear();
         worker = null;
@@ -185,7 +167,7 @@ async function callWasmWorker<T>(
         return new Promise<T>((resolve) => {
           const timer = setTimeout(() => {
             pending.delete(id);
-            scheduleIdleTerminate();
+            if (pending.size === 0) idleUnload.schedule();
             resolve(fallback());
           }, timeoutMs);
           pending.set(id, (data) => {

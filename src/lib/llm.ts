@@ -65,6 +65,8 @@ let diagCancelled = false;
 
 let loadingPromise: Promise<void> | null = null;
 let loadSettle: { resolve: () => void; reject: (e: Error) => void } | null = null;
+let engineGeneration = 0;
+let resetAbort = new AbortController();
 let idleTimer: number | null = null;
 let hardTimer: number | null = null;
 let genTimer: number | null = null;
@@ -233,6 +235,10 @@ function failLoad(message: string, result?: DiagnosticResult): void {
 
 /** Back to a clean "not loaded" state — used when the AI engine mode changes. */
 function resetEngine(): void {
+  engineGeneration += 1;
+  const oldAbort = resetAbort;
+  resetAbort = new AbortController();
+  oldAbort.abort();
   clearLoadTimers();
   dropWorker();
   const settle = loadSettle;
@@ -407,20 +413,34 @@ export async function enableLocalAi(diagnoseOptions?: { quality: boolean }): Pro
     throw new Error(statusDetail);
   }
 
+  const gen = engineGeneration;
+  const signal = resetAbort.signal;
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
   const promise = defaultResourceGuard
-    .run('heavy', 'ai', () =>
-      new Promise<void>((resolve, reject) => {
-        loadSettle = { resolve, reject };
-        armIdleTimer();
-        hardTimer = window.setTimeout(
-          () => failLoad('Loading the on-device model took too long. Try again on a faster connection.'),
-          LOAD_HARD_TIMEOUT_MS
-        );
-        w.postMessage({ type: 'load', mode: getAiMode(), coarsePointer, ...(diagnoseOptions ? { diagnose: diagnoseOptions } : {}) });
-      })
+    .run(
+      'heavy',
+      'ai',
+      () =>
+        new Promise<void>((resolve, reject) => {
+          if (gen !== engineGeneration || w !== worker || getAiMode() === 'lightweight') {
+            resolve();
+            return;
+          }
+          loadSettle = { resolve, reject };
+          armIdleTimer();
+          hardTimer = window.setTimeout(
+            () => failLoad('Loading the on-device model took too long. Try again on a faster connection.'),
+            LOAD_HARD_TIMEOUT_MS
+          );
+          w.postMessage({ type: 'load', mode: getAiMode(), coarsePointer, ...(diagnoseOptions ? { diagnose: diagnoseOptions } : {}) });
+        }),
+      { signal }
     )
+    .catch((err) => {
+      if (gen !== engineGeneration || signal.aborted) return;
+      throw err;
+    })
     .finally(() => {
       // Only clear our own entry: a cancelled load must not wipe a newer one.
       if (loadingPromise === promise) loadingPromise = null;
@@ -476,6 +496,7 @@ export async function runDiagnostics(opts?: { quality: boolean }): Promise<Diagn
   } finally {
     diagnosing = false;
     notify();
+    scheduleWorkerIdleUnload();
   }
   return diagCancelled ? null : lastResult;
 }
@@ -523,32 +544,43 @@ export async function generateExplanation(item: ScoredItem, quizSummary: string)
 
   clearWorkerIdleTimer();
   const w = worker;
+  const gen = engineGeneration;
+  const signal = resetAbort.signal;
   const id = nextRequestId++;
   const promise = defaultResourceGuard
-    .run('heavy', 'ai', () =>
-      new Promise<string | null>((resolve) => {
-        pending.set(id, resolve);
-        w.postMessage({
-          type: 'generate',
-          id,
-          item: {
-            title: cleanField(item.title, MAX_TITLE_CHARS),
-            year: item.year,
-            reasons: item.reasons
-              .slice(0, MAX_REASONS)
-              .map((r) => cleanField(r, MAX_REASON_CHARS))
-              .filter(Boolean),
-          },
-          quizSummary: summary,
-        });
-      })
+    .run(
+      'heavy',
+      'ai',
+      () =>
+        new Promise<string | null>((resolve) => {
+          if (gen !== engineGeneration || w !== worker || status !== 'ready' || getAiMode() === 'lightweight') {
+            resolve(null);
+            return;
+          }
+          pending.set(id, resolve);
+          w.postMessage({
+            type: 'generate',
+            id,
+            item: {
+              title: cleanField(item.title, MAX_TITLE_CHARS),
+              year: item.year,
+              reasons: item.reasons
+                .slice(0, MAX_REASONS)
+                .map((r) => cleanField(r, MAX_REASON_CHARS))
+                .filter(Boolean),
+            },
+            quizSummary: summary,
+          });
+        }),
+      { signal }
     )
     .then((text) => {
-      if (text) remember(key, text);
-      return text;
+      if (text && gen === engineGeneration && w === worker) remember(key, text);
+      return gen === engineGeneration ? text : null;
     })
+    .catch(() => null)
     .finally(() => {
-      inflight.delete(key);
+      if (inflight.get(key) === promise) inflight.delete(key);
       scheduleWorkerIdleUnload();
     });
   inflight.set(key, promise);

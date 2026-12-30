@@ -18,7 +18,7 @@
 
 import type { RichCatalogItem } from './taste/spec.ts';
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
-import { safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
+import { listKeysWithPrefix, safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
 import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
 import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key.ts';
 import { clearEmbeddingCache } from './taste/embedding-cache.ts';
@@ -27,6 +27,8 @@ import { clearEmbeddingCache } from './taste/embedding-cache.ts';
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
 
 // Storage keys. v2 holds the versioned plain-JSON v3 profile record (profile-codec.ts).
+// KEY_V1 is retained solely so explicit erase removes any leftover legacy record.
+const KEY_V1 = 'cinematch.profile.v1';
 const KEY_V2 = 'cinematch.profile.v2';
 /** An unreadable v2 record is copied here before anything overwrites it. */
 const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
@@ -218,6 +220,16 @@ const sanitizeRichMeta = (raw: {
   };
 };
 
+const mergeRichMeta = (base: RichMetaFields, incoming: RichMetaFields): RichMetaFields => {
+  const out: RichMetaFields = { ...base };
+  if (incoming.genreIds && incoming.genreIds.length > 0) out.genreIds = incoming.genreIds;
+  if (incoming.overview) out.overview = incoming.overview;
+  if (incoming.keywords && incoming.keywords.length > 0) out.keywords = incoming.keywords;
+  if (incoming.peopleIds && incoming.peopleIds.length > 0) out.peopleIds = incoming.peopleIds;
+  if (incoming.voteCount !== undefined) out.voteCount = incoming.voteCount;
+  return out;
+};
+
 const applyMetaBackfill = (row: RichMetaFields, meta: RichMetaFields): boolean => {
   let changed = false;
   if (meta.overview && !row.overview) { row.overview = meta.overview; changed = true; }
@@ -231,15 +243,10 @@ const applyMetaBackfill = (row: RichMetaFields, meta: RichMetaFields): boolean =
 const filterAllowed = (v: unknown, allowed: Set<string>): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
 
-/** Rebuilds a stored rating with bounded/defaulted fields and recognized import
- * metadata; returns null for an invalid id, media type or integer 1–5 rating. */
-function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
-  if (!isObj(raw)) return null;
+function sanitizeBaseEntry(raw: Record<string, unknown>) {
   const id = num(raw.id, -1);
-  const rating = num(raw.rating, 0);
-  const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType || !isValidRating(rating)) return null;
-  const watchedAt = typeof raw.watchedAt === 'number' && Number.isFinite(raw.watchedAt) ? raw.watchedAt : undefined;
+  const tmdbType: 'movie' | 'tv' | null = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
+  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
   return {
     id,
     tmdbType,
@@ -250,6 +257,21 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     vibe: filterAllowed(raw.vibe, VIBE_VALUES) as Vibe[],
     language: str(raw.language, 'en').slice(0, 8),
     era: (ERA_VALUES.has(str(raw.era)) ? raw.era : 'any') as Era,
+    ...sanitizeRichMeta(raw),
+  };
+}
+
+/** Rebuilds a stored rating with bounded/defaulted fields and recognized import
+ * metadata; returns null for an invalid id, media type or half-star 0.5–5 rating. */
+function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
+  if (!isObj(raw)) return null;
+  const rating = num(raw.rating, 0);
+  if (!isValidRating(rating)) return null;
+  const base = sanitizeBaseEntry(raw);
+  if (!base) return null;
+  const watchedAt = typeof raw.watchedAt === 'number' && Number.isFinite(raw.watchedAt) ? raw.watchedAt : undefined;
+  return {
+    ...base,
     voteAverage: num(raw.voteAverage),
     popularity: num(raw.popularity),
     rating: rating as RatingValue,
@@ -267,29 +289,18 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
-    ...sanitizeRichMeta(raw),
   };
 }
 
 function sanitizeWatchedEntry(raw: unknown): WatchedEntry | null {
   if (!isObj(raw)) return null;
-  const id = num(raw.id, -1);
-  const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
+  const base = sanitizeBaseEntry(raw);
+  if (!base) return null;
   return {
-    id,
-    tmdbType,
-    title: str(raw.title, 'Untitled').slice(0, 200),
-    year: num(raw.year),
-    posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
-    genres: filterAllowed(raw.genres, GENRE_VALUES) as Genre[],
-    vibe: filterAllowed(raw.vibe, VIBE_VALUES) as Vibe[],
-    language: str(raw.language, 'en').slice(0, 8),
-    era: (ERA_VALUES.has(str(raw.era)) ? raw.era : 'any') as Era,
+    ...base,
     watchedAt: num(raw.watchedAt, Date.now()),
     ...(typeof raw.voteAverage === 'number' && Number.isFinite(raw.voteAverage) ? { voteAverage: raw.voteAverage } : {}),
     ...(typeof raw.popularity === 'number' && Number.isFinite(raw.popularity) ? { popularity: raw.popularity } : {}),
-    ...sanitizeRichMeta(raw),
   };
 }
 
@@ -541,7 +552,14 @@ const toWatchedEntry = (item: CatalogItem, watchedAt: number, meta = sanitizeRic
 export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
   const p = getProfile();
   const now = Date.now();
-  const meta = sanitizeRichMeta(item);
+  const k = keyOf(item);
+  const existingHist = p.history.find((h) => keyOf(h) === k);
+  const existingWatched = p.watched?.find((w) => keyOf(w) === k);
+  const savedMeta = mergeRichMeta(
+    existingWatched ? sanitizeRichMeta(existingWatched) : {},
+    existingHist ? sanitizeRichMeta(existingHist) : {}
+  );
+  const meta = mergeRichMeta(savedMeta, sanitizeRichMeta(item));
   const entry: HistoryEntry = {
     id: item.id,
     tmdbType: item.tmdbType,
@@ -561,7 +579,6 @@ export function recordRating(item: CatalogItem, rating: RatingValue, source: 'ca
     source,
     ...meta,
   };
-  const k = keyOf(item);
   // Replace any earlier verdict on the same title rather than duplicating it.
   p.history = p.history.filter((h) => keyOf(h) !== k);
   p.history.push(entry);
@@ -572,13 +589,33 @@ export function recordRating(item: CatalogItem, rating: RatingValue, source: 'ca
   writeProfile(p);
 }
 
-/** Removes an explicit rating for `ref` while leaving optional watched status intact. */
+/** Removes an explicit rating for `ref` while preserving watched status intact. */
 export function clearRating(ref: TitleRef): void {
   const p = getProfile();
   const k = keyOf(ref);
-  const before = p.history.length;
+  const removed = p.history.find((h) => keyOf(h) === k);
+  if (!removed) return;
+  const hasWatched = (p.watched ?? []).some((w) => keyOf(w) === k);
+  if (!hasWatched) {
+    const watchedRow: WatchedEntry = {
+      id: removed.id,
+      tmdbType: removed.tmdbType,
+      title: removed.title,
+      year: removed.year,
+      posterPath: removed.posterPath,
+      genres: removed.genres,
+      vibe: removed.vibe,
+      language: removed.language,
+      era: removed.era,
+      watchedAt: removed.watchedAt ?? removed.ratedAt,
+      voteAverage: removed.voteAverage,
+      popularity: removed.popularity,
+      ...sanitizeRichMeta(removed),
+    };
+    p.watched = [...(p.watched ?? []), watchedRow].slice(-MAX_WATCHED);
+  }
   p.history = p.history.filter((h) => keyOf(h) !== k);
-  if (p.history.length !== before) writeProfile(p);
+  writeProfile(p);
 }
 
 /** True when the title is explicitly marked watched OR has a saved rating. */
@@ -609,8 +646,11 @@ export function removeWatched(ref: TitleRef): void {
   }
 }
 
-/** Toggles watched membership. Returns the new watched state. */
+/** Toggles watched membership. Returns the resulting watched state; rated titles
+ * stay watched because ratings imply watched status. */
 export function toggleWatched(item: CatalogItem): boolean {
+  const k = keyOf(item);
+  if (getProfile().history.some((h) => keyOf(h) === k)) return true;
   if (isWatched(item)) {
     removeWatched(item);
     return false;
@@ -778,6 +818,29 @@ export function historyRatingFor(ref: TitleRef): RatingValue | undefined {
   return getProfile().history.find((h) => keyOf(h) === k)?.rating;
 }
 
+function entryToCatalogItem(row: HistoryEntry | WatchedEntry, defaultVoteAverage: number): CatalogItem {
+  return {
+    id: row.id,
+    title: row.title,
+    year: row.year,
+    type: row.tmdbType === 'tv' ? 'series' : 'movie',
+    tmdbType: row.tmdbType,
+    posterPath: row.posterPath,
+    backdropPath: null,
+    genreIds: row.genreIds ?? [],
+    genres: row.genres,
+    vibe: row.vibe,
+    language: row.language,
+    era: row.era,
+    voteAverage: row.voteAverage ?? defaultVoteAverage,
+    voteCount: row.voteCount ?? 0,
+    popularity: row.popularity ?? 0,
+    overview: row.overview ?? '',
+    ...(row.keywords ? { keywords: row.keywords } : {}),
+    ...(row.peopleIds ? { peopleIds: row.peopleIds } : {}),
+  };
+}
+
 /** Reconstructs CatalogItems (with any stored rich semantic metadata) from
  * profile history so v1, v2, and v3 all learn from rated titles. */
 export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean; ratedAt: number }[] {
@@ -785,26 +848,7 @@ export function historyAsCatalogItems(): { item: CatalogItem; rating: number; im
     rating: h.stars ?? h.rating,
     imported: h.source === 'import',
     ratedAt: h.ratedAt,
-    item: {
-      id: h.id,
-      title: h.title,
-      year: h.year,
-      type: h.tmdbType === 'tv' ? 'series' : 'movie',
-      tmdbType: h.tmdbType,
-      posterPath: h.posterPath,
-      backdropPath: null,
-      genreIds: h.genreIds ?? [],
-      genres: h.genres,
-      vibe: h.vibe,
-      language: h.language,
-      era: h.era,
-      voteAverage: h.voteAverage,
-      voteCount: h.voteCount ?? 0,
-      popularity: h.popularity,
-      overview: h.overview ?? '',
-      ...(h.keywords ? { keywords: h.keywords } : {}),
-      ...(h.peopleIds ? { peopleIds: h.peopleIds } : {}),
-    },
+    item: entryToCatalogItem(h, 0),
   }));
 }
 
@@ -817,26 +861,7 @@ export function getProfileCatalogItems(): RichCatalogItem[] {
   for (const w of getProfile().watched ?? []) {
     const k = keyOf(w);
     if (byKey.has(k)) continue;
-    byKey.set(k, {
-      id: w.id,
-      title: w.title,
-      year: w.year,
-      type: w.tmdbType === 'tv' ? 'series' : 'movie',
-      tmdbType: w.tmdbType,
-      posterPath: w.posterPath,
-      backdropPath: null,
-      genreIds: w.genreIds ?? [],
-      genres: w.genres,
-      vibe: w.vibe,
-      language: w.language,
-      era: w.era,
-      voteAverage: w.voteAverage ?? 6.8,
-      voteCount: w.voteCount ?? 0,
-      popularity: w.popularity ?? 0,
-      overview: w.overview ?? '',
-      ...(w.keywords ? { keywords: w.keywords } : {}),
-      ...(w.peopleIds ? { peopleIds: w.peopleIds } : {}),
-    });
+    byKey.set(k, entryToCatalogItem(w, 6.8) as unknown as RichCatalogItem);
   }
   return [...byKey.values()];
 }
@@ -1078,7 +1103,8 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
  * remain. It does not (and cannot) touch browser backups, sync copies or
  * exported files. */
 export function eraseTasteMemory(): LocalProfile {
-  for (const k of [KEY_V2, KEY_UNREADABLE, KEY_MEMORY]) safeRemove(k);
+  const archivedUnreadable = listKeysWithPrefix(`${KEY_UNREADABLE}.`);
+  for (const k of [KEY_V1, KEY_V2, KEY_UNREADABLE, KEY_MEMORY, ...archivedUnreadable]) safeRemove(k);
   void clearEmbeddingCache();
   v2WriteBlocked = false;
   paused = false;

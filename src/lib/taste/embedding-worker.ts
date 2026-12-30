@@ -48,15 +48,42 @@ export type EmbedResponse =
   | { id: number; ok: false; error: string; backend?: 'webgpu' | 'wasm' | null; shaderF16?: boolean }
   | { id: number; kind: 'status'; state: 'downloading' | 'ready' | 'fallback'; backend: 'webgpu' | 'wasm' | null; shaderF16: boolean };
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type ExtractorPipeline = ((texts: string[], opts: Record<string, unknown>) => Promise<any>) & {
+interface FeatureExtractionResult {
+  data?: unknown;
+}
+type ExtractorPipeline = ((texts: string[], opts: Record<string, unknown>) => Promise<FeatureExtractionResult>) & {
   dispose?: () => Promise<void> | void;
 };
-interface RuntimeModule {
-  pipeline: any;
-  env: any;
+interface RuntimeEnv {
+  allowLocalModels?: boolean;
+  allowRemoteModels?: boolean;
+  useBrowserCache?: boolean;
+  remoteHost?: string;
+  remotePathTemplate?: string;
+  fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
+  backends?: {
+    onnx?: {
+      wasm?: {
+        numThreads?: number;
+      };
+    };
+  };
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
+type PipelineFactory = (
+  task: string,
+  model: string,
+  options: { revision: string; dtype: string; device: 'webgpu' | 'wasm' }
+) => Promise<ExtractorPipeline>;
+interface RuntimeModule {
+  pipeline: PipelineFactory;
+  env: RuntimeEnv;
+}
+
+function isRuntimeModule(mod: unknown): mod is RuntimeModule {
+  if (typeof mod !== 'object' || mod === null) return false;
+  const rec = mod as Record<string, unknown>;
+  return typeof rec.pipeline === 'function' && typeof rec.env === 'object' && rec.env !== null;
+}
 
 let extractorPromise: Promise<{ pipe: ExtractorPipeline; backend: 'webgpu' | 'wasm'; shaderF16: boolean } | null> | null = null;
 
@@ -89,9 +116,8 @@ function l2Normalize(vec: Float32Array): Float32Array {
 async function importRuntime(): Promise<RuntimeModule> {
   for (const src of JS_CDN_SOURCES) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const mod: any = await import(/* @vite-ignore */ src);
-      if (mod?.pipeline && mod?.env) return mod as RuntimeModule;
+      const mod: unknown = await import(/* @vite-ignore */ src);
+      if (isRuntimeModule(mod)) return mod;
     } catch {
       // Try next pinned CDN mirror
     }

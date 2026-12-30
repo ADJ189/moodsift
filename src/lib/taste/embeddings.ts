@@ -156,11 +156,24 @@ export function explainNearestLiked(
   return [`Close to ${ranked[0]!.title} and ${ranked[1]!.title} you rated highly`];
 }
 
-/** Blends semantic cosine score with Taste v2 raw score (shadow-safe). */
-export function blendV3Score(v2RawScore: number, cosineSim: number, weight = 0.25): number {
+/** Blends semantic score with Taste v2 score (shadow-safe).
+ * Set `clampSim` to `false` for unbounded normalized z-scores while keeping
+ * raw cosine inputs clamped to `[-1, 1]`. */
+export function blendV3Score(
+  v2RawScore: number,
+  semanticScore: number,
+  weight = 0.25,
+  clampSim = true
+): number {
   const clampedW = weight < 0 ? 0 : weight > 1 ? 1 : weight;
-  const clampedSim = cosineSim < -1 ? -1 : cosineSim > 1 ? 1 : cosineSim;
-  return v2RawScore * (1 - clampedW) + clampedSim * clampedW;
+  const sim = clampSim
+    ? semanticScore < -1
+      ? -1
+      : semanticScore > 1
+        ? 1
+        : semanticScore
+    : semanticScore;
+  return v2RawScore * (1 - clampedW) + sim * clampedW;
 }
 
 const EPS = 1e-12;
