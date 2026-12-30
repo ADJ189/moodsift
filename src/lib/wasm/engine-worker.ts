@@ -38,6 +38,17 @@ interface WorkerCoreExports {
   ): void;
   moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
   moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
+  moodsift_zscore_batch(n: number, valuesPtr: number, outPtr: number): void;
+  moodsift_rank_norm_batch(n: number, valuesPtr: number, outPtr: number): void;
+  moodsift_rocchio_centroid(
+    nItems: number, dims: number, matrixPtr: number, posPtr: number, negPtr: number, negScale: number, outPtr: number
+  ): void;
+  moodsift_multi_interest_max_sim(
+    nCands: number, nLiked: number, dims: number, candPtr: number, likedPtr: number, likedWPtr: number, topK: number, outPtr: number
+  ): void;
+  moodsift_mmr_select(
+    nItems: number, dims: number, scoresPtr: number, matrixPtr: number, lambda: number, selectK: number, outIdxPtr: number
+  ): number;
 }
 
 type WorkerRequest =
@@ -67,6 +78,39 @@ type WorkerRequest =
       dims: number;
       matrix: Float64Array;
       query: Float64Array;
+    }
+  | { id: number; kind: 'zscore-batch'; values: Float64Array }
+  | { id: number; kind: 'rank-norm-batch'; values: Float64Array }
+  | {
+      id: number;
+      kind: 'rocchio-centroid';
+      nItems: number;
+      dims: number;
+      matrix: Float64Array;
+      posWeights: Float64Array;
+      negWeights: Float64Array;
+      negScale: number;
+    }
+  | {
+      id: number;
+      kind: 'multi-interest-max-sim';
+      nCands: number;
+      nLiked: number;
+      dims: number;
+      candMatrix: Float64Array;
+      likedMatrix: Float64Array;
+      likedWeights: Float64Array;
+      topK: number;
+    }
+  | {
+      id: number;
+      kind: 'mmr-select';
+      nItems: number;
+      dims: number;
+      scores: Float64Array;
+      matrix: Float64Array;
+      lambda: number;
+      selectK: number;
     };
 
 let corePromise: Promise<WorkerCoreExports | null> | null = null;
@@ -81,11 +125,16 @@ async function getCore(): Promise<WorkerCoreExports | null> {
         if (
           !(ex.memory instanceof WebAssembly.Memory) ||
           typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 4 ||
+          ex.moodsift_abi_version() !== 5 ||
           typeof ex.moodsift_alloc !== 'function' ||
           typeof ex.moodsift_free !== 'function' ||
           typeof ex.moodsift_score_batch !== 'function' ||
           typeof ex.moodsift_cosine_batch !== 'function' ||
+          typeof ex.moodsift_zscore_batch !== 'function' ||
+          typeof ex.moodsift_rank_norm_batch !== 'function' ||
+          typeof ex.moodsift_rocchio_centroid !== 'function' ||
+          typeof ex.moodsift_multi_interest_max_sim !== 'function' ||
+          typeof ex.moodsift_mmr_select !== 'function' ||
           typeof ex.moodsift_fuzzy_match !== 'function'
         ) {
           return null;
@@ -284,6 +333,143 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         if (outPtr) core.moodsift_free(outPtr, itemBytes);
         if (queryPtr) core.moodsift_free(queryPtr, vecBytes);
         if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
+      }
+      return;
+    }
+
+    if (msg.kind === 'zscore-batch' || msg.kind === 'rank-norm-batch') {
+      const { values } = msg;
+      if (!(values instanceof Float64Array) || values.length === 0 || values.length > MAX_BATCH_ITEMS) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-norm-payload' });
+        return;
+      }
+      const bytes = values.length * 8;
+      let vp = 0;
+      let op = 0;
+      try {
+        vp = core.moodsift_alloc(bytes);
+        op = core.moodsift_alloc(bytes);
+        if (!inMemoryBounds(core.memory, vp, bytes) || !inMemoryBounds(core.memory, op, bytes)) {
+          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+          return;
+        }
+        new Float64Array(core.memory.buffer, vp, values.length).set(values);
+        if (msg.kind === 'zscore-batch') core.moodsift_zscore_batch(values.length, vp, op);
+        else core.moodsift_rank_norm_batch(values.length, vp, op);
+        const out = new Float64Array(core.memory.buffer, op, values.length).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, values: out }, [out.buffer]);
+      } finally {
+        if (op) core.moodsift_free(op, bytes);
+        if (vp) core.moodsift_free(vp, bytes);
+      }
+      return;
+    }
+
+    if (msg.kind === 'rocchio-centroid') {
+      const { nItems, dims, matrix, posWeights, negWeights, negScale } = msg;
+      const mLen = nItems * dims;
+      if (
+        !isPosSafeInt(nItems) || !isPosSafeInt(dims) || nItems > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS ||
+        !(matrix instanceof Float64Array) || !(posWeights instanceof Float64Array) || !(negWeights instanceof Float64Array) ||
+        !Number.isSafeInteger(mLen) || matrix.length !== mLen || posWeights.length !== nItems || negWeights.length !== nItems ||
+        typeof negScale !== 'number' || !Number.isFinite(negScale) || mLen * 8 > MAX_ALLOC_BYTES
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-rocchio-payload' });
+        return;
+      }
+      const mB = mLen * 8;
+      const iB = nItems * 8;
+      const dB = dims * 8;
+      let mp = 0; let pp = 0; let np = 0; let op = 0;
+      try {
+        mp = core.moodsift_alloc(mB); pp = core.moodsift_alloc(iB); np = core.moodsift_alloc(iB); op = core.moodsift_alloc(dB);
+        if (!inMemoryBounds(core.memory, mp, mB) || !inMemoryBounds(core.memory, pp, iB) || !inMemoryBounds(core.memory, np, iB) || !inMemoryBounds(core.memory, op, dB)) {
+          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+          return;
+        }
+        new Float64Array(core.memory.buffer, mp, mLen).set(matrix);
+        new Float64Array(core.memory.buffer, pp, nItems).set(posWeights);
+        new Float64Array(core.memory.buffer, np, nItems).set(negWeights);
+        core.moodsift_rocchio_centroid(nItems, dims, mp, pp, np, negScale, op);
+        const centroid = new Float64Array(core.memory.buffer, op, dims).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, centroid }, [centroid.buffer]);
+      } finally {
+        if (op) core.moodsift_free(op, dB);
+        if (np) core.moodsift_free(np, iB);
+        if (pp) core.moodsift_free(pp, iB);
+        if (mp) core.moodsift_free(mp, mB);
+      }
+      return;
+    }
+
+    if (msg.kind === 'multi-interest-max-sim') {
+      const { nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK } = msg;
+      const cLen = nCands * dims;
+      const lLen = nLiked * dims;
+      if (
+        !isPosSafeInt(nCands) || !isPosSafeInt(nLiked) || !isPosSafeInt(dims) || !isPosSafeInt(topK) ||
+        nCands > MAX_BATCH_ITEMS || nLiked > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS ||
+        !(candMatrix instanceof Float64Array) || !(likedMatrix instanceof Float64Array) || !(likedWeights instanceof Float64Array) ||
+        !Number.isSafeInteger(cLen) || !Number.isSafeInteger(lLen) ||
+        candMatrix.length !== cLen || likedMatrix.length !== lLen || likedWeights.length !== nLiked ||
+        cLen * 8 > MAX_ALLOC_BYTES || lLen * 8 > MAX_ALLOC_BYTES
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-mi-payload' });
+        return;
+      }
+      const cB = cLen * 8; const lB = lLen * 8; const lwB = nLiked * 8; const oB = nCands * 8;
+      let cp = 0; let lp = 0; let lwp = 0; let op = 0;
+      try {
+        cp = core.moodsift_alloc(cB); lp = core.moodsift_alloc(lB); lwp = core.moodsift_alloc(lwB); op = core.moodsift_alloc(oB);
+        if (!inMemoryBounds(core.memory, cp, cB) || !inMemoryBounds(core.memory, lp, lB) || !inMemoryBounds(core.memory, lwp, lwB) || !inMemoryBounds(core.memory, op, oB)) {
+          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+          return;
+        }
+        new Float64Array(core.memory.buffer, cp, cLen).set(candMatrix);
+        new Float64Array(core.memory.buffer, lp, lLen).set(likedMatrix);
+        new Float64Array(core.memory.buffer, lwp, nLiked).set(likedWeights);
+        core.moodsift_multi_interest_max_sim(nCands, nLiked, dims, cp, lp, lwp, topK, op);
+        const scores = new Float64Array(core.memory.buffer, op, nCands).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
+      } finally {
+        if (op) core.moodsift_free(op, oB);
+        if (lwp) core.moodsift_free(lwp, lwB);
+        if (lp) core.moodsift_free(lp, lB);
+        if (cp) core.moodsift_free(cp, cB);
+      }
+      return;
+    }
+
+    if (msg.kind === 'mmr-select') {
+      const { nItems, dims, scores, matrix, lambda, selectK } = msg;
+      const mLen = nItems * dims;
+      if (
+        !isPosSafeInt(nItems) || !isPosSafeInt(dims) || !isPosSafeInt(selectK) ||
+        nItems > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS || selectK > nItems ||
+        !(scores instanceof Float64Array) || !(matrix instanceof Float64Array) ||
+        !Number.isSafeInteger(mLen) || scores.length !== nItems || matrix.length !== mLen ||
+        typeof lambda !== 'number' || !Number.isFinite(lambda) || mLen * 8 > MAX_ALLOC_BYTES
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-mmr-payload' });
+        return;
+      }
+      const mB = mLen * 8; const sB = nItems * 8; const oB = selectK * 4;
+      let mp = 0; let sp = 0; let op = 0;
+      try {
+        mp = core.moodsift_alloc(mB); sp = core.moodsift_alloc(sB); op = core.moodsift_alloc(oB);
+        if (!inMemoryBounds(core.memory, mp, mB) || !inMemoryBounds(core.memory, sp, sB) || !inMemoryBounds(core.memory, op, oB)) {
+          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+          return;
+        }
+        new Float64Array(core.memory.buffer, mp, mLen).set(matrix);
+        new Float64Array(core.memory.buffer, sp, nItems).set(scores);
+        const count = core.moodsift_mmr_select(nItems, dims, sp, mp, lambda, selectK, op);
+        const indices = new Uint32Array(core.memory.buffer, op, count).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, indices }, [indices.buffer]);
+      } finally {
+        if (op) core.moodsift_free(op, oB);
+        if (sp) core.moodsift_free(sp, sB);
+        if (mp) core.moodsift_free(mp, mB);
       }
       return;
     }

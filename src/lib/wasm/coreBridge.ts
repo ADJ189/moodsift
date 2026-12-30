@@ -1,10 +1,17 @@
 // src/lib/wasm/coreBridge.ts
 //
-// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v4) with seamless TS
+// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v5) with seamless TS
 // fallback, shared ResourceGuard scheduling, and idle worker termination.
 
 import { defaultResourceGuard } from '../resource-guard.ts';
-import { cosineBatchTs } from '../taste/embeddings.ts';
+import {
+  cosineBatchTs,
+  mmrSelectTs,
+  multiInterestMaxSimTs,
+  rankNormBatchTs,
+  rocchioCentroidTs,
+  zscoreBatchTs,
+} from '../taste/embeddings.ts';
 import { bayesianQuality } from '../taste/features.ts';
 import { calibrateMatchV2 } from '../taste/reference-v2.ts';
 import { loadVerifiedWasm } from './verifiedWasm.ts';
@@ -18,6 +25,17 @@ interface CoreExports {
   moodsift_bayesian_quality(voteAverage: number, voteCount: number): number;
   moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
   moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
+  moodsift_zscore_batch(n: number, valuesPtr: number, outPtr: number): void;
+  moodsift_rank_norm_batch(n: number, valuesPtr: number, outPtr: number): void;
+  moodsift_rocchio_centroid(
+    nItems: number, dims: number, matrixPtr: number, posPtr: number, negPtr: number, negScale: number, outPtr: number
+  ): void;
+  moodsift_multi_interest_max_sim(
+    nCands: number, nLiked: number, dims: number, candPtr: number, likedPtr: number, likedWPtr: number, topK: number, outPtr: number
+  ): void;
+  moodsift_mmr_select(
+    nItems: number, dims: number, scoresPtr: number, matrixPtr: number, lambda: number, selectK: number, outIdxPtr: number
+  ): number;
 }
 
 const WORKER_IDLE_MS = 60_000;
@@ -72,7 +90,7 @@ export async function initMoodsiftCore(): Promise<boolean> {
         const ex = inst.instance.exports as unknown as Partial<CoreExports>;
         if (
           typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 4 ||
+          ex.moodsift_abi_version() !== 5 ||
           typeof ex.moodsift_calibrate_match !== 'function' ||
           typeof ex.moodsift_bayesian_quality !== 'function' ||
           typeof ex.moodsift_cosine_batch !== 'function'
@@ -262,4 +280,147 @@ export async function cosineBatchWasm(
     },
     { timeoutMs: 3500 }
   ).catch(() => cosineBatchTs(nItems, dims, matrix, query));
+}
+
+async function runNormWasm(kind: 'zscore-batch' | 'rank-norm-batch', values: Float64Array): Promise<Float64Array> {
+  const fallback = () => (kind === 'zscore-batch' ? zscoreBatchTs(values) : rankNormBatchTs(values));
+  if (values.length === 0) return new Float64Array(0);
+  return defaultResourceGuard.run(
+    'light',
+    'wasm',
+    async () => {
+      const w = getWorker();
+      if (!w) return fallback();
+      const id = nextReqId++;
+      return new Promise<Float64Array>((resolve) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          scheduleIdleTerminate();
+          resolve(fallback());
+        }, 2000);
+        pending.set(id, (data) => {
+          clearTimeout(timer);
+          resolve(data.ok && data.values instanceof Float64Array && data.values.length === values.length ? data.values : fallback());
+        });
+        w.postMessage({ id, kind, values });
+      });
+    },
+    { timeoutMs: 3000 }
+  ).catch(fallback);
+}
+
+/** ABI v5 z-score normalization via WASM worker with TS fallback. */
+export function zscoreBatchWasm(values: Float64Array): Promise<Float64Array> {
+  return runNormWasm('zscore-batch', values);
+}
+
+/** ABI v5 fractional average-tie rank normalization via WASM worker with TS fallback. */
+export function rankNormBatchWasm(values: Float64Array): Promise<Float64Array> {
+  return runNormWasm('rank-norm-batch', values);
+}
+
+/** ABI v5 Rocchio positive/negative centroid via WASM worker with TS fallback. */
+export async function rocchioCentroidWasm(
+  nItems: number,
+  dims: number,
+  matrix: Float64Array,
+  posWeights: Float64Array,
+  negWeights: Float64Array,
+  negScale: number
+): Promise<Float64Array> {
+  const fallback = () => rocchioCentroidTs(nItems, dims, matrix, posWeights, negWeights, negScale);
+  if (nItems <= 0 || dims <= 0) return new Float64Array(Math.max(0, dims));
+  return defaultResourceGuard.run(
+    'light',
+    'wasm',
+    async () => {
+      const w = getWorker();
+      if (!w) return fallback();
+      const id = nextReqId++;
+      return new Promise<Float64Array>((resolve) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          scheduleIdleTerminate();
+          resolve(fallback());
+        }, 2500);
+        pending.set(id, (data) => {
+          clearTimeout(timer);
+          resolve(data.ok && data.centroid instanceof Float64Array && data.centroid.length === dims ? data.centroid : fallback());
+        });
+        w.postMessage({ id, kind: 'rocchio-centroid', nItems, dims, matrix, posWeights, negWeights, negScale });
+      });
+    },
+    { timeoutMs: 3500 }
+  ).catch(fallback);
+}
+
+/** ABI v5 multi-interest soft max-sim via WASM worker with TS fallback. */
+export async function multiInterestMaxSimWasm(
+  nCands: number,
+  nLiked: number,
+  dims: number,
+  candMatrix: Float64Array,
+  likedMatrix: Float64Array,
+  likedWeights: Float64Array,
+  topK = 3
+): Promise<Float64Array> {
+  const fallback = () => multiInterestMaxSimTs(nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK);
+  if (nCands <= 0 || nLiked <= 0 || dims <= 0 || topK <= 0) return new Float64Array(Math.max(0, nCands));
+  return defaultResourceGuard.run(
+    'light',
+    'wasm',
+    async () => {
+      const w = getWorker();
+      if (!w) return fallback();
+      const id = nextReqId++;
+      return new Promise<Float64Array>((resolve) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          scheduleIdleTerminate();
+          resolve(fallback());
+        }, 2500);
+        pending.set(id, (data) => {
+          clearTimeout(timer);
+          resolve(data.ok && data.scores instanceof Float64Array && data.scores.length === nCands ? data.scores : fallback());
+        });
+        w.postMessage({ id, kind: 'multi-interest-max-sim', nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK });
+      });
+    },
+    { timeoutMs: 3500 }
+  ).catch(fallback);
+}
+
+/** ABI v5 deterministic MMR selection via WASM worker with TS fallback. */
+export async function mmrSelectWasm(
+  nItems: number,
+  dims: number,
+  scores: Float64Array,
+  matrix: Float64Array,
+  lambda = 0.78,
+  selectK = nItems
+): Promise<Uint32Array> {
+  const fallback = () => mmrSelectTs(nItems, dims, scores, matrix, lambda, selectK);
+  if (nItems <= 0 || dims <= 0 || selectK <= 0) return new Uint32Array(0);
+  return defaultResourceGuard.run(
+    'light',
+    'wasm',
+    async () => {
+      const w = getWorker();
+      if (!w) return fallback();
+      const id = nextReqId++;
+      return new Promise<Uint32Array>((resolve) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          scheduleIdleTerminate();
+          resolve(fallback());
+        }, 2500);
+        pending.set(id, (data) => {
+          clearTimeout(timer);
+          resolve(data.ok && data.indices instanceof Uint32Array ? data.indices : fallback());
+        });
+        w.postMessage({ id, kind: 'mmr-select', nItems, dims, scores, matrix, lambda, selectK });
+      });
+    },
+    { timeoutMs: 3500 }
+  ).catch(fallback);
 }

@@ -7,6 +7,7 @@ pub mod import;
 pub mod rank;
 pub mod score;
 pub mod search;
+pub mod v3;
 
 /// Hard safety ceilings matching `src/lib/wasm/engine-worker.ts` (H-03).
 const MAX_ALLOC_BYTES: usize = 32 * 1024 * 1024;
@@ -16,7 +17,7 @@ const MAX_BATCH_DIMS: usize = 512;
 /// Exported ABI version verified by `src/lib/wasm/coreBridge.ts`.
 #[no_mangle]
 pub extern "C" fn moodsift_abi_version() -> u32 {
-    4
+    5
 }
 
 /// Allocates `len` bytes inside WASM linear memory for typed-array batch calls.
@@ -249,4 +250,167 @@ pub unsafe extern "C" fn moodsift_cosine_batch(
             0.0
         };
     }
+}
+
+/// ABI v5: Z-score normalize `n` finite `f64` values in place to `out`.
+///
+/// # Safety
+/// Pointers must be valid for `n` `f64` elements and non-overlapping.
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_zscore_batch(n: usize, values_ptr: *const f64, out_ptr: *mut f64) {
+    if n == 0 || n > MAX_BATCH_ITEMS || values_ptr.is_null() || out_ptr.is_null() {
+        return;
+    }
+    let values = unsafe { core::slice::from_raw_parts(values_ptr, n) };
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, n) };
+    v3::zscore_batch(values, out);
+}
+
+/// ABI v5: Fractional average-tie rank normalization in `[0.0, 1.0]`.
+///
+/// # Safety
+/// Pointers must be valid for `n` `f64` elements and non-overlapping.
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_rank_norm_batch(
+    n: usize,
+    values_ptr: *const f64,
+    out_ptr: *mut f64,
+) {
+    if n == 0 || n > MAX_BATCH_ITEMS || values_ptr.is_null() || out_ptr.is_null() {
+        return;
+    }
+    let values = unsafe { core::slice::from_raw_parts(values_ptr, n) };
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, n) };
+    v3::rank_norm_batch(values, out);
+}
+
+/// ABI v5: Rocchio positive/negative centroid (`mean(pos) - neg_scale * mean(neg)`).
+///
+/// # Safety
+/// All pointers must be valid for their declared slice lengths and non-overlapping with `out`.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_rocchio_centroid(
+    n_items: usize,
+    dims: usize,
+    matrix_ptr: *const f64,
+    pos_weights_ptr: *const f64,
+    neg_weights_ptr: *const f64,
+    neg_scale: f64,
+    out_ptr: *mut f64,
+) {
+    if n_items == 0
+        || dims == 0
+        || n_items > MAX_BATCH_ITEMS
+        || dims > MAX_BATCH_DIMS
+        || matrix_ptr.is_null()
+        || pos_weights_ptr.is_null()
+        || neg_weights_ptr.is_null()
+        || out_ptr.is_null()
+    {
+        return;
+    }
+    let Some(matrix_len) = n_items.checked_mul(dims) else {
+        return;
+    };
+    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
+        return;
+    };
+    if matrix_bytes > MAX_ALLOC_BYTES {
+        return;
+    }
+    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
+    let pos_w = unsafe { core::slice::from_raw_parts(pos_weights_ptr, n_items) };
+    let neg_w = unsafe { core::slice::from_raw_parts(neg_weights_ptr, n_items) };
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, dims) };
+    v3::rocchio_centroid(n_items, dims, matrix, pos_w, neg_w, neg_scale, out);
+}
+
+/// ABI v5: Multi-interest soft max-sim over top-`top_k` liked exemplars.
+///
+/// # Safety
+/// All pointers must be valid for their declared slice lengths and non-overlapping with `out`.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_multi_interest_max_sim(
+    n_cands: usize,
+    n_liked: usize,
+    dims: usize,
+    cand_matrix_ptr: *const f64,
+    liked_matrix_ptr: *const f64,
+    liked_weights_ptr: *const f64,
+    top_k: usize,
+    out_ptr: *mut f64,
+) {
+    if n_cands == 0
+        || n_liked == 0
+        || dims == 0
+        || top_k == 0
+        || n_cands > MAX_BATCH_ITEMS
+        || n_liked > MAX_BATCH_ITEMS
+        || dims > MAX_BATCH_DIMS
+        || cand_matrix_ptr.is_null()
+        || liked_matrix_ptr.is_null()
+        || liked_weights_ptr.is_null()
+        || out_ptr.is_null()
+    {
+        return;
+    }
+    let (Some(cand_len), Some(liked_len)) = (n_cands.checked_mul(dims), n_liked.checked_mul(dims))
+    else {
+        return;
+    };
+    if cand_len.saturating_mul(8) > MAX_ALLOC_BYTES || liked_len.saturating_mul(8) > MAX_ALLOC_BYTES
+    {
+        return;
+    }
+    let cand_matrix = unsafe { core::slice::from_raw_parts(cand_matrix_ptr, cand_len) };
+    let liked_matrix = unsafe { core::slice::from_raw_parts(liked_matrix_ptr, liked_len) };
+    let liked_weights = unsafe { core::slice::from_raw_parts(liked_weights_ptr, n_liked) };
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, n_cands) };
+    v3::multi_interest_max_sim(
+        dims,
+        cand_matrix,
+        liked_matrix,
+        liked_weights,
+        top_k,
+        out,
+    );
+}
+
+/// ABI v5: Deterministic incremental MMR selection returning number of selected indices.
+///
+/// # Safety
+/// All pointers must be valid for their declared slice lengths and non-overlapping with `out`.
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_mmr_select(
+    n_items: usize,
+    dims: usize,
+    scores_ptr: *const f64,
+    matrix_ptr: *const f64,
+    lambda: f64,
+    select_k: usize,
+    out_indices_ptr: *mut u32,
+) -> usize {
+    if n_items == 0
+        || dims == 0
+        || select_k == 0
+        || n_items > MAX_BATCH_ITEMS
+        || dims > MAX_BATCH_DIMS
+        || scores_ptr.is_null()
+        || matrix_ptr.is_null()
+        || out_indices_ptr.is_null()
+    {
+        return 0;
+    }
+    let Some(matrix_len) = n_items.checked_mul(dims) else {
+        return 0;
+    };
+    if matrix_len.saturating_mul(8) > MAX_ALLOC_BYTES {
+        return 0;
+    }
+    let scores = unsafe { core::slice::from_raw_parts(scores_ptr, n_items) };
+    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
+    let out_indices = unsafe { core::slice::from_raw_parts_mut(out_indices_ptr, select_k) };
+    v3::mmr_select(n_items, dims, scores, matrix, lambda, select_k, out_indices)
 }
