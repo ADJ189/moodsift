@@ -1,30 +1,78 @@
-# Design audit — `Quadro` (Hallmark pass, 2026-12-29)
+# Design audit — v1.14.0
 
-Historical note: this updates the original `v1.14.0` targeted anti-slop audit
-to reflect the current `Quadro @ 2a13d6b` design state.
+**Scope:** targeted anti-slop pass. Keep the cinematic identity, every
+appearance option and all accessibility behaviour; remove the visual defaults
+that make a page read as model-generated.
+**References:** [Nutlope/hallmark](https://github.com/Nutlope/hallmark)
+(Hallmark floor) and [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill)
+(taste-skill metric rules). The audit was done against their published
+criteria; their CLI/audit scripts were not installed or run in this checkout,
+so nothing here claims a tool-generated score.
 
-## What changed in the 2026-12-29 pass
+## What was flagged
 
-| Area | Change | Evidence |
+| # | Tell | Where it was | Why it reads as generated |
+|---|---|---|---|
+| 1 | Inter as the default body face | `tokens.css`, `lib/fonts.ts`, `main.ts` | Inter is the default of nearly every generated UI and of most starter templates |
+| 2 | Violet→cyan gradient headline text | `.landing-title` in `landing.css` | The "AI hero" gradient, applied to type rather than data |
+| 3 | Mono eyebrow above the H1 | `screens/landing.ts` | Eyebrow + H1 + subhead + two CTAs is the stock generated hero stack |
+| 4 | Two radial accent blobs | `.landing::before` | Generic aurora glow, two symmetric colour blobs |
+| 5 | Particle field on by default | `appearance.ts` `DEFAULT_PREFERENCES` | Decorative animation as the first impression, not a user choice |
+| 6 | Uniform radius on every surface | `--radius-lg: 24px` | Everything pillowy and equally rounded flattens hierarchy |
+| 7 | Floating hero card | `hero-float` −8 px | "Float everything" motion with no interaction reason |
+
+## What changed
+
+| # | Change | Evidence |
 |---|---|---|
-| **Default palette** | Switched from Aurora to **Cinema Graphite** (OKLCH chromatic neutrals, stepped dark elevation — never `#000000`, warm bone-amber accent). `defaultValue: 'graphite'` enforced in `hallmark.test.ts`. | `src/styles/tokens.css`, `src/lib/appearance.ts`, `src/lib/settings-schema.ts` |
-| **Typography** | Replaced Sora + Manrope default with 100% self-hosted SIL OFL 1.1 **Space Grotesk Variable** (display) + **Geist Variable** (body/UI) + **Geist Mono Variable** (metadata/diagnostics) + static **Instrument Serif** `400-italic` (hero mood accents only). 9 font presets total. | `src/lib/fonts.ts`, `src/styles/tokens.css`, `src/main.ts` |
-| **Hallmark copy & CSS sweep** | Removed tracked-caps `text-transform: uppercase` eyebrows across stylesheets and replaced decorative `·` middle-dot separators across `.svelte` components with `/` or clean spacing. | `src/styles/*.css`, `src/components/**/*.svelte` |
-| **Search redesign** | Replaced left-docked `FacetSidebar` layout with Spotlight underline input, editable `SentenceFilterBar`, icon `SearchFilterBar` (Genre multiselect with `All selected` / `Any selected` toggle, `+N more`, `Clear genres`), Top Shelf backdrop-scrim hero with inline `StarRating`, and collapsed-by-default Refine sheet. Deleted `FilterChips.svelte`. | `src/components/search/*.svelte`, `src/styles/search.css` |
-| **Settings navigation icon** | Replaced `ICON.sliders` with Apple-style rounded gear `ICON.settings` in `TopNavBar`, `MobileNavBar`, and `SpatialSidebar`; visible label updated to `Settings` (`aria-label="Appearance settings"` preserved). | `src/lib/icons.ts`, `src/components/shell/*.svelte` |
-| **Settings shell layout** | Concept 2 grouped card-index drill-in was prototyped in `ae3ec09` and **reverted in `2a13d6b`** at maintainer request back to the persistent desktop left-rail + animated active indicator pill layout (mobile drill-in preserved). | `src/components/settings/{SettingsNav,SettingsShell}.svelte` |
-| **TMDB attribution** | Text-only non-endorsement notice moved exclusively into **Settings → About & Advanced** (`data-tmdb-attribution`), absent from Landing, zero logo SVG. Enforced by `hallmark.test.ts`. | `src/components/settings/SettingsSectionView.svelte`, `tests/unit/hallmark.test.ts` |
+| 1 | Default pairing is **Sora + Manrope**; Manrope is imported statically. Inter remains available in the optional presets. | `tokens.css`, `lib/fonts.ts`, `main.ts`, `package.json` |
+| 2 | Headline is solid `--text-primary` with `text-wrap: balance`. Gradient tokens remain for meters/data marks only. | `landing.css` `.landing-title` |
+| 3 | Eyebrow removed. The privacy statement moved into the trust line under the CTA: "No account · your profile stays on this device · about a minute". | `screens/landing.ts` |
+| 4 | Two blobs replaced with one 11 % top-light wash + the existing film grain. | `landing.css` `.landing::before` |
+| 5 | Default particles `balanced` → **`subtle`**. Interactive remains an explicit preset/user choice. | `appearance.ts` `DEFAULT_PREFERENCES` |
+| 6 | Large radius 24 → 20 px; sharp/rounded shape presets still remap all tokens. | `tokens.css` |
+| 7 | Hero float reduced to −4 px; disabled under Motion Off. | `landing.css` `@keyframes hero-float` |
 
-## Preserved foundations (from v1.14.0 & Svelte 5 migration)
+Nothing else was restyled: cards, results, search, settings, palettes and the
+other design styles keep their shipped behaviour.
 
-- **9 contrast-checked palettes** (dark & light), **5 design styles**, **4 card types**, **9 font presets**, and WCAG-checked `adaptiveTint`.
-- Solid headline text (no gradient-clipped headings), single restrained top-light wash (no two-blob aurora glow), `subtle` default particles, `--radius-lg: 20px`.
-- Non-blocking toast-style `TelemetryNotice.svelte` (never a full-width banner).
-- Reduced Motion (**"Motion: Off always wins."**), Reduced Transparency, High Contrast, text scale, density, width, poster size, and shape.
-- Deterministic ranking (`engine.ts` / `reference-v2.ts`) and local-first privacy.
-- Zero `transition: all`, visible `:focus-visible`, `prefers-reduced-motion: reduce` (enforced by `hallmark.test.ts`).
+## What was deliberately preserved
+
+- All **8 palettes**, **5 design styles**, **4 card types**, and **8 font presets**.
+- Unified `SearchStage` with IMDb-style structured facets (genre, director, cast, year range, rating, votes, runtime, language, sort), replacing the 4 legacy `searchType` variants.
+- 8-section schema-generated Settings UI (`SettingsShell.svelte`) replacing the legacy 9-tab monolith drawer, plus small toast-style `TelemetryNotice.svelte` (no full-width banner).
+- Reduced Motion ("Off always wins"), Reduced transparency, High contrast,
+  text scale, density, width, poster size and shape.
+- Deterministic ranking: no design change touches `engine.ts`.
+- Local-storage keys and the single profile write path.
+- Privacy: no new network requests, no analytics, no third-party font calls.
+- Keyboard operation, screen-reader labels, 24 × 24 px targets and axe scans.
+
+## Proportionality check (taste-skill style)
+
+| Metric | Before | After |
+|---|---|---|
+| Gradient-clipped text blocks | 1 (the H1) | 0 |
+| Radial background blobs on landing | 2 | 1 |
+| Default decorative particle level | `balanced` | `subtle` |
+| Default body faces | Inter | Manrope |
+| Distinct border radii | 3 + pill | 3 + pill (lg reduced) |
+| Landing reveal stack | eyebrow + H1 + sub + actions + trust | H1 + sub + actions + trust |
+
+## Verification
+
+- `npm run typecheck`, `npm run lint`, `npm run build`: clean.
+- Pure-logic unit tests (`tests/unit/`): migrated to Node/Bun (`node:test` + `node:assert/strict`); see `CHANGELOG.md` for current counts.
+- Playwright coverage, including axe scans for every palette, card type,
+  design style and search type, is recorded in `CHANGELOG.md` for this release.
+- Controlled visual checks: build output is ~33 kB gzip initial JS and
+  ~27 kB gzip CSS (CSS grew slightly because Manrope ships six unicode-range
+  faces; the font binaries are separate files and still self-hosted).
 
 ## Deferred
 
-- Re-shooting `docs/screenshots/*.webp` to match the new Space Grotesk + Geist + Cinema Graphite default and redesigned Search stage.
-- Revisit official TMDB logo in Settings → About before public launch.
+- A full Hallmark-style redesign (new layout direction, new component
+  language). It is higher risk and was explicitly out of scope.
+- Re-shooting the README screenshots. The existing shots still show the same
+  screens; regenerate them on a machine with a real build if you want them to
+  match the new default type exactly.

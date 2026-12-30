@@ -1,51 +1,33 @@
-# Moodsift Taste Memory — storage, Search ratings & controls
+# Moodsift taste memory — storage and controls (v1.15.0)
 
-Ratings, `"Not for me"` dismissals, and the watchlist live **only in this
-browser**. Nothing is uploaded, and no AI model (local or cloud) receives the
-stored profile.
+Ratings and the watchlist live **only in this browser**. Nothing is uploaded, and no AI model (local or cloud) receives the stored profile.
+
+The profile codec (encode → decode round-trip, corruption, and the "set aside,
+never delete" rule) is covered by Node/Bun unit tests in
+`tests/unit/profile-codec.test.ts`, alongside the browser storage tests.
 
 ## Storage format
 
 | Key | Contents |
 |---|---|
-| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<plain JSON of the profile>` (current write format) |
-| Legacy `cinematch.profile.v2` | `MOODPROFILE\|2\|lz-utf16\|<LZ-String UTF-16 payload>` (still decoded transparently on read; migrated on next write) |
-| `cinematch.profile.v1` | Legacy plain JSON; read once for migration and removed only after v2 is written, read back, sanitized, and identical |
-| `cinematch.profile.v2.unreadable` | Copy of an unreadable record kept aside (never overwritten or deleted) |
+| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<plain JSON string of the profile>` |
+| `cinematch.profile.v2.unreadable` | Copy of a v2 record that could not be read, kept (not deleted); distinct later corrupt payloads use timestamped suffix keys. |
 | `cinematch.taste-memory:v1` | `{ "version": 1, "paused": boolean }` |
 
-The `MOODPROFILE|3|json|` marker is a **versioned format label, not encryption**
-— same-origin script can read the profile directly. `lz-string` remains in
-`package.json` solely for legacy v2 dual-read and is scheduled for removal in
-the next release after dual-read ships.
+The record format version (`3`) is independent of the profile schema version inside the JSON. The versioned prefix is a **storage marker, not encryption** — same-origin script can read the profile. Legacy `MOODPROFILE|2|lz-utf16|` dual-read, `lz-string`, and `cinematch.profile.v1` migration were removed in `v1.15.0`. Every load runs the same field-by-field sanitiser on the parsed JSON; the rest of the app only ever sees a plain `LocalProfile`.
 
 ## One write path
 
-`writeProfile()` in `src/lib/profile.ts` serializes and stores through
-`safeSet()` (`src/lib/storage.ts`), driving the honest status line: **Saved on
-this device**, **Session only**, or **Not saved — storage unavailable**.
-
-## Rating sources & Taste Engine recency
-
-`HistoryEntry.source` accepts `'calibration' | 'result' | 'search' | 'import'`:
-
-- **Search ratings:** rating a title on Search's Top Shelf hero, title detail view, history shelf, or result cards calls `profileState.rateItem(item, value, 'search')`, keyed by composite `media-key.ts` (`movie:123` / `tv:123`) with a real `ratedAt` timestamp. Search *discovery* stays on TMDB endpoints; only *ratings* flow into Taste Memory.
-- **Taste v2 recency decay & holdout gate:** `ResultsScreen.svelte` passes `timestampMs: ratedAt` from `historyAsCatalogItems()` into `runShadowComparison()` (`src/lib/taste/shadow.ts`), activating Taste v2's 180-day recency decay. In `auto` mode, Taste v2 activates only when `evaluatedRatings >= 4 && ndcgAtK > v1 && precisionAtK >= v1`; otherwise Taste v1 remains active.
-- **Taste v3 foundation:** `src/lib/taste/embeddings.ts` (`Xenova/bge-small-en-v1.5`, 384-d) and `src/lib/taste/embedding-cache.ts` (bounded IndexedDB) are ready for future runtime Worker wiring and shadow evaluation against v2/v1.
+`writeProfile()` in `src/lib/profile.ts` serialises and stores, and its result drives the status line: **Saved on this device** (last write succeeded), **Session only** (storage reachable, last write failed — e.g. full) or **Not saved — storage unavailable** (blocked). Reading an already valid v2 profile does not rewrite storage solely to update `lastVisitAt`.
 
 ## Controls (Settings → Profile & Taste)
 
-- **Pause personalization** keeps ratings while stopping them from influencing new picks (already-rated titles remain excluded from unseen results; current-quiz ratings still apply).
-- **"Not for me" dismissals** (`dismissedKeys`) store composite media keys so dismissed titles stay suppressed in Taste v2.
-- **Export backup** → readable JSON (`{"format":"moodsift-taste-memory","formatVersion":1,"profile":{…}}`).
-- **Import backup** validates and **previews** counts before modifying anything (*Merge* or *Replace*).
-- **Erase** removes every key above and resets in-memory state.
+- **Pause personalization** keeps ratings but stops them influencing new picks. Titles you already rated stay excluded from suggestions; ratings given during the current quiz still count for that quiz.
+- **"Not for me" dismissals** (`dismissedKeys` on `cinematch.profile.v2`) store composite media keys (`movie:123` / `tv:123`) so dismissed titles stay suppressed in Taste Engine v2.
+- **Export backup** → `{"format":"moodsift-taste-memory","formatVersion":1,"profile":{…}}`, readable JSON, never the compressed record.
+- **Import backup** validates and **previews** (rated / imported / watchlist counts, rows skipped) before anything changes. *Merge*: an in-app rating beats an imported one, otherwise the newer rating wins; the same title is never duplicated. *Replace* swaps the whole profile.
+- **Erase** deletes every key above, resets in-memory state and starts a fresh profile. It cannot touch files you exported or browser-level backups.
 
-## CSV imports
+## Imports
 
-Letterboxd `ratings.csv` and IMDb "Your Ratings" CSV are auto-detected from the
-header row via shared `parseCsv()` in `src/lib/imdb.ts` (10 MiB file-size guard
-before decoding). IMDb rows match TMDB by exact IMDb id (`/find`), map 1–10 →
-0.5–5 stars while preserving original rating/scale/provider, and skip/count
-episodes, games, and invalid rows. Re-importing replaces only that provider's
-earlier import; in-app ratings are never overwritten.
+Letterboxd `ratings.csv` and IMDb "Your Ratings" CSV are auto-detected from the header row. IMDb rows match TMDB by exact IMDb id (`/find`), 1–10 maps to 0.5–5 stars, and the original rating, scale (5 or 10) and provider are stored with the row. Re-importing a file replaces only that provider's earlier import; in-app ratings are never overwritten. A title has **one** canonical row, so if two providers rate the same title the later import wins (separate per-provider copies are not implemented).
