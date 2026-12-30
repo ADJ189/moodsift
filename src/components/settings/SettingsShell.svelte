@@ -47,6 +47,7 @@
   function stageIn(node: HTMLElement) {
     node.removeAttribute('aria-hidden');
     node.removeAttribute('data-exiting');
+    node.removeAttribute('inert');
     if (motionDisabled() || skipSectionTransition) return { duration: 0 };
     const dir = navDirection === 'forward' ? 1 : -1;
     return {
@@ -57,8 +58,12 @@
   }
 
   function stageOut(node: HTMLElement) {
-    void node;
     if (motionDisabled() || skipSectionTransition) return { duration: 0 };
+    // Mark outgoing panel inert/hidden synchronously so screen readers, keyboard
+    // tabbing, and role queries only see the incoming section during crossfade.
+    node.setAttribute('aria-hidden', 'true');
+    node.setAttribute('data-exiting', 'true');
+    node.setAttribute('inert', '');
     const dir = navDirection === 'forward' ? -1 : 1;
     return {
       duration: 220,
@@ -330,10 +335,12 @@
               onintrostart={(e) => {
                 e.currentTarget.removeAttribute('aria-hidden');
                 e.currentTarget.removeAttribute('data-exiting');
+                e.currentTarget.removeAttribute('inert');
               }}
               onoutrostart={(e) => {
                 e.currentTarget.setAttribute('aria-hidden', 'true');
                 e.currentTarget.setAttribute('data-exiting', 'true');
+                e.currentTarget.setAttribute('inert', '');
               }}
             >
               <div class="stg-section-head">
