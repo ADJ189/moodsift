@@ -278,6 +278,55 @@ function runPersonas() {
   console.log(`Promotion gate check (v3-adaptive-z vs v2-fixed): ΔNDCG@10=${delta >= 0 ? '+' : ''}${delta.toFixed(3)}, ΔP@10=${(v3P10 - v2P10).toFixed(3)}`);
 }
 
+function normalizeTitle(title) {
+  return String(title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function loadDatasetRatings(ratingsPath, rawRatings, catalog) {
+  if (ratingsPath.endsWith('.csv')) {
+    const byTitleYear = new Map();
+    const byTitleUnique = new Map();
+    for (const item of catalog) {
+      const t = normalizeTitle(item.title);
+      if (!t) continue;
+      const k = keyOf(item);
+      if (item.year > 0 && !byTitleYear.has(`${t}|${item.year}`)) byTitleYear.set(`${t}|${item.year}`, k);
+      if (!byTitleUnique.has(t)) byTitleUnique.set(t, k);
+      else if (byTitleUnique.get(t) !== k) byTitleUnique.set(t, null);
+    }
+    return parseLetterboxdCsv(rawRatings).map((r) => {
+      const t = normalizeTitle(r.title);
+      const resolved =
+        (r.year > 0 ? byTitleYear.get(`${t}|${r.year}`) : undefined) ??
+        byTitleUnique.get(t) ??
+        `title:${r.title}:${r.year}`;
+      return { key: resolved, value: r.stars, source: 'letterboxd' };
+    });
+  }
+
+  const parsed = JSON.parse(rawRatings);
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object' && parsed.profile && Array.isArray(parsed.profile.history)) {
+    const out = [];
+    for (const h of parsed.profile.history) {
+      if (!h || typeof h !== 'object') continue;
+      if (typeof h.id !== 'number' || (h.tmdbType !== 'movie' && h.tmdbType !== 'tv')) continue;
+      const value = typeof h.stars === 'number' && Number.isFinite(h.stars) ? h.stars : h.rating;
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      const source = h.source === 'import'
+        ? (h.provider === 'imdb-csv' ? 'imdb' : 'letterboxd')
+        : 'in-app';
+      const signal = { key: keyOf({ id: h.id, tmdbType: h.tmdbType }), value, source };
+      if (typeof h.ratedAt === 'number' && Number.isFinite(h.ratedAt)) signal.timestampMs = h.ratedAt;
+      out.push(signal);
+    }
+    return out;
+  }
+
+  console.error('Unsupported ratings JSON format. Expected a rating-signal array or a Moodsift taste-memory backup object.');
+  process.exit(1);
+}
+
 function runDataset() {
   const ratingsPath = args.get('--ratings');
   const catalogPath = args.get('--catalog');
@@ -288,9 +337,7 @@ function runDataset() {
   }
   const rawRatings = readFileSync(resolve(ratingsPath), 'utf8');
   const catalog = JSON.parse(readFileSync(resolve(catalogPath), 'utf8'));
-  const ratings = ratingsPath.endsWith('.csv')
-    ? parseLetterboxdCsv(rawRatings).map((r) => ({ key: `title:${r.title}:${r.year}`, value: r.stars, source: 'letterboxd' }))
-    : JSON.parse(rawRatings);
+  const ratings = loadDatasetRatings(ratingsPath, rawRatings, catalog);
 
   const strategy = ratings.every((r) => typeof r.timestampMs === 'number' && Number.isFinite(r.timestampMs))
     ? 'temporal'
