@@ -448,7 +448,6 @@
   gap: 10px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
-  cursor: text;
 }
 
 .cmd-icon {
@@ -468,10 +467,8 @@
   outline: none;
 }
 
-/* Focus indicator belongs to .cmd-bar:focus-within; suppress input's own ring. */
-.cmd-bar .cmd-input:focus-visible {
+.cmd-input:focus-visible {
   outline: none;
-  box-shadow: none;
 }
 
 .cmd-bar:focus-within {

@@ -325,7 +325,6 @@ body {
 }
 
 .sidebar-collapse-btn {
-  position: relative;
   width: 34px;
   height: 34px;
   flex-shrink: 0;
@@ -336,13 +335,6 @@ body {
   color: var(--text-secondary);
   border: 1px solid transparent;
   transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
-}
-
-/* Invisible expansion reaches 44×44px without widening the sidebar rail. */
-.sidebar-collapse-btn::after {
-  content: '';
-  position: absolute;
-  inset: -5px;
 }
 
 .sidebar-collapse-btn:hover {
@@ -369,8 +361,10 @@ body {
 .sidebar-group-label {
   padding: 0 var(--space-3);
   margin-bottom: var(--space-1);
-  font-size: 0.72rem;
+  font-size: 0.6875rem;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
 

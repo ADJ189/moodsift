@@ -1,47 +1,7 @@
 /* Generated palette maps — every palette defines the full semantic token set
    for BOTH modes (not an inversion of one another). Text/surface pairs were
    checked against WCAG AA (body text >= 4.5:1, primary text >= 7:1, accent
-   foreground >= 4.5:1). Cinema Graphite (default) lives in tokens.css. */
-
-:root[data-palette='aurora'][data-theme='dark'] {
-  --bg-0: #0a0b12;
-  --bg-1: #10121e;
-  --bg-2: #171a2b;
-  --surface: #1b1f33;
-  --surface-hover: #242942;
-  --border: rgba(167, 139, 250, 0.16);
-  --border-strong: rgba(167, 139, 250, 0.32);
-  --overlay: rgba(8, 9, 16, 0.74);
-  --text-primary: #f4f3fa;
-  --text-secondary: #b4b0ce;
-  --text-muted: #9f9abb;
-  --violet: #a78bfa;
-  --violet-dim: #7c5cf0;
-  --cyan: #5ecad8;
-  --pink: #f472b6;
-  --amber: #fbbf24;
-  --on-accent: #0f0d1c;
-}
-
-:root[data-palette='aurora'][data-theme='light'] {
-  --bg-0: #f7f3ee;
-  --bg-1: #f1ebe2;
-  --bg-2: #e9e1d4;
-  --surface: #fffdf9;
-  --surface-hover: #f4ece0;
-  --border: rgba(100, 82, 56, 0.14);
-  --border-strong: rgba(100, 82, 56, 0.28);
-  --overlay: rgba(30, 22, 12, 0.5);
-  --text-primary: #241d14;
-  --text-secondary: #625648;
-  --text-muted: #6c5f4e;
-  --violet: #6a45e6;
-  --violet-dim: #5736cd;
-  --cyan: #09707f;
-  --pink: #b3245f;
-  --amber: #9e460a;
-  --on-accent: #ffffff;
-}
+   foreground >= 4.5:1). Cinema Aurora (default) lives in tokens.css. */
 
 :root[data-palette='noir-gold'][data-theme='dark'] {
   --bg-0: #0b0a08;

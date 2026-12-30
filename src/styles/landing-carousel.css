@@ -64,7 +64,7 @@
 }
 
 .lc-note::before {
-  content: '/';
+  content: '\00b7';
   margin-right: 10px;
 }
 
