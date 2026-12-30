@@ -173,7 +173,6 @@ test('runEmbedToFiles computes once, caches second run computed=0, and leaves no
     assert.equal(first[0].meta.computedCount, 5);
     assert.equal(first[0].meta.cachedCount, 0);
     assert.equal(pipeCalls, 1);
-    assert.equal(existsSync(outPath), true);
     const parsed = JSON.parse(readFileSync(outPath, 'utf8'));
     assert.equal(parsed.format, 'moodsift-taste-vectors');
     assert.equal(Object.keys(parsed.vectors).length, 5);
@@ -212,8 +211,10 @@ test('runEmbedToFiles computes once, caches second run computed=0, and leaves no
     assert.equal(existsSync(failPath), false);
 
     // Corrupt cached metadata forces recomputation instead of trusting it.
-    const tampered = JSON.parse(readFileSync(outPath, 'utf8'));
-    tampered.meta.modelRevision = 'deadbeef';
+    const tampered = {
+      ...parsed,
+      meta: { ...parsed.meta, modelRevision: 'deadbeef' },
+    };
     writeFileSync(outPath, JSON.stringify(tampered));
     const third = await runEmbedToFiles({
       catalog,
