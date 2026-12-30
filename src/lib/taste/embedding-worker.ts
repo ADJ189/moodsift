@@ -20,7 +20,7 @@ import {
 import { resolveBrowserProfile } from '../browser-profile.ts';
 import { EMBEDDING_MODEL } from './embeddings.ts';
 
-const TRANSFORMERS_VERSION = '4.3.1';
+const TRANSFORMERS_VERSION = '4.4.0';
 const JS_CDN_SOURCES = [
   `https://esm.sh/@huggingface/transformers@${TRANSFORMERS_VERSION}`,
   `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TRANSFORMERS_VERSION}/+esm`,
