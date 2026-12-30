@@ -19,72 +19,17 @@ const modeArg = process.argv.find((a) => a.startsWith('--mode=')) ?? '--mode=dry
 const mode = modeArg.slice('--mode='.length);
 
 const DRY_RUN_CASES = [
-  {
-    name: 'valid single sentence',
-    year: 2010,
-    raw: 'Inception fits your sci-fi mood with mind-bending thrills and sharp pacing.',
-    expectValid: true,
-  },
-  {
-    name: 'valid title with abbreviation (Mr. Robot)',
-    year: 2015,
-    raw: 'Mr. Robot matches your dark thriller taste with tense hacker drama.',
-    expectValid: true,
-  },
-  {
-    name: 'valid title with abbreviation (Dr. Strange)',
-    year: 2016,
-    raw: 'Dr. Strange blends fantasy adventure with crisp visual invention for you.',
-    expectValid: true,
-  },
-  {
-    name: 'reject <think> leakage',
-    year: 2020,
-    raw: '<think>Consider the genres.</think> This tense thriller matches your mood.',
-    expectValid: false,
-  },
-  {
-    name: 'reject hallucinated year',
-    year: 2010,
-    raw: 'This 2014 sci-fi thriller matches your mood with smart suspense.',
-    expectValid: false,
-  },
-  {
-    name: 'reject multi-sentence output',
-    year: 2019,
-    raw: 'Parasite fits your mood. It has sharp social satire.',
-    expectValid: false,
-  },
-  {
-    name: 'reject preamble',
-    year: 2019,
-    raw: 'Sure, here is a sentence matching your thriller mood.',
-    expectValid: false,
-  },
-  {
-    name: 'reject markdown list',
-    year: 2019,
-    raw: '- Sharp thriller matching your dark mood.',
-    expectValid: false,
-  },
-  {
-    name: 'reject refusal',
-    year: 2019,
-    raw: 'As an AI language model I cannot verify that film.',
-    expectValid: false,
-  },
-  {
-    name: 'reject too short',
-    year: 2019,
-    raw: 'Great pick.',
-    expectValid: false,
-  },
-  {
-    name: 'reject too long (>20 words)',
-    year: 2019,
-    raw: 'This movie is a very strong match because it combines many genres and tones and pacing elements that align closely with every single preference you selected tonight.',
-    expectValid: false,
-  },
+  ['valid single sentence', 2010, 'Inception fits your sci-fi mood with mind-bending thrills and sharp pacing.', true],
+  ['valid title with abbreviation (Mr. Robot)', 2015, 'Mr. Robot matches your dark thriller taste with tense hacker drama.', true],
+  ['valid title with abbreviation (Dr. Strange)', 2016, 'Dr. Strange blends fantasy adventure with crisp visual invention for you.', true],
+  ['reject <think> leakage', 2020, '<think>Consider the genres.</think> This tense thriller matches your mood.', false],
+  ['reject hallucinated year', 2010, 'This 2014 sci-fi thriller matches your mood with smart suspense.', false],
+  ['reject multi-sentence output', 2019, 'Parasite fits your mood. It has sharp social satire.', false],
+  ['reject preamble', 2019, 'Sure, here is a sentence matching your thriller mood.', false],
+  ['reject markdown list', 2019, '- Sharp thriller matching your dark mood.', false],
+  ['reject refusal', 2019, 'As an AI language model I cannot verify that film.', false],
+  ['reject too short', 2019, 'Great pick.', false],
+  ['reject too long (>20 words)', 2019, 'This movie is a very strong match because it combines many genres and tones and pacing elements that align closely with every single preference you selected tonight.', false],
 ];
 
 function runDryRun() {
@@ -105,11 +50,11 @@ function runDryRun() {
   results.push({ name: 'smoke validator sanity', ok: smokeOk });
   if (smokeOk) passed += 1;
 
-  for (const tc of DRY_RUN_CASES) {
-    const out = validateExplanation(tc.raw, { year: tc.year });
-    const ok = tc.expectValid ? out !== null : out === null;
+  for (const [name, year, raw, expectValid] of DRY_RUN_CASES) {
+    const out = validateExplanation(raw, { year });
+    const ok = expectValid ? out !== null : out === null;
     if (ok) passed += 1;
-    results.push({ name: tc.name, ok, got: out });
+    results.push({ name, ok, got: out });
   }
 
   const total = results.length;
