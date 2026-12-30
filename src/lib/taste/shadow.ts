@@ -54,14 +54,45 @@ export function evaluateV1Holdout(
 /** Converts a ScoredV2Item into ScoredItem so UI shelves remain unified. */
 export function v2ToScoredItem(v2: ScoredV2Item, rankIdx: number, total: number): ScoredItem {
   const rankPct = total > 1 ? Math.round(((total - 1 - rankIdx) / (total - 1)) * 100) : 100;
+  const src = v2.item;
+  const tmdbType: 'movie' | 'tv' = src.tmdbType === 'tv' ? 'tv' : 'movie';
+  const catalogGenres = src.genres.filter(
+    (g): g is CatalogItem['genres'][number] =>
+      g === 'thriller' ||
+      g === 'comedy' ||
+      g === 'drama' ||
+      g === 'scifi' ||
+      g === 'horror' ||
+      g === 'adventure' ||
+      g === 'anime' ||
+      g === 'cartoon' ||
+      g === 'sitcom'
+  );
+  const extra = src as Partial<CatalogItem>;
   return {
-    ...(v2.item as unknown as CatalogItem),
+    id: src.id,
+    title: src.title,
+    year: src.year,
+    type: tmdbType === 'tv' ? 'series' : 'movie',
+    tmdbType,
+    posterPath: src.posterPath,
+    backdropPath: extra.backdropPath ?? null,
+    genreIds: Array.isArray(extra.genreIds) ? extra.genreIds : [],
+    genres: catalogGenres,
+    vibe: Array.isArray(extra.vibe) ? extra.vibe : [],
+    language: src.language,
+    era: src.era,
+    voteAverage: src.voteAverage,
+    voteCount: src.voteCount,
+    popularity: src.popularity,
+    overview: extra.overview ?? '',
+    ...(extra.externalRatings ? { externalRatings: extra.externalRatings } : {}),
     matchPct: v2.matchPct,
     rankPct,
     score: v2.rawScore,
     fit: v2.fit,
     reasons: v2.reasons,
-    matchedTags: v2.isExploration && v2.bucketLabel ? [v2.bucketLabel] : v2.item.genres.slice(0, 2),
+    matchedTags: v2.isExploration && v2.bucketLabel ? [v2.bucketLabel] : catalogGenres.slice(0, 2),
   };
 }
 

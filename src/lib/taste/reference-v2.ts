@@ -176,7 +176,7 @@ export function buildLongTermProfile(
 
 export function calibrateMatchV2(rawScore: number): number {
   if (!Number.isFinite(rawScore)) return 50;
-  // Smooth monotonic logistic centered at 0.35 -> ~68%, clamped [1, 99]
+  // Smooth monotonic logistic centered at 0.2 -> ~50%, clamped [1, 99]
   const sig = 1 / (1 + Math.exp(-3.4 * (rawScore - 0.2)));
   return Math.max(1, Math.min(99, Math.round(sig * 98 + 1)));
 }
@@ -285,11 +285,11 @@ export function rankCandidatesV2(
   );
 
   // Incremental O(K * N) MMR diversity re-ranking over the pool
-  const sliceSize = Math.max(1, ctx.sliceSize ?? DEFAULT_SLICE_SIZE);
-  const explorationTarget = Math.min(
-    Math.max(0, ctx.explorationCount ?? DEFAULT_EXPLORATION_COUNT),
-    Math.floor(sliceSize / 4)
-  );
+  const rawSlice = ctx.sliceSize ?? DEFAULT_SLICE_SIZE;
+  const sliceSize = Number.isFinite(rawSlice) ? Math.max(1, Math.min(10_000, Math.floor(rawSlice))) : DEFAULT_SLICE_SIZE;
+  const rawExplore = ctx.explorationCount ?? DEFAULT_EXPLORATION_COUNT;
+  const safeExplore = Number.isFinite(rawExplore) ? Math.max(0, Math.floor(rawExplore)) : DEFAULT_EXPLORATION_COUNT;
+  const explorationTarget = Math.min(safeExplore, Math.floor(sliceSize / 4));
   const mainTarget = Math.min(sliceSize - explorationTarget, scored.length);
   const lambda = 0.78;
   const oneMinusLambda = 1 - lambda;
