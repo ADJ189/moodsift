@@ -78,9 +78,44 @@ test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, stri
   assert.equal(capturedUrl.includes('evil'), false);
   assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
 
-  // Legacy VITE_* runtime secret names are no longer accepted.
-  const legacyRes = await handleTmdbProxy(req, url, { VITE_TMDB_TOKEN: 'legacy-token' } as never);
-  assert.equal(legacyRes.status, 503);
+  // Legacy VITE_* runtime secret names are accepted as fallbacks for Workers
+  // migrated from pre-proxy Build variables (never read in client bundles).
+  let legacyAuth = '';
+  const legacyRes = await handleTmdbProxy(
+    req,
+    url,
+    { TMDB_TOKEN: '""', VITE_TMDB_TOKEN: '"Bearer legacy-token"' },
+    {
+      fetchImpl: async (_input, init) => {
+        legacyAuth = new Headers(init?.headers).get('authorization') ?? '';
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }
+  );
+  assert.equal(legacyRes.status, 200);
+  assert.equal(legacyAuth, 'Bearer legacy-token');
+
+  // Legacy VITE_TMDB_KEY fallback also works when TMDB_KEY is absent.
+  let legacyKeyUrl = '';
+  const legacyKeyRes = await handleTmdbProxy(
+    req,
+    url,
+    { VITE_TMDB_KEY: 'legacy-v3-key' },
+    {
+      fetchImpl: async (input) => {
+        legacyKeyUrl = String(input);
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    }
+  );
+  assert.equal(legacyKeyRes.status, 200);
+  assert.ok(legacyKeyUrl.includes('api_key=legacy-v3-key'));
 
   // Quoted / accidental "Bearer " prefix is normalized cleanly.
   let normalizedAuth = '';
@@ -125,8 +160,20 @@ test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns e
   assert.equal(await headRes.text(), '');
   assert.ok(captured.includes('apikey=server-omdb-key'));
 
-  const legacyOmdb = await handleOmdbProxy(new Request(url.toString()), url, { VITE_OMDB_KEY: 'legacy-omdb-key' } as never);
-  assert.equal(legacyOmdb.status, 503);
+  let capturedLegacyOmdb = '';
+  const legacyOmdb = await handleOmdbProxy(
+    new Request(url.toString()),
+    url,
+    { OMDB_KEY: '""', VITE_OMDB_KEY: 'legacy-omdb-key' },
+    {
+      fetchImpl: async (input) => {
+        capturedLegacyOmdb = String(input);
+        return new Response('{"Response":"True"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    }
+  );
+  assert.equal(legacyOmdb.status, 200);
+  assert.ok(capturedLegacyOmdb.includes('apikey=legacy-omdb-key'));
 
   let capturedQuotedOmdb = '';
   const quotedOmdb = await handleOmdbProxy(
@@ -316,4 +363,17 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
   assert.equal(badMethod.headers.get('Allow'), 'GET, HEAD, OPTIONS');
   const unknownApi = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/does-not-exist`), { ASSETS: assets });
   assert.equal(unknownApi.status, 404);
+
+  // /api/health reports true when legacy VITE_* runtime secrets are bound
+  const legacyHealth = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/health`), {
+    ASSETS: assets,
+    VITE_TMDB_TOKEN: 'legacy-tmdb',
+    VITE_OMDB_KEY: 'legacy-omdb',
+  });
+  assert.equal(legacyHealth.status, 200);
+  assert.deepEqual(JSON.parse(await legacyHealth.text()), {
+    ok: true,
+    tmdbConfigured: true,
+    omdbConfigured: true,
+  });
 });
