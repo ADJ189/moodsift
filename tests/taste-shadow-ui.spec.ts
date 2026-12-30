@@ -42,9 +42,25 @@ test('Watched toggle, half-star rating, and Settings batch logger persist cleanl
   await modal.getByRole('button', { name: /^Watched$/ }).first().click();
   await expect(modal.getByRole('button', { name: /✓ Watched/ })).toBeVisible();
 
-  await modal.getByRole('button', { name: /Rate 4 stars.*Trending Test Film/i }).click();
+  const rate4Btn = modal.getByRole('button', { name: /Rate 4 stars.*Trending Test Film/i });
+  const box = await rate4Btn.boundingBox();
+  expect(box).not.toBeNull();
+  await rate4Btn.click({ position: { x: Math.max(1, Math.floor(box!.width * 0.2)), y: Math.floor(box!.height * 0.5) } });
   await modal.getByRole('button', { name: 'Close watched logger' }).click();
   await expect(page.locator('[data-taste-diagnostics]')).toContainText('1 watched, 1 rated');
+
+  await page.reload();
+  const profileTab = page.getByRole('tab', { name: /Profile & Taste/i });
+  await expect(profileTab.or(page.getByRole('button', { name: 'Appearance settings', exact: true })).first()).toBeVisible();
+  if (!(await profileTab.isVisible())) {
+    await openSettings(page);
+  }
+  await profileTab.click();
+  await page.locator('[data-tm="open-logger"]').click();
+  const reloadedModal = page.getByRole('dialog', { name: /Log watched & rated titles/i });
+  await expect(reloadedModal.getByText('Trending Test Film')).toBeVisible();
+  await expect(reloadedModal.getByRole('button', { name: /✓ Watched/ })).toBeVisible();
+  await expect(reloadedModal.locator('[data-item="movie:777"]')).toHaveAttribute('aria-label', /3\.5 of 5/);
 });
 
 test('Lightweight mode performs zero /models/ requests and shows no download banner', async ({ page }) => {
@@ -72,8 +88,8 @@ test('Taste Diagnostics exposes Engine v3 selector in Discovery settings', async
   await page.goto('/');
   await openSettings(page);
   await page.getByRole('tab', { name: /Discovery/i }).click();
-  await expect(page.getByRole('radio', { name: 'Auto (v3/v2)' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Taste v3' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Auto (v1/v2)' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Taste v2' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'v1 fallback' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'v3 shadow' })).toBeVisible();
 });

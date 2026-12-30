@@ -64,19 +64,22 @@ test('decode accepts only v3 json and rejects legacy v2/v1 records cleanly', () 
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|json|{broken'), { ok: false, reason: 'corrupt' });
 });
 
-test('H-07: loading two distinct corrupt v2 payloads preserves both backups', async () => {
-  const { __resetInMemoryStateForTests, getProfile } = await import('../../src/lib/profile.ts');
+test('H-07: loading two distinct corrupt v2 payloads preserves both backups and erase removes all owned keys', async () => {
+  const { __resetInMemoryStateForTests, clearRating, eraseTasteMemory, getProfile, isWatched } = await import('../../src/lib/profile.ts');
   const map = new Map<string, string>();
   const orig = globalThis.localStorage;
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: {
+      get length() { return map.size; },
+      key: (i: number) => [...map.keys()][i] ?? null,
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => { map.set(k, v); },
       removeItem: (k: string) => { map.delete(k); },
     },
   });
   try {
+    map.set('cinematch.profile.v1', '{"legacy":true}');
     map.set('cinematch.profile.v2', 'MOODPROFILE|3|json|{corrupt-one');
     __resetInMemoryStateForTests();
     getProfile();
@@ -88,6 +91,47 @@ test('H-07: loading two distinct corrupt v2 payloads preserves both backups', as
     assert.equal(map.get('cinematch.profile.v2.unreadable'), 'MOODPROFILE|3|json|{corrupt-one');
     const values = [...map.entries()].filter(([k]) => k.startsWith('cinematch.profile.v2.unreadable.')).map(([, v]) => v);
     assert.equal(values.includes('MOODPROFILE|3|json|{corrupt-two'), true);
+
+    eraseTasteMemory();
+    assert.equal(map.has('cinematch.profile.v1'), false);
+    assert.equal(map.has('cinematch.profile.v2.unreadable'), false);
+    assert.equal([...map.keys()].some((k) => k.startsWith('cinematch.profile.v2.unreadable.')), false);
+
+    // clearRating preserves watched status even when only a history entry existed.
+    map.set(
+      'cinematch.profile.v2',
+      'MOODPROFILE|3|json|' +
+        JSON.stringify({
+          version: 1,
+          id: 'test-id',
+          displayName: 'Test',
+          avatarColor: '#a78bfa',
+          createdAt: 1,
+          lastVisitAt: 1,
+          history: [
+            {
+              id: 55,
+              tmdbType: 'movie',
+              title: 'History Only Film',
+              year: 2021,
+              posterPath: null,
+              genres: ['drama'],
+              vibe: ['intellectual'],
+              language: 'en',
+              era: 'recent',
+              voteAverage: 7.5,
+              popularity: 20,
+              rating: 4,
+              ratedAt: 1000,
+              source: 'result',
+            },
+          ],
+          watchlist: [],
+        })
+    );
+    __resetInMemoryStateForTests();
+    clearRating({ id: 55, tmdbType: 'movie' });
+    assert.equal(isWatched({ id: 55, tmdbType: 'movie' }), true);
   } finally {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: orig });
   }

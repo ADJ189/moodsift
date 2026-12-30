@@ -16,8 +16,10 @@ import {
   isWatched,
   markWatched,
   recordRating,
+  toggleWatched,
 } from '../../src/lib/profile.ts';
 import {
+  blendV3Score,
   calibrateMatchV3,
   computeAdaptiveBlendWeight,
   cosineBatchTs,
@@ -185,6 +187,21 @@ test('watched[], half-star ratings, metadata enrichment, and clearRating persist
   clearRating(a);
   assert.equal(isWatched(a), true, 'clearing rating keeps watched status intact');
 
+  // Re-rate with sparse metadata: existing keywords/peopleIds must be preserved.
+  recordRating(a, 5, 'result');
+  recordRating(makeItem({ id: 42, title: 'Arrival', overview: '' }), 3.5, 'search');
+  const arrivalAfter = getProfileCatalogItems().find((p) => p.id === 42);
+  assert.ok(arrivalAfter?.keywords?.includes('first contact'));
+  assert.ok(arrivalAfter?.peopleIds?.includes(999));
+
+  // toggleWatched must refuse to unmark a rated title and report true truthfully.
+  assert.equal(toggleWatched(a), true);
+  assert.equal(isWatched(a), true);
+
+  // blendV3Score allows unbounded z-scores when clampSim=false while clamping raw cosines.
+  assert.equal(blendV3Score(0, 2.5, 0.5, false), 1.25);
+  assert.equal(blendV3Score(0, 2.5, 0.5, true), 0.5);
+
   eraseTasteMemory();
   assert.equal(getWatchedKeys().length, 0);
 });
@@ -297,11 +314,19 @@ test('impression fatigue penalty gently lowers repeatedly shown unclicked items'
     makeItem({ id: 1, title: 'Fresh Pick', voteAverage: 7.5 }) as unknown as RichCatalogItem,
     makeItem({ id: 2, title: 'Shown Often', voteAverage: 7.5 }) as unknown as RichCatalogItem,
   ];
-  const out = rankCandidatesV2(pool, {
+  const control = rankCandidatesV2(pool, {
     quiz: { mood: 'scifi', era: 'any' },
     ratings: [],
     explorationCount: 0,
-    shownCounts: { 'movie:2': 4 },
   });
-  assert.equal(out[0]!.key, 'movie:1');
+  const fatigued = rankCandidatesV2(pool, {
+    quiz: { mood: 'scifi', era: 'any' },
+    ratings: [],
+    explorationCount: 0,
+    shownCounts: { 'movie:1': 4 },
+  });
+  const controlItem1 = control.find((x) => x.key === 'movie:1')!;
+  const fatiguedItem1 = fatigued.find((x) => x.key === 'movie:1')!;
+  assert.equal(fatigued[0]!.key, 'movie:2');
+  assert.ok(fatiguedItem1.rawScore < controlItem1.rawScore);
 });
