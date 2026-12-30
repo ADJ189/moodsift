@@ -24,7 +24,13 @@ import {
   rocchioCentroidWasm,
   zscoreBatchWasm,
 } from '../wasm/coreBridge.ts';
-import { getCachedEmbedding, getEmbeddingCacheGeneration, setCachedEmbedding } from './embedding-cache.ts';
+import {
+  fingerprintEmbeddingText,
+  getCachedEmbedding,
+  getEmbeddingCacheEpoch,
+  getEmbeddingCacheGeneration,
+  setCachedEmbedding,
+} from './embedding-cache.ts';
 import type { EmbedResponse } from './embedding-worker.ts';
 import {
   blendV3Score,
@@ -89,7 +95,7 @@ export interface EmbedBatchResult {
 
 export interface V3ClientDeps {
   getMode?: () => string;
-  readCache?: (key: string) => Promise<Float32Array | null>;
+  readCache?: (key: string, textFingerprint?: string) => Promise<Float32Array | null>;
   writeCache?: (key: string, vec: Float32Array) => Promise<void>;
   embedTexts?: (texts: readonly string[], signal?: AbortSignal) => Promise<Float32Array[] | EmbedBatchResult | null>;
   cosineBatch?: (nItems: number, dims: number, matrix: Float64Array, query: Float64Array) => Promise<Float64Array>;
@@ -494,280 +500,337 @@ export async function runV3ShadowEvaluation(
   }
 ): Promise<V3ShadowSummary | null> {
   const deps = opts?.deps;
-  const mode = deps?.getMode ? deps.getMode() : getAiMode();
-  if (mode === 'lightweight') {
+  const getModeFn = deps?.getMode ?? getAiMode;
+  if (getModeFn() === 'lightweight') {
     updateTasteDiagnostics({ state: 'disabled', fallbackReason: 'lightweight' });
     return null;
   }
-  if (opts?.signal?.aborted) return null;
-  if (ratings.length < 4 || candidates.length === 0) {
-    updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
-    return null;
-  }
+  const { signal: activeSignal, cleanup: cleanupSignal } = combineSignals(opts?.signal, modeAbort.signal);
+  const isCancelled = () => activeSignal.aborted || getModeFn() === 'lightweight';
 
-  const getModeFn = deps?.getMode ?? getAiMode;
-  const readCache = deps?.readCache ?? getCachedEmbedding;
-  const customWriteCache = deps?.writeCache;
-  const cacheGen = getEmbeddingCacheGeneration();
-  const embedTexts = deps?.embedTexts ?? ((texts: readonly string[], signal?: AbortSignal) => defaultEmbedTexts(texts, signal, getModeFn));
-  const cosineBatch = deps?.cosineBatch ?? cosineBatchWasm;
-  const nowMs = opts?.nowMs ?? Date.now();
-  const v3Opts = opts?.v3Options ?? {};
-  const norm = v3Opts.normalization ?? 'zscore';
-  const template = v3Opts.template ?? 'full';
-
-  // Prioritize profileCatalog items FIRST so the profile vector is never starved!
-  const profileItems = (opts?.profileCatalog ?? []) as readonly RichCatalogItem[];
-  const ratedKeySet = new Set(ratings.map((r) => r.key));
-  const prioritizedProfile = profileItems.filter((p) => ratedKeySet.has(keyOf(p))).slice(0, MAX_PROFILE_PER_CALL);
-  const limitedCandidates = candidates.slice(0, MAX_CANDIDATES_PER_CALL);
-
-  const uniqueItems = new Map<string, CatalogItem | RichCatalogItem>();
-  for (const p of prioritizedProfile) uniqueItems.set(keyOf(p), p);
-  for (const c of limitedCandidates) {
-    const k = keyOf(c);
-    if (!uniqueItems.has(k)) uniqueItems.set(k, c);
-  }
-  const toProcess = [...uniqueItems.values()];
-
-  const vectorsByKey = new Map<string, Float32Array>();
-  const missing: (CatalogItem | RichCatalogItem)[] = [];
-  let cachedCount = 0;
-
-  for (const item of toProcess) {
-    if (opts?.signal?.aborted) return null;
-    const key = keyOf(item);
-    const cached = await readCache(key);
-    if (cached && cached.length === EMBEDDING_MODEL.dims) {
-      vectorsByKey.set(key, cached);
-      cachedCount += 1;
-    } else {
-      missing.push(item);
+  try {
+    if (isCancelled()) return null;
+    if (ratings.length < 4 || candidates.length === 0) {
+      updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
+      return null;
     }
-  }
 
-  let computedCount = 0;
-  let activeBackend: V3BackendKind = lastBackend;
-  let activeShaderF16 = lastShaderF16;
+    const readCache = deps?.readCache ?? getCachedEmbedding;
+    const customWriteCache = deps?.writeCache;
+    const cacheGen = getEmbeddingCacheGeneration();
+    const cacheEpoch = customWriteCache ? undefined : await getEmbeddingCacheEpoch();
+    if (isCancelled()) return null;
 
-  if (missing.length > 0 && !opts?.signal?.aborted) {
-    updateTasteDiagnostics({ state: 'embedding' });
-    const texts = missing.map((item) => buildEmbeddingText(toSourceItem(item), 600, template));
-    const rawResp = await embedTexts(texts, opts?.signal);
-    const vectors = Array.isArray(rawResp) ? rawResp : rawResp?.vectors ?? null;
-    if (rawResp && !Array.isArray(rawResp)) {
-      activeBackend = rawResp.backend;
-      activeShaderF16 = rawResp.shaderF16;
+    const embedTexts = deps?.embedTexts ?? ((texts: readonly string[], signal?: AbortSignal) => defaultEmbedTexts(texts, signal, getModeFn));
+    const cosineBatch = deps?.cosineBatch ?? cosineBatchWasm;
+    const nowMs = opts?.nowMs ?? Date.now();
+    const v3Opts = opts?.v3Options ?? {};
+    const norm = v3Opts.normalization ?? 'zscore';
+    const template = v3Opts.template ?? 'full';
+
+    // Prioritize profileCatalog items by recency (then higher rating, then key)
+    // so recent positive feedback is never starved by older history rows.
+    const profileItems = (opts?.profileCatalog ?? []) as readonly RichCatalogItem[];
+    const ratingByKey = new Map<string, RatingSignal>();
+    for (const r of ratings) {
+      const prev = ratingByKey.get(r.key);
+      if (!prev) {
+        ratingByKey.set(r.key, r);
+        continue;
+      }
+      const prevTs = typeof prev.timestampMs === 'number' && Number.isFinite(prev.timestampMs) ? prev.timestampMs : -Infinity;
+      const nextTs = typeof r.timestampMs === 'number' && Number.isFinite(r.timestampMs) ? r.timestampMs : -Infinity;
+      if (nextTs > prevTs || (nextTs === prevTs && r.value > prev.value)) {
+        ratingByKey.set(r.key, r);
+      }
     }
-    if (!vectors || vectors.length !== missing.length || opts?.signal?.aborted) {
+    const prioritizedProfile = profileItems
+      .filter((p) => ratingByKey.has(keyOf(p)))
+      .sort((a, b) => {
+        const ka = keyOf(a);
+        const kb = keyOf(b);
+        const ra = ratingByKey.get(ka)!;
+        const rb = ratingByKey.get(kb)!;
+        const ta = typeof ra.timestampMs === 'number' && Number.isFinite(ra.timestampMs) ? ra.timestampMs : -Infinity;
+        const tb = typeof rb.timestampMs === 'number' && Number.isFinite(rb.timestampMs) ? rb.timestampMs : -Infinity;
+        if (ta !== tb) return tb - ta;
+        if (ra.value !== rb.value) return rb.value - ra.value;
+        return ka.localeCompare(kb);
+      })
+      .slice(0, MAX_PROFILE_PER_CALL);
+    const limitedCandidates = candidates.slice(0, MAX_CANDIDATES_PER_CALL);
+
+    const uniqueItems = new Map<string, CatalogItem | RichCatalogItem>();
+    for (const p of prioritizedProfile) uniqueItems.set(keyOf(p), p);
+    for (const c of limitedCandidates) {
+      const k = keyOf(c);
+      if (!uniqueItems.has(k)) uniqueItems.set(k, c);
+    }
+    const toProcess = [...uniqueItems.values()];
+
+    const vectorsByKey = new Map<string, Float32Array>();
+    const missing: { item: CatalogItem | RichCatalogItem; text: string; fingerprint: string }[] = [];
+    let cachedCount = 0;
+
+    for (const item of toProcess) {
+      if (isCancelled()) return null;
+      const key = keyOf(item);
+      const text = buildEmbeddingText(toSourceItem(item), 600, template);
+      const fingerprint = fingerprintEmbeddingText(text, template);
+      const cached = await readCache(key, fingerprint);
+      if (isCancelled()) return null;
+      if (cached && cached.length === EMBEDDING_MODEL.dims) {
+        vectorsByKey.set(key, cached);
+        cachedCount += 1;
+      } else {
+        missing.push({ item, text, fingerprint });
+      }
+    }
+
+    let computedCount = 0;
+    let activeBackend: V3BackendKind = lastBackend;
+    let activeShaderF16 = lastShaderF16;
+
+    if (missing.length > 0 && !isCancelled()) {
+      updateTasteDiagnostics({ state: 'embedding' });
+      const texts = missing.map((entry) => entry.text);
+      const rawResp = await embedTexts(texts, activeSignal);
+      if (isCancelled()) return null;
+      const vectors = Array.isArray(rawResp) ? rawResp : rawResp?.vectors ?? null;
+      if (rawResp && !Array.isArray(rawResp)) {
+        activeBackend = rawResp.backend;
+        activeShaderF16 = rawResp.shaderF16;
+      }
+      if (!vectors || vectors.length !== missing.length) {
+        updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'model-unavailable' });
+        return null;
+      }
+      for (let i = 0; i < missing.length; i++) {
+        if (isCancelled()) return null;
+        const vec = vectors[i];
+        if (!vec || vec.length !== EMBEDDING_MODEL.dims) continue;
+        const entry = missing[i]!;
+        const key = keyOf(entry.item);
+        vectorsByKey.set(key, vec);
+        computedCount += 1;
+        if (getEmbeddingCacheGeneration() === cacheGen) {
+          if (customWriteCache) await customWriteCache(key, vec);
+          else {
+            await setCachedEmbedding(key, vec, {
+              expectedEpoch: cacheEpoch,
+              expectedGeneration: cacheGen,
+              textFingerprint: entry.fingerprint,
+            });
+          }
+          if (isCancelled()) return null;
+        }
+      }
+    }
+
+    if (isCancelled()) return null;
+    if (vectorsByKey.size < 4) {
       updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'model-unavailable' });
       return null;
     }
-    for (let i = 0; i < missing.length; i++) {
-      const vec = vectors[i];
-      if (!vec || vec.length !== EMBEDDING_MODEL.dims) continue;
-      const key = keyOf(missing[i]!);
-      vectorsByKey.set(key, vec);
-      computedCount += 1;
-      if (getEmbeddingCacheGeneration() === cacheGen) {
-        if (customWriteCache) await customWriteCache(key, vec);
-        else await setCachedEmbedding(key, vec, cacheGen);
+
+    const genresByKey = new Map<string, readonly string[]>();
+    for (const [k, item] of uniqueItems) genresByKey.set(k, item.genres);
+    const adaptiveWeight =
+      v3Opts.adaptiveBlend === false
+        ? (v3Opts.weight ?? 0.25)
+        : computeAdaptiveBlendWeight(ratings, genresByKey);
+
+    const profileMatchedRatings = ratings.filter((r) => uniqueItems.has(r.key)).length;
+    const profileEmbeddedCount = ratings.filter((r) => vectorsByKey.has(r.key)).length;
+
+    const richCandidates = limitedCandidates as readonly RichCatalogItem[];
+    const k = Math.min(10, Math.max(1, opts?.sliceSize ?? 10));
+    const { v1Holdout, v2Holdout, v3Holdout, v3BeatsV2, meetsPromotionGate } = evaluateV3Shadow(
+      richCandidates,
+      vectorsByKey,
+      ratings,
+      quiz,
+      k,
+      adaptiveWeight,
+      { profileCatalog: profileItems, v3Options: { ...v3Opts, normalization: norm }, nowMs }
+    );
+    if (isCancelled()) return null;
+
+    // Build live active Taste v3 ranking via Rust/WASM ABI v5 kernels
+    const dims = EMBEDDING_MODEL.dims;
+    const v2Base = rankCandidatesV2(richCandidates, {
+      quiz,
+      ratings: [...ratings],
+      profileCatalog: profileItems,
+      watchedKeys: opts?.watchedKeys,
+      dismissedKeys: opts?.dismissedKeys,
+      shownCounts: opts?.shownCounts,
+      explorationCount: 0,
+      sliceSize: Math.max(24, richCandidates.length),
+      nowMs,
+      disableMmr: v3Opts.disableMmr,
+    });
+
+    const likedItems: RatedEmbedding[] = [];
+    const trainVecs: Float32Array[] = [];
+    const posW: number[] = [];
+    const negW: number[] = [];
+    const likedVecs: Float32Array[] = [];
+    const likedW: number[] = [];
+
+    for (const r of ratings) {
+      const vec = vectorsByKey.get(r.key);
+      const item = uniqueItems.get(r.key);
+      if (!vec || !item) continue;
+      const ageMs = r.timestampMs && Number.isFinite(r.timestampMs) ? Math.max(0, nowMs - r.timestampMs) : 0;
+      const decay = Math.pow(0.5, ageMs / HALF_LIFE_MS);
+      const srcW = r.source && r.source !== 'in-app' ? 0.7 : 1.0;
+      const p = r.value >= 3.5 ? ((r.value - 2.5) / 2.5) * srcW * decay : 0;
+      const n = r.value <= 2.5 ? ((3.0 - r.value) / 2.0) * srcW * decay : 0;
+      trainVecs.push(vec);
+      posW.push(p);
+      negW.push(n);
+      if (p > 0) {
+        likedVecs.push(vec);
+        likedW.push(p);
+        likedItems.push({ key: r.key, title: item.title, rating: r.value, vector: vec });
       }
     }
-  }
 
-  if (opts?.signal?.aborted || vectorsByKey.size < 4) {
-    updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'model-unavailable' });
-    return null;
-  }
+    let blendedTopKeys: string[] = [];
+    const sampleReasons: Record<string, string[]> = {};
+    let v3ScoredItems: ScoredItem[] | undefined;
 
-  const genresByKey = new Map<string, readonly string[]>();
-  for (const [k, item] of uniqueItems) genresByKey.set(k, item.genres);
-  const adaptiveWeight =
-    v3Opts.adaptiveBlend === false
-      ? (v3Opts.weight ?? 0.25)
-      : computeAdaptiveBlendWeight(ratings, genresByKey);
+    if (likedVecs.length > 0 && v2Base.length > 0) {
+      const tMatrix = new Float64Array(trainVecs.length * dims);
+      for (let i = 0; i < trainVecs.length; i++) tMatrix.set(trainVecs[i]!, i * dims);
+      const centroid = await rocchioCentroidWasm(
+        trainVecs.length,
+        dims,
+        tMatrix,
+        Float64Array.from(posW),
+        Float64Array.from(negW),
+        v3Opts.negWeight ?? 0.45
+      );
+      if (isCancelled()) return null;
 
-  const profileMatchedRatings = ratings.filter((r) => uniqueItems.has(r.key)).length;
-  const profileEmbeddedCount = ratings.filter((r) => vectorsByKey.has(r.key)).length;
+      const candMatrix = new Float64Array(v2Base.length * dims);
+      for (let i = 0; i < v2Base.length; i++) {
+        const vec = vectorsByKey.get(v2Base[i]!.key);
+        if (vec) candMatrix.set(vec, i * dims);
+      }
 
-  const richCandidates = limitedCandidates as readonly RichCatalogItem[];
-  const k = Math.min(10, Math.max(1, opts?.sliceSize ?? 10));
-  const { v1Holdout, v2Holdout, v3Holdout, v3BeatsV2, meetsPromotionGate } = evaluateV3Shadow(
-    richCandidates,
-    vectorsByKey,
-    ratings,
-    quiz,
-    k,
-    adaptiveWeight,
-    { profileCatalog: profileItems, v3Options: { ...v3Opts, normalization: norm }, nowMs }
-  );
+      const centroidSims = await cosineBatch(v2Base.length, dims, candMatrix, centroid);
+      if (isCancelled()) return null;
+      const lMatrix = new Float64Array(likedVecs.length * dims);
+      for (let i = 0; i < likedVecs.length; i++) lMatrix.set(likedVecs[i]!, i * dims);
+      const localSims = await multiInterestMaxSimWasm(
+        v2Base.length,
+        likedVecs.length,
+        dims,
+        candMatrix,
+        lMatrix,
+        Float64Array.from(likedW),
+        v3Opts.multiInterestTopK ?? 3
+      );
+      if (isCancelled()) return null;
 
-  // Build live active Taste v3 ranking via Rust/WASM ABI v5 kernels
-  const dims = EMBEDDING_MODEL.dims;
-  const v2Base = rankCandidatesV2(richCandidates, {
-    quiz,
-    ratings: [...ratings],
-    profileCatalog: profileItems,
-    watchedKeys: opts?.watchedKeys,
-    dismissedKeys: opts?.dismissedKeys,
-    shownCounts: opts?.shownCounts,
-    explorationCount: 0,
-    sliceSize: Math.max(24, richCandidates.length),
-    nowMs,
-    disableMmr: v3Opts.disableMmr,
-  });
+      const combinedSims = new Float64Array(v2Base.length);
+      for (let i = 0; i < v2Base.length; i++) {
+        combinedSims[i] = vectorsByKey.has(v2Base[i]!.key)
+          ? 0.65 * (centroidSims[i] ?? 0) + 0.35 * (localSims[i] ?? 0)
+          : 0;
+      }
 
-  const likedItems: RatedEmbedding[] = [];
-  const trainVecs: Float32Array[] = [];
-  const posW: number[] = [];
-  const negW: number[] = [];
-  const likedVecs: Float32Array[] = [];
-  const likedW: number[] = [];
+      const v2Raw = Float64Array.from(v2Base.map((x) => x.rawScore));
+      const v2Norm = norm === 'zscore'
+        ? await zscoreBatchWasm(v2Raw)
+        : norm === 'rank'
+          ? await rankNormBatchWasm(v2Raw)
+          : v2Raw;
+      if (isCancelled()) return null;
+      const sNorm = norm === 'zscore'
+        ? await zscoreBatchWasm(combinedSims)
+        : norm === 'rank'
+          ? await rankNormBatchWasm(combinedSims)
+          : combinedSims;
+      if (isCancelled()) return null;
 
-  for (const r of ratings) {
-    const vec = vectorsByKey.get(r.key);
-    const item = uniqueItems.get(r.key);
-    if (!vec || !item) continue;
-    const ageMs = r.timestampMs && Number.isFinite(r.timestampMs) ? Math.max(0, nowMs - r.timestampMs) : 0;
-    const decay = Math.pow(0.5, ageMs / HALF_LIFE_MS);
-    const srcW = r.source && r.source !== 'in-app' ? 0.7 : 1.0;
-    const p = r.value >= 3.5 ? ((r.value - 2.5) / 2.5) * srcW * decay : 0;
-    const n = r.value <= 2.5 ? ((3.0 - r.value) / 2.0) * srcW * decay : 0;
-    trainVecs.push(vec);
-    posW.push(p);
-    negW.push(n);
-    if (p > 0) {
-      likedVecs.push(vec);
-      likedW.push(p);
-      likedItems.push({ key: r.key, title: item.title, rating: r.value, vector: vec });
-    }
-  }
+      const blendedScores = new Float64Array(v2Base.length);
+      for (let i = 0; i < v2Base.length; i++) {
+        blendedScores[i] = vectorsByKey.has(v2Base[i]!.key)
+          ? blendV3Score(v2Norm[i] ?? 0, sNorm[i] ?? 0, adaptiveWeight, norm !== 'zscore')
+          : v2Norm[i] ?? 0;
+      }
 
-  let blendedTopKeys: string[] = [];
-  const sampleReasons: Record<string, string[]> = {};
-  let v3ScoredItems: ScoredItem[] | undefined;
+      const order = v3Opts.disableMmr
+        ? Uint32Array.from(
+            Array.from({ length: v2Base.length }, (_, i) => i).sort((a, b) => (blendedScores[b] ?? 0) - (blendedScores[a] ?? 0))
+          )
+        : await mmrSelectWasm(v2Base.length, dims, blendedScores, candMatrix, 0.85, Math.min(24, v2Base.length));
+      if (isCancelled()) return null;
 
-  if (likedVecs.length > 0 && v2Base.length > 0) {
-    const tMatrix = new Float64Array(trainVecs.length * dims);
-    for (let i = 0; i < trainVecs.length; i++) tMatrix.set(trainVecs[i]!, i * dims);
-    const centroid = await rocchioCentroidWasm(
-      trainVecs.length,
-      dims,
-      tMatrix,
-      Float64Array.from(posW),
-      Float64Array.from(negW),
-      v3Opts.negWeight ?? 0.45
-    );
+      const finalOrder = [...order];
+      blendedTopKeys = finalOrder.slice(0, k).map((idx) => v2Base[idx]!.key);
 
-    const candMatrix = new Float64Array(v2Base.length * dims);
-    for (let i = 0; i < v2Base.length; i++) {
-      const vec = vectorsByKey.get(v2Base[i]!.key);
-      if (vec) candMatrix.set(vec, i * dims);
-    }
-
-    const centroidSims = await cosineBatch(v2Base.length, dims, candMatrix, centroid);
-    const lMatrix = new Float64Array(likedVecs.length * dims);
-    for (let i = 0; i < likedVecs.length; i++) lMatrix.set(likedVecs[i]!, i * dims);
-    const localSims = await multiInterestMaxSimWasm(
-      v2Base.length,
-      likedVecs.length,
-      dims,
-      candMatrix,
-      lMatrix,
-      Float64Array.from(likedW),
-      v3Opts.multiInterestTopK ?? 3
-    );
-
-    const combinedSims = new Float64Array(v2Base.length);
-    for (let i = 0; i < v2Base.length; i++) {
-      combinedSims[i] = vectorsByKey.has(v2Base[i]!.key)
-        ? 0.65 * (centroidSims[i] ?? 0) + 0.35 * (localSims[i] ?? 0)
-        : 0;
+      v3ScoredItems = finalOrder.map((idx, rankIdx) => {
+        const base = v2Base[idx]!;
+        const score = blendedScores[idx] ?? base.rawScore;
+        const matchPct = calibrateMatchV3(score, norm);
+        const vec = vectorsByKey.get(base.key);
+        const extraReasons = vec ? explainNearestLiked(vec, likedItems, 2) : [];
+        if (extraReasons.length > 0 && rankIdx < 8) sampleReasons[base.key] = extraReasons;
+        const converted = v2ToScoredItem(base, rankIdx, finalOrder.length);
+        return {
+          ...converted,
+          matchPct,
+          score,
+          fit: (matchPct >= 74 ? 'strong' : matchPct >= 54 ? 'good' : 'stretch') as ScoredItem['fit'],
+          reasons: [...extraReasons, ...converted.reasons].slice(0, 3),
+        };
+      });
     }
 
-    const v2Raw = Float64Array.from(v2Base.map((x) => x.rawScore));
-    const v2Norm = norm === 'zscore'
-      ? await zscoreBatchWasm(v2Raw)
-      : norm === 'rank'
-        ? await rankNormBatchWasm(v2Raw)
-        : v2Raw;
-    const sNorm = norm === 'zscore'
-      ? await zscoreBatchWasm(combinedSims)
-      : norm === 'rank'
-        ? await rankNormBatchWasm(combinedSims)
-        : combinedSims;
+    if (isCancelled()) return null;
+    const ild = intraListDiversity(blendedTopKeys, vectorsByKey);
+    const summary: V3ShadowSummary = {
+      modelRevision: EMBEDDING_MODEL.revision,
+      textVersion: EMBEDDING_TEXT_VERSION,
+      backend: activeBackend,
+      shaderF16: activeShaderF16,
+      normalization: norm,
+      adaptiveWeight: Number(adaptiveWeight.toFixed(4)),
+      evaluatedRatings: v3Holdout.evaluatedRatings,
+      profileTotalRatings: ratings.length,
+      profileMatchedRatings,
+      profileEmbeddedCount,
+      v1Holdout,
+      v2Holdout,
+      v3Holdout,
+      v3BeatsV2,
+      meetsPromotionGate,
+      ild: Number(ild.toFixed(4)),
+      blendedTopKeys,
+      sampleReasons,
+      cachedCount,
+      computedCount,
+      fallbackReason: null,
+      timestampMs: Date.now(),
+      v3ScoredItems,
+    };
 
-    const blendedScores = new Float64Array(v2Base.length);
-    for (let i = 0; i < v2Base.length; i++) {
-      blendedScores[i] = vectorsByKey.has(v2Base[i]!.key)
-        ? blendV3Score(v2Norm[i] ?? 0, sNorm[i] ?? 0, adaptiveWeight, norm !== 'zscore')
-        : v2Norm[i] ?? 0;
-    }
-
-    const order = v3Opts.disableMmr
-      ? Uint32Array.from(
-          Array.from({ length: v2Base.length }, (_, i) => i).sort((a, b) => (blendedScores[b] ?? 0) - (blendedScores[a] ?? 0))
-        )
-      : await mmrSelectWasm(v2Base.length, dims, blendedScores, candMatrix, 0.85, Math.min(24, v2Base.length));
-
-    const finalOrder = [...order];
-    blendedTopKeys = finalOrder.slice(0, k).map((idx) => v2Base[idx]!.key);
-
-    v3ScoredItems = finalOrder.map((idx, rankIdx) => {
-      const base = v2Base[idx]!;
-      const score = blendedScores[idx] ?? base.rawScore;
-      const matchPct = calibrateMatchV3(score, norm);
-      const vec = vectorsByKey.get(base.key);
-      const extraReasons = vec ? explainNearestLiked(vec, likedItems, 2) : [];
-      if (extraReasons.length > 0 && rankIdx < 8) sampleReasons[base.key] = extraReasons;
-      const converted = v2ToScoredItem(base, rankIdx, finalOrder.length);
-      return {
-        ...converted,
-        matchPct,
-        score,
-        fit: (matchPct >= 74 ? 'strong' : matchPct >= 54 ? 'good' : 'stretch') as ScoredItem['fit'],
-        reasons: [...extraReasons, ...converted.reasons].slice(0, 3),
-      };
+    updateTasteDiagnostics({
+      state: 'ready',
+      backend: activeBackend,
+      shaderF16: activeShaderF16,
+      fallbackReason: null,
+      lastSummary: summary,
     });
+
+    return summary;
+  } finally {
+    cleanupSignal();
   }
-
-  const ild = intraListDiversity(blendedTopKeys, vectorsByKey);
-  const summary: V3ShadowSummary = {
-    modelRevision: EMBEDDING_MODEL.revision,
-    textVersion: EMBEDDING_TEXT_VERSION,
-    backend: activeBackend,
-    shaderF16: activeShaderF16,
-    normalization: norm,
-    adaptiveWeight: Number(adaptiveWeight.toFixed(4)),
-    evaluatedRatings: v3Holdout.evaluatedRatings,
-    profileTotalRatings: ratings.length,
-    profileMatchedRatings,
-    profileEmbeddedCount,
-    v1Holdout,
-    v2Holdout,
-    v3Holdout,
-    v3BeatsV2,
-    meetsPromotionGate,
-    ild: Number(ild.toFixed(4)),
-    blendedTopKeys,
-    sampleReasons,
-    cachedCount,
-    computedCount,
-    fallbackReason: null,
-    timestampMs: Date.now(),
-    v3ScoredItems,
-  };
-
-  updateTasteDiagnostics({
-    state: 'ready',
-    backend: activeBackend,
-    shaderF16: activeShaderF16,
-    fallbackReason: null,
-    lastSummary: summary,
-  });
-
-  return summary;
 }
 
 /** Privacy-safe JSON export containing aggregate evaluation metrics only
