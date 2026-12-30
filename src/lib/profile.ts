@@ -16,24 +16,43 @@
 //      very first batch is already informed by everything they've told
 //      the app before, not a cold start every time.
 
+import type { RichCatalogItem } from './taste/spec.ts';
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
-import { safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
+import { listKeysWithPrefix, safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
 import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
 import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key.ts';
+import { clearEmbeddingCache } from './taste/embedding-cache.ts';
 
 /** Anything with a TMDB id + media type identifies a title. */
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
 
-// Storage keys. v2 holds the versioned profile record (profile-codec.ts:
-// plain JSON v3 writes with legacy LZ-String v2 dual-read);
-// v1 is the legacy plain-JSON profile, read once for migration and removed
-// only after the v2 copy has been written, read back and verified.
+// Storage keys. v2 holds the versioned plain-JSON v3 profile record (profile-codec.ts).
+// KEY_V1 is retained solely so explicit erase removes any leftover legacy record.
 const KEY_V1 = 'cinematch.profile.v1';
 const KEY_V2 = 'cinematch.profile.v2';
 /** An unreadable v2 record is copied here before anything overwrites it. */
 const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
 const KEY_MEMORY = 'cinematch.taste-memory:v1';
 const MAX_HISTORY = 1000; // oldest entries drop off past this — plenty for scoring, bounded for storage
+const MAX_WATCHED = 1500;
+const MAX_OVERVIEW_CHARS = 600;
+const MAX_KEYWORDS = 12;
+const MAX_PEOPLE_IDS = 8;
+
+const sanitizeNumList = (v: unknown, max: number): number[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out = [...new Set(v.filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0))].slice(0, max);
+  return out.length > 0 ? out : undefined;
+};
+
+const sanitizeStrList = (v: unknown, max: number): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out = [...new Set(v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((s) => s.trim().slice(0, 48)))].slice(0, max);
+  return out.length > 0 ? out : undefined;
+};
+
+const isValidRating = (r: number): r is RatingValue =>
+  Number.isFinite(r) && r >= 0.5 && r <= 5 && Math.abs(Math.round(r * 2) - r * 2) < 1e-6;
 
 /** Where an imported rating came from. Imports without this field predate it and are Letterboxd. */
 export type ImportProvider = 'letterboxd-csv' | 'imdb-csv';
@@ -55,6 +74,7 @@ export interface HistoryEntry {
   /** Exact 0.5-5 rating when it came from an import (rating is its rounded 1-5 form). */
   stars?: number;
   ratedAt: number;
+  watchedAt?: number;
   source: 'calibration' | 'result' | 'search' | 'import';
   /** Imports only: which file format produced this rating. */
   provider?: ImportProvider;
@@ -62,6 +82,32 @@ export interface HistoryEntry {
   rawRating?: number;
   /** …and that source's scale maximum, so an export or audit never has to guess. */
   ratingScaleMax?: 5 | 10;
+  /** Optional bounded semantic metadata for Taste v2/v3 profile catalogs. */
+  genreIds?: number[];
+  overview?: string;
+  keywords?: string[];
+  voteCount?: number;
+  peopleIds?: number[];
+}
+
+export interface WatchedEntry {
+  id: number;
+  tmdbType: 'movie' | 'tv';
+  title: string;
+  year: number;
+  posterPath: string | null;
+  genres: Genre[];
+  vibe: Vibe[];
+  language: string;
+  era: Era;
+  watchedAt: number;
+  voteAverage?: number;
+  popularity?: number;
+  genreIds?: number[];
+  overview?: string;
+  keywords?: string[];
+  voteCount?: number;
+  peopleIds?: number[];
 }
 
 export interface WatchlistEntry {
@@ -86,6 +132,7 @@ export interface LocalProfile {
   lastVisitAt: number;
   history: HistoryEntry[];
   watchlist: WatchlistEntry[];
+  watched?: WatchedEntry[];
   dismissedKeys?: string[];
 }
 
@@ -135,31 +182,102 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
 
-/** Rebuilds a stored rating with bounded/defaulted fields and recognized import
- * metadata; returns null for an invalid id, media type or integer 1–5 rating. */
-function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
-  if (!isObj(raw)) return null;
+type RichMetaFields = {
+  genreIds?: number[];
+  overview?: string;
+  keywords?: string[];
+  voteCount?: number;
+  peopleIds?: number[];
+};
+
+const normalizeOverview = (v: unknown): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS);
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
+const sanitizeRichMeta = (raw: {
+  overview?: unknown;
+  genreIds?: unknown;
+  keywords?: unknown;
+  peopleIds?: unknown;
+  voteCount?: unknown;
+}): RichMetaFields => {
+  const overview = normalizeOverview(raw.overview);
+  const genreIds = sanitizeNumList(raw.genreIds, 10);
+  const keywords = sanitizeStrList(raw.keywords, MAX_KEYWORDS);
+  const peopleIds = sanitizeNumList(raw.peopleIds, MAX_PEOPLE_IDS);
+  const voteCount =
+    typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) && raw.voteCount > 0
+      ? Math.trunc(raw.voteCount)
+      : undefined;
+  return {
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(voteCount !== undefined ? { voteCount } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
+  };
+};
+
+const mergeRichMeta = (base: RichMetaFields, incoming: RichMetaFields): RichMetaFields => {
+  const out: RichMetaFields = { ...base };
+  if (incoming.genreIds && incoming.genreIds.length > 0) out.genreIds = incoming.genreIds;
+  if (incoming.overview) out.overview = incoming.overview;
+  if (incoming.keywords && incoming.keywords.length > 0) out.keywords = incoming.keywords;
+  if (incoming.peopleIds && incoming.peopleIds.length > 0) out.peopleIds = incoming.peopleIds;
+  if (incoming.voteCount !== undefined) out.voteCount = incoming.voteCount;
+  return out;
+};
+
+const applyMetaBackfill = (row: RichMetaFields, meta: RichMetaFields): boolean => {
+  let changed = false;
+  if (meta.overview && !row.overview) { row.overview = meta.overview; changed = true; }
+  if (meta.keywords && (!row.keywords || row.keywords.length === 0)) { row.keywords = meta.keywords; changed = true; }
+  if (meta.genreIds && (!row.genreIds || row.genreIds.length === 0)) { row.genreIds = meta.genreIds; changed = true; }
+  if (meta.peopleIds && (!row.peopleIds || row.peopleIds.length === 0)) { row.peopleIds = meta.peopleIds; changed = true; }
+  if (meta.voteCount !== undefined && !row.voteCount) { row.voteCount = meta.voteCount; changed = true; }
+  return changed;
+};
+
+const filterAllowed = (v: unknown, allowed: Set<string>): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
+
+function sanitizeBaseEntry(raw: Record<string, unknown>) {
   const id = num(raw.id, -1);
-  const rating = num(raw.rating, 0);
-  const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType || !Number.isInteger(rating) || rating < 1 || rating > 5) return null;
-  const list = (v: unknown, allowed: Set<string>) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
+  const tmdbType: 'movie' | 'tv' | null = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
+  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
   return {
     id,
     tmdbType,
     title: str(raw.title, 'Untitled').slice(0, 200),
     year: num(raw.year),
     posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
-    genres: list(raw.genres, GENRE_VALUES) as Genre[],
-    vibe: list(raw.vibe, VIBE_VALUES) as Vibe[],
+    genres: filterAllowed(raw.genres, GENRE_VALUES) as Genre[],
+    vibe: filterAllowed(raw.vibe, VIBE_VALUES) as Vibe[],
     language: str(raw.language, 'en').slice(0, 8),
     era: (ERA_VALUES.has(str(raw.era)) ? raw.era : 'any') as Era,
+    ...sanitizeRichMeta(raw),
+  };
+}
+
+/** Rebuilds a stored rating with bounded/defaulted fields and recognized import
+ * metadata; returns null for an invalid id, media type or half-star 0.5–5 rating. */
+function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
+  if (!isObj(raw)) return null;
+  const rating = num(raw.rating, 0);
+  if (!isValidRating(rating)) return null;
+  const base = sanitizeBaseEntry(raw);
+  if (!base) return null;
+  const watchedAt = typeof raw.watchedAt === 'number' && Number.isFinite(raw.watchedAt) ? raw.watchedAt : undefined;
+  return {
+    ...base,
     voteAverage: num(raw.voteAverage),
     popularity: num(raw.popularity),
     rating: rating as RatingValue,
     stars: typeof raw.stars === 'number' && raw.stars >= 0.5 && raw.stars <= 5 ? raw.stars : undefined,
     ratedAt: num(raw.ratedAt, Date.now()),
+    ...(watchedAt !== undefined ? { watchedAt } : {}),
     source:
       raw.source === 'calibration'
         ? 'calibration'
@@ -171,6 +289,18 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
+  };
+}
+
+function sanitizeWatchedEntry(raw: unknown): WatchedEntry | null {
+  if (!isObj(raw)) return null;
+  const base = sanitizeBaseEntry(raw);
+  if (!base) return null;
+  return {
+    ...base,
+    watchedAt: num(raw.watchedAt, Date.now()),
+    ...(typeof raw.voteAverage === 'number' && Number.isFinite(raw.voteAverage) ? { voteAverage: raw.voteAverage } : {}),
+    ...(typeof raw.popularity === 'number' && Number.isFinite(raw.popularity) ? { popularity: raw.popularity } : {}),
   };
 }
 
@@ -212,6 +342,9 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
   const dismissedKeys = Array.isArray(raw.dismissedKeys)
     ? [...new Set(raw.dismissedKeys.filter((k): k is string => typeof k === 'string' && parseMediaKey(k) !== null))].slice(-500)
     : [];
+  const watched = Array.isArray(raw.watched)
+    ? raw.watched.map(sanitizeWatchedEntry).filter((w): w is WatchedEntry => w !== null)
+    : [];
   return {
     version: 1,
     id: str(raw.id) || base.id,
@@ -222,20 +355,21 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     lastVisitAt: num(raw.lastVisitAt, base.lastVisitAt),
     history: dedupe(history).slice(-MAX_HISTORY),
     watchlist: dedupe(watchlist),
+    ...(watched.length > 0 ? { watched: dedupe(watched).slice(-MAX_WATCHED) } : {}),
     ...(dismissedKeys.length > 0 ? { dismissedKeys } : {}),
   };
 }
 
 // ── persistence ─────────────────────────────────────────────────────────
 //
-// ONE write path (writeProfile) serialises → compresses → stores, and its
+// ONE write path (writeProfile) serialises → stores plain JSON v3, and its
 // result is what the UI reports. Storage can be blocked entirely (private
 // browsing) or full; both degrade to session-only behaviour without crashing,
 // and the status says so honestly instead of assuming the last change saved.
 
 interface Loaded {
   profile: LocalProfile | null;
-  source: 'v2' | 'v1' | 'none';
+  source: 'v2' | 'none';
   issue: string | null;
 }
 
@@ -248,9 +382,9 @@ function parseProfileText(json: string): LocalProfile | null {
   }
 }
 
-/** Prefers readable v2 storage, then legacy v1, returning its source and any
- * load issue. Saves unreadable v2 data aside unless an identical copy exists;
- * if copying fails, blocks v2 writes for the session to protect the original.
+/** Reads v2 storage (plain JSON v3 record), returning its source and any load
+ * issue. Saves unreadable v2 data aside unless an identical copy exists; if
+ * copying fails, blocks v2 writes for the session to protect the original.
  * Storage read failures are treated as missing data. */
 function loadStored(): Loaded {
   let issue: string | null = null;
@@ -288,12 +422,6 @@ function loadStored(): Loaded {
       ? 'Saved taste memory could not be read. The unreadable data was kept aside and not deleted.'
       : 'Saved taste memory could not be read or copied aside. The original data was left untouched; changes are session only.';
   }
-  const raw1 = safeGet(KEY_V1);
-  if (raw1) {
-    const profile = parseProfileText(raw1);
-    if (profile) return { profile, source: 'v1', issue };
-    issue = issue ?? 'Your earlier saved profile could not be read. It was left untouched.';
-  }
   return { profile: null, source: 'none', issue };
 }
 
@@ -317,11 +445,11 @@ function notifyMemory(): void {
   }
 }
 
-/** Compresses and stores the profile, updates the last-write status and notifies
- * subscribers. Returns false on serialization, compression or storage failure,
- * or while writes are blocked to protect an unreadable stored record.
- * Compression is a storage optimization, not encryption: same-origin script
- * can still read the profile. */
+/** Serializes and stores the profile as a plain JSON v3 record, updates the
+ * last-write status and notifies subscribers. Returns false on serialization
+ * or storage failure, or while writes are blocked to protect an unreadable
+ * stored record. The version marker is not encryption: same-origin script can
+ * still read the profile. */
 function writeProfile(profile: LocalProfile): boolean {
   if (v2WriteBlocked) {
     lastWriteOk = false;
@@ -332,8 +460,6 @@ function writeProfile(profile: LocalProfile): boolean {
   try {
     const json = JSON.stringify(profile);
     const record = encodeProfileRecord(json);
-    // If compression ever fails we do NOT fall back to rewriting the legacy v1
-    // key: the loader prefers v2, so that would leave a stale copy on top.
     if (record && safeSet(KEY_V2, record)) {
       ok = true;
       lastSizes = { raw: json.length, stored: record.length };
@@ -344,18 +470,6 @@ function writeProfile(profile: LocalProfile): boolean {
   lastWriteOk = ok;
   notifyMemory();
   return ok;
-}
-
-/** v1 → v2. The legacy key is removed ONLY after the compressed copy has been
- * written, read back, decoded, sanitised and found identical. Any failure
- * leaves v1 exactly as it was and the app keeps working from memory. */
-function migrateFromV1(profile: LocalProfile): void {
-  if (!writeProfile(profile)) return;
-  const raw = safeGet(KEY_V2);
-  const decoded = raw ? decodeProfileRecord(raw) : null;
-  const back = decoded?.ok ? parseProfileText(decoded.json) : null;
-  const normalise = (p: LocalProfile | null) => (p ? JSON.stringify(sanitizeProfile(JSON.parse(JSON.stringify(p)))) : '');
-  if (back && normalise(back) === normalise(profile)) safeRemove(KEY_V1);
 }
 
 /** Test seam: forgets all in-memory state so a test can start from a chosen storage state. */
@@ -369,7 +483,7 @@ export function __resetInMemoryStateForTests(): void {
 }
 
 /** Returns the shared mutable profile, loading or creating it on first access.
- * That first access updates the visit time and attempts to save/migrate storage;
+ * That first access updates the visit time and attempts to save storage;
  * failed storage writes leave the profile usable for this session. */
 export function getProfile(): LocalProfile {
   if (cached) return cached;
@@ -378,8 +492,7 @@ export function getProfile(): LocalProfile {
   if (loaded.profile) {
     cached = loaded.profile;
     cached.lastVisitAt = Date.now();
-    if (loaded.source === 'v1') migrateFromV1(cached);
-    else writeProfile(cached);
+    writeProfile(cached);
   } else {
     cached = freshProfile();
     writeProfile(cached);
@@ -418,10 +531,35 @@ export function setAvatar(color: string, emoji: string | undefined): void {
   writeProfile(p);
 }
 
-/** Replaces this title's rating, appends it as the newest history row and attempts
- * to save. Drops leading history rows beyond the 1,000-entry cap. */
+const toWatchedEntry = (item: CatalogItem, watchedAt: number, meta = sanitizeRichMeta(item)): WatchedEntry => ({
+  id: item.id,
+  tmdbType: item.tmdbType,
+  title: item.title,
+  year: item.year,
+  posterPath: item.posterPath,
+  genres: item.genres,
+  vibe: item.vibe,
+  language: item.language,
+  era: item.era,
+  watchedAt,
+  voteAverage: item.voteAverage,
+  popularity: item.popularity,
+  ...meta,
+});
+
+/** Replaces this title's rating, marks it watched, persists optional rich
+ * semantic metadata for Taste v2/v3, and attempts to save. */
 export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
   const p = getProfile();
+  const now = Date.now();
+  const k = keyOf(item);
+  const existingHist = p.history.find((h) => keyOf(h) === k);
+  const existingWatched = p.watched?.find((w) => keyOf(w) === k);
+  const savedMeta = mergeRichMeta(
+    existingWatched ? sanitizeRichMeta(existingWatched) : {},
+    existingHist ? sanitizeRichMeta(existingHist) : {}
+  );
+  const meta = mergeRichMeta(savedMeta, sanitizeRichMeta(item));
   const entry: HistoryEntry = {
     id: item.id,
     tmdbType: item.tmdbType,
@@ -435,14 +573,117 @@ export function recordRating(item: CatalogItem, rating: RatingValue, source: 'ca
     voteAverage: item.voteAverage,
     popularity: item.popularity,
     rating,
-    ratedAt: Date.now(),
+    stars: rating,
+    ratedAt: now,
+    watchedAt: now,
     source,
+    ...meta,
   };
   // Replace any earlier verdict on the same title rather than duplicating it.
-  p.history = p.history.filter((h) => keyOf(h) !== keyOf(item));
+  p.history = p.history.filter((h) => keyOf(h) !== k);
   p.history.push(entry);
   if (p.history.length > MAX_HISTORY) p.history = p.history.slice(p.history.length - MAX_HISTORY);
+  // Rating implies the title was watched; keep watched[] synchronized.
+  const nextWatched = toWatchedEntry(item, now, meta);
+  p.watched = [...(p.watched ?? []).filter((w) => keyOf(w) !== k), nextWatched].slice(-MAX_WATCHED);
   writeProfile(p);
+}
+
+/** Removes an explicit rating for `ref` while preserving watched status intact. */
+export function clearRating(ref: TitleRef): void {
+  const p = getProfile();
+  const k = keyOf(ref);
+  const removed = p.history.find((h) => keyOf(h) === k);
+  if (!removed) return;
+  const hasWatched = (p.watched ?? []).some((w) => keyOf(w) === k);
+  if (!hasWatched) {
+    const watchedRow: WatchedEntry = {
+      id: removed.id,
+      tmdbType: removed.tmdbType,
+      title: removed.title,
+      year: removed.year,
+      posterPath: removed.posterPath,
+      genres: removed.genres,
+      vibe: removed.vibe,
+      language: removed.language,
+      era: removed.era,
+      watchedAt: removed.watchedAt ?? removed.ratedAt,
+      voteAverage: removed.voteAverage,
+      popularity: removed.popularity,
+      ...sanitizeRichMeta(removed),
+    };
+    p.watched = [...(p.watched ?? []), watchedRow].slice(-MAX_WATCHED);
+  }
+  p.history = p.history.filter((h) => keyOf(h) !== k);
+  writeProfile(p);
+}
+
+/** True when the title is explicitly marked watched OR has a saved rating. */
+export function isWatched(ref: TitleRef): boolean {
+  const k = keyOf(ref);
+  const p = getProfile();
+  if (p.history.some((h) => keyOf(h) === k)) return true;
+  return (p.watched ?? []).some((w) => keyOf(w) === k);
+}
+
+/** Marks a title as watched (without requiring a rating). */
+export function markWatched(item: CatalogItem): void {
+  const p = getProfile();
+  const k = keyOf(item);
+  const entry = toWatchedEntry(item, Date.now());
+  p.watched = [...(p.watched ?? []).filter((w) => keyOf(w) !== k), entry].slice(-MAX_WATCHED);
+  writeProfile(p);
+}
+
+export function removeWatched(ref: TitleRef): void {
+  const p = getProfile();
+  const k = keyOf(ref);
+  if (!p.watched || p.watched.length === 0) return;
+  const next = p.watched.filter((w) => keyOf(w) !== k);
+  if (next.length !== p.watched.length) {
+    p.watched = next;
+    writeProfile(p);
+  }
+}
+
+/** Toggles watched membership. Returns the resulting watched state; rated titles
+ * stay watched because ratings imply watched status. */
+export function toggleWatched(item: CatalogItem): boolean {
+  const k = keyOf(item);
+  if (getProfile().history.some((h) => keyOf(h) === k)) return true;
+  if (isWatched(item)) {
+    removeWatched(item);
+    return false;
+  }
+  markWatched(item);
+  return true;
+}
+
+/** Composite media keys for every watched OR rated title. */
+export function getWatchedKeys(): string[] {
+  const p = getProfile();
+  const keys = new Set<string>();
+  for (const w of p.watched ?? []) keys.add(keyOf(w));
+  for (const h of p.history) keys.add(keyOf(h));
+  return [...keys];
+}
+
+/** Backfills rich TMDB semantic metadata onto an existing history/watched row
+ * without altering `ratedAt` or `watchedAt`. */
+export function enrichProfileEntry(
+  ref: TitleRef,
+  meta: { overview?: string; keywords?: string[]; genreIds?: number[]; peopleIds?: number[]; voteCount?: number }
+): void {
+  const p = getProfile();
+  const k = keyOf(ref);
+  const clean = sanitizeRichMeta(meta);
+  let changed = false;
+
+  const h = p.history.find((row) => keyOf(row) === k);
+  if (h && applyMetaBackfill(h, clean)) changed = true;
+  const w = p.watched?.find((row) => keyOf(row) === k);
+  if (w && applyMetaBackfill(w, clean)) changed = true;
+  if (changed) writeProfile(p);
 }
 
 /** True when the person rated this title themselves in the app (calibration
@@ -550,6 +791,9 @@ export function recordSeedRating(
   rating: RatingValue
 ): void {
   const p = getProfile();
+  const k = keyOf(seed);
+  const existingHist = p.history.find((h) => keyOf(h) === k);
+  const savedMeta = existingHist ? sanitizeRichMeta(existingHist) : {};
   const entry: HistoryEntry = {
     id: seed.id,
     tmdbType: seed.tmdbType,
@@ -565,8 +809,9 @@ export function recordSeedRating(
     rating,
     ratedAt: Date.now(),
     source: 'calibration',
+    ...savedMeta,
   };
-  p.history = p.history.filter((h) => keyOf(h) !== keyOf(seed));
+  p.history = p.history.filter((h) => keyOf(h) !== k);
   p.history.push(entry);
   if (p.history.length > MAX_HISTORY) p.history = p.history.slice(p.history.length - MAX_HISTORY);
   writeProfile(p);
@@ -577,33 +822,52 @@ export function historyRatingFor(ref: TitleRef): RatingValue | undefined {
   return getProfile().history.find((h) => keyOf(h) === k)?.rating;
 }
 
-/** Reconstructs a minimal CatalogItem from a history entry — just enough
- * for engine.processResultRating(), which only reads genres/vibe/
- * language/voteAverage/popularity/id off it. */
+function entryToCatalogItem(row: HistoryEntry | WatchedEntry, defaultVoteAverage: number): CatalogItem {
+  return {
+    id: row.id,
+    title: row.title,
+    year: row.year,
+    type: row.tmdbType === 'tv' ? 'series' : 'movie',
+    tmdbType: row.tmdbType,
+    posterPath: row.posterPath,
+    backdropPath: null,
+    genreIds: row.genreIds ?? [],
+    genres: row.genres,
+    vibe: row.vibe,
+    language: row.language,
+    era: row.era,
+    voteAverage: row.voteAverage ?? defaultVoteAverage,
+    voteCount: row.voteCount ?? 0,
+    popularity: row.popularity ?? 0,
+    overview: row.overview ?? '',
+    ...(row.keywords ? { keywords: row.keywords } : {}),
+    ...(row.peopleIds ? { peopleIds: row.peopleIds } : {}),
+  };
+}
+
+/** Reconstructs CatalogItems (with any stored rich semantic metadata) from
+ * profile history so v1, v2, and v3 all learn from rated titles. */
 export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean; ratedAt: number }[] {
   return getProfile().history.map((h) => ({
     rating: h.stars ?? h.rating,
     imported: h.source === 'import',
     ratedAt: h.ratedAt,
-    item: {
-      id: h.id,
-      title: h.title,
-      year: h.year,
-      type: h.tmdbType === 'tv' ? 'series' : 'movie',
-      tmdbType: h.tmdbType,
-      posterPath: h.posterPath,
-      backdropPath: null,
-      genreIds: [],
-      genres: h.genres,
-      vibe: h.vibe,
-      language: h.language,
-      era: h.era,
-      voteAverage: h.voteAverage,
-      voteCount: 0,
-      popularity: h.popularity,
-      overview: '',
-    },
+    item: entryToCatalogItem(h, 0),
   }));
+}
+
+/** Deduped RichCatalogItems across history + watched for Taste v2/v3 profile catalogs. */
+export function getProfileCatalogItems(): RichCatalogItem[] {
+  const byKey = new Map<string, RichCatalogItem>();
+  for (const { item } of historyAsCatalogItems()) {
+    byKey.set(keyOf(item), item as unknown as RichCatalogItem);
+  }
+  for (const w of getProfile().watched ?? []) {
+    const k = keyOf(w);
+    if (byKey.has(k)) continue;
+    byKey.set(k, entryToCatalogItem(w, 6.8) as unknown as RichCatalogItem);
+  }
+  return [...byKey.values()];
 }
 
 export function isInWatchlist(ref: TitleRef): boolean {
@@ -826,18 +1090,26 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
     const have = new Set(cur.watchlist.map((w) => keyOf(w)));
     cur.history = capHistory([...byKey.values()]);
     cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))];
+    const haveWatched = new Set((cur.watched ?? []).map((w) => keyOf(w)));
+    const incomingWatched = (incoming.watched ?? []).filter((w) => !haveWatched.has(keyOf(w)));
+    if (incomingWatched.length > 0) {
+      cur.watched = [...(cur.watched ?? []), ...incomingWatched].slice(-MAX_WATCHED);
+    }
     cur.lastVisitAt = Date.now();
   }
   return writeProfile(cached!);
 }
 
 /** Explicit, user-initiated only — the one destructive action in this module.
- * Attempts to delete the profile in every storage format, the unreadable-data
- * copy and the pause flag, then returns a fresh in-memory profile and attempts
- * to save it. Storage failures are ignored, so old records may remain. It does
- * not (and cannot) touch browser backups, sync copies or exported files. */
+ * Attempts to delete the profile record, the unreadable-data copy, the pause
+ * flag, and cached Taste v3 embeddings, then returns a fresh in-memory profile
+ * and attempts to save it. Storage failures are ignored, so old records may
+ * remain. It does not (and cannot) touch browser backups, sync copies or
+ * exported files. */
 export function eraseTasteMemory(): LocalProfile {
-  for (const k of [KEY_V1, KEY_V2, KEY_UNREADABLE, KEY_MEMORY]) safeRemove(k);
+  const archivedUnreadable = listKeysWithPrefix(`${KEY_UNREADABLE}.`);
+  for (const k of [KEY_V1, KEY_V2, KEY_UNREADABLE, KEY_MEMORY, ...archivedUnreadable]) safeRemove(k);
+  void clearEmbeddingCache();
   v2WriteBlocked = false;
   paused = false;
   loadIssue = null;

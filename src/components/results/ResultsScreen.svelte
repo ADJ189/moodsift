@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
-  import { subscribeAiMode } from '../../lib/ai-settings';
+  import { getAiMode, subscribeAiMode } from '../../lib/ai-settings';
   import { guardArtworkAccent } from '../../lib/adaptive-theme';
   import { extractArtworkPalette } from '../../lib/artwork';
   import { BoundedCatalogCache } from '../../lib/catalog-cache';
+  import { resolveBrowserProfile } from '../../lib/browser-profile';
   import { applyContentFilters } from '../../lib/content-filters';
   import { RecommendationEngine } from '../../lib/engine';
   import { probeRuntimeHealth } from '../../lib/health';
@@ -14,15 +15,32 @@
   import { fetchExternalRatings, isOmdbConfigured } from '../../lib/omdb';
   import {
     getDismissedKeys,
+    getProfileCatalogItems,
+    getWatchedKeys,
     historyAsCatalogItems,
     historyRatingFor,
     isPersonalizationPaused,
     recordRating,
   } from '../../lib/profile';
-  import { ResourceGuard } from '../../lib/resource-guard';
+  import { defaultResourceGuard } from '../../lib/resource-guard';
   import { runShadowComparison, v2ToScoredItem, type EngineMode } from '../../lib/taste/shadow';
   import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
-  import { backdropUrl, discoverCandidates, isTmdbConfigured, posterUrl, TmdbUnavailableError } from '../../lib/tmdb';
+  import { runV3ShadowEvaluation } from '../../lib/taste/v3-client';
+  import {
+    getTasteDiagnostics,
+    subscribeTasteDiagnostics,
+    updateTasteDiagnostics,
+    type TasteDiagnosticsSnapshot,
+  } from '../../lib/taste/v3-status';
+  import {
+    backdropUrl,
+    discoverCandidates,
+    discoverMultiSourceCandidates,
+    getTitleEnrichment,
+    isTmdbConfigured,
+    posterUrl,
+    TmdbUnavailableError,
+  } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, RatingValue, ResultsMode, ScoredItem } from '../../lib/types';
   import { initMoodsiftCore } from '../../lib/wasm/coreBridge';
@@ -52,8 +70,11 @@
   const ENRICH_CONCURRENCY = 6;
   const ENRICH_BUDGET_MS = 6000;
   const DISCOVERY_CACHE = new BoundedCatalogCache<CatalogItem[]>({ maxEntries: 12, ttlMs: 10 * 60_000 });
-  const enrichGuard = new ResourceGuard();
   const enrichAbort = new AbortController();
+  let tasteDiag = $state<TasteDiagnosticsSnapshot>(getTasteDiagnostics());
+  let v3ShadowRan = false;
+  let lastMatchedRatings = $state(0);
+  const shownCounts: Record<string, number> = {};
 
   type ViewStatus = 'loading' | 'config-error' | 'outage' | 'error' | 'empty' | 'ready';
 
@@ -185,23 +206,15 @@
 
   function getConfiguredEngineMode(): EngineMode {
     const raw = (appearanceState.prefs as unknown as { engineVersion?: string }).engineVersion;
-    return raw === 'v1' || raw === 'v2' ? raw : 'auto';
+    return raw === 'v1' || raw === 'v2' || raw === 'v3' ? raw : 'auto';
   }
 
-  function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
-    const dismissed = new Set(getDismissedKeys());
-    const pool = allCandidates.filter(
-      (c) =>
-        !dismissed.has(keyOf(c)) &&
-        !(keyOf(c) in resultRatings) &&
-        historyRatingFor(c) === undefined
-    );
-    const space = workspaceState.activeSpace;
+  function buildRatingSignals(): RatingSignal[] {
     const historySignals: RatingSignal[] = isPersonalizationPaused()
       ? []
       : historyAsCatalogItems().map(({ item, rating, imported, ratedAt }) => ({
           key: keyOf(item),
-          value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
+          value: Math.max(0.5, Math.min(5, rating)),
           source: imported ? 'letterboxd' : 'in-app',
           timestampMs: ratedAt,
         }));
@@ -210,12 +223,46 @@
       value,
       source: 'in-app',
     }));
+    const dedup = new Map<string, RatingSignal>();
+    for (const s of [...historySignals, ...sessionRatings]) dedup.set(s.key, s);
+    return [...dedup.values()];
+  }
+
+  function buildProfileCatalog(): RichCatalogItem[] {
+    const map = new Map<string, RichCatalogItem>();
+    for (const p of isPersonalizationPaused() ? [] : getProfileCatalogItems()) {
+      map.set(keyOf(p), p);
+    }
+    for (const key of Object.keys(resultRatings)) {
+      const item = itemsByKey.get(key);
+      if (item && !map.has(key)) map.set(key, item as unknown as RichCatalogItem);
+    }
+    return [...map.values()];
+  }
+
+  function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
+    const dismissed = new Set(getDismissedKeys());
+    const watched = new Set(getWatchedKeys());
+    const pool = allCandidates.filter(
+      (c) =>
+        !dismissed.has(keyOf(c)) &&
+        !watched.has(keyOf(c)) &&
+        !(keyOf(c) in resultRatings) &&
+        historyRatingFor(c) === undefined
+    );
+    const space = workspaceState.activeSpace;
+    const allSignals = buildRatingSignals();
+    const profileCatalog = buildProfileCatalog();
+    const configuredMode = getConfiguredEngineMode();
     const shadow = runShadowComparison(
       pool,
       {
         quiz: quizAnswers,
-        ratings: [...historySignals, ...sessionRatings],
+        ratings: allSignals,
+        profileCatalog,
+        watchedKeys: [...watched],
         dismissedKeys: [...dismissed],
+        shownCounts,
         spaceIntent: {
           label: space.label,
           boostedGenres: space.boostedGenres,
@@ -223,9 +270,15 @@
         },
         explorationCount: mode === 'precise' ? 0 : workspaceState.explorationCount,
       },
-      getConfiguredEngineMode(),
+      configuredMode,
       Math.max(count * 3, 24)
     );
+    lastMatchedRatings = shadow.profileCoverage.matchedRatings;
+    const { v1Items: _v1, v2Items: _v2, ...compSummary } = shadow;
+    void _v1;
+    void _v2;
+    updateTasteDiagnostics({ lastComparison: compSummary });
+
     const rawScored: ScoredItem[] =
       shadow.activeEngine === 'v2'
         ? shadow.v2Items.map((v2, idx, arr) => v2ToScoredItem(v2, idx, arr.length))
@@ -235,34 +288,68 @@
       unseen = unseen.filter((r) => r.matchPct >= PRECISE_MIN_MATCH);
     }
     const batch = unseen.slice(0, count);
-    for (const item of batch) shownKeys.add(keyOf(item));
+    for (const item of batch) {
+      const k = keyOf(item);
+      shownKeys.add(k);
+      shownCounts[k] = (shownCounts[k] ?? 0) + 1;
+    }
     return batch;
   }
 
   async function enrichTopCandidates() {
-    if (!runtimeOmdbEnabled) return;
-    const pool = allCandidates.filter((c) => !c.externalRatings && !(keyOf(c) in resultRatings));
+    const pool = allCandidates.filter((c) => !(keyOf(c) in resultRatings));
     const top = buildEngine().getResults(pool, ratingSignals).slice(0, ENRICH_LIMIT);
-    let next = 0;
+    const maxConcurrency = Math.min(
+      ENRICH_CONCURRENCY,
+      resolveBrowserProfile(appearanceState.prefs.browserEngine).compute.maxConcurrentFetches
+    );
     const deadline = Date.now() + ENRICH_BUDGET_MS;
-    const worker = async () => {
-      while (next < top.length && !cancelled && Date.now() < deadline) {
-        const entry = top[next++]!;
-        try {
-          const ext = await enrichGuard.run(
-            'light',
-            'omdb',
-            () => fetchExternalRatings(entry.title, entry.year),
-            { signal: enrichAbort.signal, timeoutMs: ENRICH_BUDGET_MS }
-          );
-          const original = itemsByKey.get(keyOf(entry));
-          if (ext && original) original.externalRatings = ext;
-        } catch {
-          // Non-fatal: OMDb enrichment is optional secondary metadata
+
+    // 1. Bounded OMDb ratings enrichment (only when OMDB_KEY is configured)
+    if (runtimeOmdbEnabled) {
+      let next = 0;
+      const worker = async () => {
+        while (next < top.length && !cancelled && Date.now() < deadline) {
+          const entry = top[next++]!;
+          if (entry.externalRatings) continue;
+          try {
+            const ext = await defaultResourceGuard.run(
+              'light',
+              'omdb',
+              () => fetchExternalRatings(entry.title, entry.year, entry.tmdbType),
+              { signal: enrichAbort.signal, timeoutMs: ENRICH_BUDGET_MS }
+            );
+            const original = itemsByKey.get(keyOf(entry));
+            if (ext && original) original.externalRatings = ext;
+          } catch {
+            // Non-fatal: OMDb enrichment is optional secondary metadata
+          }
         }
-      }
-    };
-    await Promise.all(Array.from({ length: ENRICH_CONCURRENCY }, worker));
+      };
+      await Promise.all(Array.from({ length: maxConcurrency }, worker));
+    }
+
+    // 2. Bounded TMDB keywords + credits backfill for top 8 candidates so Taste v2
+    // (peopleIds) and Taste v3 (keywords/overview) get real metadata via /api/tmdb/*.
+    const tmdbTargets = top.slice(0, 8).filter((e) => !e.keywords?.length || !e.peopleIds?.length);
+    if (tmdbTargets.length > 0 && !cancelled && Date.now() < deadline) {
+      let ti = 0;
+      const tmdbWorker = async () => {
+        while (ti < tmdbTargets.length && !cancelled && Date.now() < deadline) {
+          const entry = tmdbTargets[ti++]!;
+          const meta = await getTitleEnrichment(entry.id, entry.tmdbType, enrichAbort.signal).catch(() => null);
+          const original = itemsByKey.get(keyOf(entry));
+          if (meta && original) {
+            if (meta.overview && !original.overview) original.overview = meta.overview;
+            if (meta.keywords.length > 0 && !original.keywords?.length) original.keywords = meta.keywords;
+            if (meta.genreIds.length > 0 && !original.genreIds?.length) original.genreIds = meta.genreIds;
+            if (meta.peopleIds.length > 0 && !original.peopleIds?.length) original.peopleIds = meta.peopleIds;
+            if (meta.voteCount > 0 && !original.voteCount) original.voteCount = meta.voteCount;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, maxConcurrency) }, tmdbWorker));
+    }
   }
 
   async function ensureBatch(count: number): Promise<{ batch: ScoredItem[]; note: string | null }> {
@@ -272,16 +359,18 @@
     batch = rescore(count, { ignoreShown: true });
     if (batch.length > 0) return { batch, note: null };
 
-    if (pageOffset <= MAX_PAGE_OFFSET) {
+    while (pageOffset <= MAX_PAGE_OFFSET && !cancelled) {
       try {
         const more = await discoverCandidates(filters(), pageOffset);
         pageOffset += 3;
+        if (more.length === 0) break;
         mergeCandidates(more);
         await enrichTopCandidates();
         batch = rescore(count, { ignoreShown: true });
         if (batch.length > 0) return { batch, note: null };
       } catch {
         // Continue to fallback bands
+        break;
       }
     }
 
@@ -326,6 +415,29 @@
     viewStatus = 'ready';
     appState.setResults(results);
     if (getLlmStatus() === 'ready') void refreshReasons(results);
+    scheduleV3Shadow();
+  }
+
+  function scheduleV3Shadow() {
+    if (cancelled || v3ShadowRan || isPersonalizationPaused()) return;
+    if (getAiMode() === 'lightweight') {
+      updateTasteDiagnostics({ state: 'disabled', fallbackReason: 'lightweight' });
+      return;
+    }
+    const signals = buildRatingSignals();
+    if (signals.length < 4 || allCandidates.length < 4) {
+      updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
+      return;
+    }
+    v3ShadowRan = true;
+    const profileCatalog = buildProfileCatalog();
+    void runV3ShadowEvaluation(allCandidates, signals, quizAnswers, {
+      signal: enrichAbort.signal,
+      profileCatalog,
+      watchedKeys: getWatchedKeys(),
+      dismissedKeys: getDismissedKeys(),
+      shownCounts,
+    });
   }
 
   async function run() {
@@ -337,11 +449,34 @@
     phaseIndex = 0;
     try {
       const health = await probeRuntimeHealth();
+      if (health.ok && !health.tmdbConfigured) {
+        viewStatus = 'config-error';
+        return;
+      }
       runtimeOmdbEnabled = isOmdbConfigured && health.omdbConfigured;
       const cacheKey = `${JSON.stringify(filters())}:0`;
       let candidates = DISCOVERY_CACHE.get(cacheKey);
       if (!candidates) {
-        candidates = await discoverCandidates(filters());
+        // YouTube-style Stage-1 multi-source recall
+        const hist = isPersonalizationPaused() ? [] : historyAsCatalogItems();
+        const genreTally = new Map<string, number>();
+        for (const h of hist) {
+          if (h.rating < 4) continue;
+          for (const g of h.item.genres) genreTally.set(g, (genreTally.get(g) ?? 0) + (h.rating - 3));
+        }
+        const topHistoryGenres = [...genreTally.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 2)
+          .map(([g]) => g) as typeof quizAnswers.mood extends infer M ? Exclude<M, undefined>[] : never;
+        const lovedSeeds = [...hist]
+          .filter((h) => h.rating >= 4.5)
+          .sort((a, b) => b.ratedAt - a.ratedAt)
+          .slice(0, 2)
+          .map((h) => ({ id: h.item.id, tmdbType: h.item.tmdbType }));
+        candidates = await discoverMultiSourceCandidates(filters(), {
+          topHistoryGenres,
+          lovedSeeds,
+        });
         if (candidates.length > 0) DISCOVERY_CACHE.set(cacheKey, candidates);
       }
       if (cancelled) return;
@@ -405,6 +540,9 @@
     resultRatings = { ...resultRatings, [key]: value };
     resultRatingOrder = [...resultRatingOrder.filter((k) => k !== key), key];
     recordRating(item, value, 'result');
+    void getTitleEnrichment(item.id, item.tmdbType, enrichAbort.signal).then((meta) => {
+      if (meta && !cancelled) profileState.enrichItem(item, meta);
+    });
     profileState.refresh();
     curating = true;
 
@@ -418,6 +556,47 @@
         applyBatch(withPinnedRated(batch), note);
       })();
     }, RATE_DEBOUNCE_MS);
+  }
+
+  function onClearResult(item: ScoredItem) {
+    const key = keyOf(item);
+    const nextRatings = { ...resultRatings };
+    delete nextRatings[key];
+    resultRatings = nextRatings;
+    resultRatingOrder = resultRatingOrder.filter((k) => k !== key);
+    profileState.unrateItem(item);
+    showToast(`Cleared rating for \u201c${item.title}\u201d`);
+    curating = true;
+
+    if (rateTimer !== null) window.clearTimeout(rateTimer);
+    const token = ++drawToken;
+    rateTimer = window.setTimeout(() => {
+      rateTimer = null;
+      void (async () => {
+        const { batch, note } = await ensureBatch(targetCount());
+        if (cancelled || token !== drawToken) return;
+        applyBatch(withPinnedRated(batch), note);
+      })();
+    }, RATE_DEBOUNCE_MS);
+  }
+
+  function onDismissResult(item: ScoredItem) {
+    const key = keyOf(item);
+    currentResults = currentResults.filter((r) => keyOf(r) !== key);
+    const nextRatings = { ...resultRatings };
+    delete nextRatings[key];
+    resultRatings = nextRatings;
+    resultRatingOrder = resultRatingOrder.filter((k) => k !== key);
+    if (rateTimer !== null) {
+      window.clearTimeout(rateTimer);
+      rateTimer = null;
+    }
+    const token = ++drawToken;
+    void (async () => {
+      const { batch, note } = await ensureBatch(targetCount());
+      if (cancelled || token !== drawToken) return;
+      applyBatch(withPinnedRated(batch), note);
+    })();
   }
 
   async function refreshReasons(results: ScoredItem[]) {
@@ -435,7 +614,7 @@
   async function onAiClick() {
     const status = getLlmStatus();
     if (status === 'disabled') {
-      uiState.openAppearancePanel('ai');
+      uiState.openAppearancePanel('ai-performance');
       return;
     }
     if (status === 'ready' || status === 'loading') return;
@@ -470,13 +649,16 @@
 
   const filteredResults = $derived.by(() => {
     if (!familySafeFilter && !shortRuntimeFilter && !unwatchedFilter) return currentResults;
-    const rated = new Set<string>(Object.keys(resultRatings));
+    const watchedOrRated = new Set<string>([
+      ...Object.keys(resultRatings),
+      ...profileState.watchedKeys,
+    ]);
     const allowed = new Set(
       applyContentFilters(currentResults as unknown as RichCatalogItem[], {
         familySafeOnly: familySafeFilter,
         maxRuntimeMin: shortRuntimeFilter ? 120 : undefined,
         watchStatus: unwatchedFilter ? 'unwatched' : 'all',
-        ratedKeys: rated,
+        ratedKeys: watchedOrRated,
       }).map((r) => keyOf(r))
     );
     return currentResults.filter((r) => allowed.has(keyOf(r)));
@@ -540,6 +722,7 @@
 
   let unsubLlm: () => void = () => {};
   let unsubAiMode: () => void = () => {};
+  let unsubTasteDiag: () => void = () => {};
 
   onMount(() => {
     unsubLlm = subscribeLlm(() => {
@@ -553,8 +736,18 @@
       aiRun += 1;
       aiReasons = {};
     });
+    unsubTasteDiag = subscribeTasteDiagnostics(() => {
+      if (!cancelled) tasteDiag = getTasteDiagnostics();
+    });
+    const onVisibility = () => {
+      if (document.hidden) DISCOVERY_CACHE.pruneExpired();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     void initMoodsiftCore();
     void run();
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   });
 
   onDestroy(() => {
@@ -563,6 +756,7 @@
     aiRun += 1;
     unsubLlm();
     unsubAiMode();
+    unsubTasteDiag();
     if (rateTimer !== null) window.clearTimeout(rateTimer);
     compareState.clear(true);
   });
@@ -573,7 +767,7 @@
     <div class="state-message">
       <h2>TMDB isn’t configured yet</h2>
       <p>
-        Add a free TMDB API read token as VITE_TMDB_TOKEN in a local .env file, then restart the dev server. See README for the two-minute setup.
+        Add a free TMDB API read token as <code>TMDB_TOKEN</code> (or v3 key as <code>TMDB_KEY</code>) in a local <code>.env</code> / <code>.dev.vars</code> file, or as a Cloudflare Worker secret, then restart. Optional: add <code>OMDB_KEY</code> for Rotten Tomatoes, Metacritic, and IMDb scores.
       </p>
       <button class="btn btn-ghost" type="button" onclick={() => appState.setScreen('landing')}>
         ← Back
@@ -775,6 +969,27 @@
           </div>
         </div>
 
+        {#if getAiMode() !== 'lightweight' && (tasteDiag.state === 'downloading' || tasteDiag.state === 'embedding' || tasteDiag.state === 'ready' || (tasteDiag.state === 'fallback' && tasteDiag.fallbackReason && tasteDiag.fallbackReason !== 'insufficient-ratings'))}
+          <p class="results-note stagger-in" role="status" aria-live="polite" data-taste-banner={tasteDiag.state}>
+            <Icon svg={ICON.cpu} size={13} />
+            {#if tasteDiag.state === 'downloading'}
+              Loading Taste v3 embeddings (~34 MB, MIT, on-device {tasteDiag.backend === 'webgpu' ? 'WebGPU' : 'WASM'})… using Taste v2 meanwhile.
+            {:else if tasteDiag.state === 'embedding'}
+              Scoring Taste v3 embeddings locally via Rust/WASM ABI v5…
+            {:else if tasteDiag.state === 'ready'}
+              Taste v3 ready ({tasteDiag.backend === 'webgpu' ? (tasteDiag.shaderF16 ? 'WebGPU f16' : 'WebGPU') : 'WASM'}).
+            {:else}
+              Using Taste v2 fallback ({tasteDiag.fallbackReason}).
+            {/if}
+          </p>
+        {/if}
+
+        {#if lastMatchedRatings < 4}
+          <p class="results-note stagger-in" data-confidence="early">
+            <Icon svg={ICON.info} size={13} /> Early guess — mark a few watched &amp; rated titles in Settings → Profile &amp; Taste to sharpen recommendations.
+          </p>
+        {/if}
+
         {#if batchNote}
           <p class="results-note stagger-in">
             <Icon svg={ICON.info} size={13} /> {batchNote}
@@ -944,6 +1159,8 @@
       rating={resultRatings[activeKey] ?? historyRatingFor(detailItem)}
       opener={detailOpener}
       onRate={(v) => detailItem && onRateResult(detailItem, v)}
+      onClear={() => detailItem && onClearResult(detailItem)}
+      onDismiss={() => detailItem && onDismissResult(detailItem)}
       onClose={() => {
         detailItem = null;
         detailOpener = undefined;

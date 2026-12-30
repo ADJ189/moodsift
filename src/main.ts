@@ -31,12 +31,12 @@ import './styles/cards.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';
-import { initTheme } from './lib/theme';
+import { initAppearance } from './lib/appearance';
 import { initPointerFx } from './lib/fx';
 import { appearanceState } from './state/appearance.svelte';
 import { uiState } from './state/ui.svelte';
 
-initTheme();
+initAppearance();
 appearanceState.sync();
 uiState.initShortcuts();
 initPointerFx();

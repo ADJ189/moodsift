@@ -12,28 +12,53 @@ import { evaluateHoldout, evaluateHoldoutWith } from './eval.ts';
 import { rankCandidatesV2 } from './reference-v2.ts';
 import type { HoldoutMetrics, RatingSignal, RichCatalogItem, ScoredV2Item, TasteUserContext } from './spec.ts';
 
-export type EngineMode = 'auto' | 'v2' | 'v1';
+export type EngineMode = 'auto' | 'v3' | 'v2' | 'v1';
+
+export interface ProfileCoverage {
+  readonly totalRatings: number;
+  readonly matchedRatings: number;
+  readonly richMetadataCount: number;
+}
 
 export interface ShadowComparison {
-  activeEngine: 'v1' | 'v2';
+  activeEngine: 'v1' | 'v2' | 'v3';
   v1TopKeys: string[];
   v2TopKeys: string[];
   overlapAtK: number;
   v1Holdout: HoldoutMetrics;
   v2Holdout: HoldoutMetrics;
   v2BeatsV1: boolean;
+  profileCoverage: ProfileCoverage;
+  evaluatedAt: number;
   v1Items: ScoredItem[];
   v2Items: ScoredV2Item[];
+}
+
+function mergeCatalogs(
+  candidates: readonly CatalogItem[],
+  profileCatalog?: readonly RichCatalogItem[]
+): CatalogItem[] {
+  const map = new Map<string, CatalogItem>();
+  for (const item of candidates) map.set(keyOf(item), item);
+  if (profileCatalog) {
+    for (const item of profileCatalog) {
+      const k = keyOf(item);
+      if (!map.has(k)) map.set(k, item as unknown as CatalogItem);
+    }
+  }
+  return [...map.values()];
 }
 
 export function evaluateV1Holdout(
   catalog: readonly CatalogItem[],
   ratings: readonly RatingSignal[],
   baseQuiz: QuizAnswers,
-  k = 10
+  k = 10,
+  profileCatalog?: readonly RichCatalogItem[]
 ): HoldoutMetrics {
+  const fullPool = mergeCatalogs(catalog, profileCatalog);
   const catalogByKey = new Map<string, CatalogItem>();
-  for (const item of catalog) {
+  for (const item of fullPool) {
     catalogByKey.set(keyOf(item), item);
   }
 
@@ -44,7 +69,7 @@ export function evaluateV1Holdout(
       const cat = catalogByKey.get(r.key);
       if (cat) eng.processResultRating(cat, r.value, r.source && r.source !== 'in-app' ? 0.7 : 1);
     }
-    return eng.getResults([...catalog], {}).map((item) => ({
+    return eng.getResults([...fullPool], {}).map((item) => ({
       key: keyOf(item),
       matchPct: item.matchPct,
     }));
@@ -65,7 +90,8 @@ export function v2ToScoredItem(v2: ScoredV2Item, rankIdx: number, total: number)
   };
 }
 
-/** Runs v1 and v2 side-by-side and selects the active engine per policy. */
+/** Runs v1 and v2 side-by-side (with profileCatalog eliminating starvation)
+ * and selects the active engine per policy. */
 export function runShadowComparison(
   candidates: readonly CatalogItem[],
   ctx: TasteUserContext,
@@ -74,21 +100,34 @@ export function runShadowComparison(
 ): ShadowComparison {
   const k = Math.min(10, Math.max(1, sliceSize));
   const richPool = candidates as readonly RichCatalogItem[];
+  const fullCatalog = mergeCatalogs(candidates, ctx.profileCatalog);
+  const byKey = new Map<string, CatalogItem>(fullCatalog.map((c) => [keyOf(c), c]));
 
-  // Run v1
+  let matchedRatings = 0;
+  let richMetadataCount = 0;
+  for (const sig of ctx.ratings) {
+    const item = byKey.get(sig.key);
+    if (!item) continue;
+    matchedRatings += 1;
+    if ((item.overview && item.overview.length > 0) || (item.keywords && item.keywords.length > 0)) {
+      richMetadataCount += 1;
+    }
+  }
+
+  // Run v1 trained on profileCatalog + candidates, scored strictly over unrated candidates
   const v1Engine = new RecommendationEngine();
   v1Engine.processQuiz(ctx.quiz);
-  const byKey = new Map<string, CatalogItem>();
-  for (const c of candidates) byKey.set(keyOf(c), c);
   for (const sig of ctx.ratings) {
     const item = byKey.get(sig.key);
     if (item) {
       v1Engine.processResultRating(item, sig.value, sig.source && sig.source !== 'in-app' ? 0.7 : 1);
     }
   }
-  const v1Items = v1Engine.getResults([...candidates], {}).slice(0, sliceSize);
+  const excluded = new Set<string>([...(ctx.dismissedKeys ?? []), ...(ctx.watchedKeys ?? []), ...ctx.ratings.map((r) => r.key)]);
+  const v1Candidates = candidates.filter((c) => !excluded.has(keyOf(c)));
+  const v1Items = v1Engine.getResults(v1Candidates, {}).slice(0, sliceSize);
 
-  // Run v2
+  // Run v2 (merges ctx.profileCatalog internally)
   const v2Items = rankCandidatesV2(richPool, { ...ctx, sliceSize });
 
   const v1TopKeys = v1Items.slice(0, k).map((x) => keyOf(x));
@@ -96,10 +135,10 @@ export function runShadowComparison(
   const v1Set = new Set<string>(v1TopKeys);
   const overlapAtK = v2TopKeys.filter((key) => v1Set.has(key)).length / k;
 
-  const v1Holdout = evaluateV1Holdout(candidates, ctx.ratings, ctx.quiz, k);
-  const v2Holdout = evaluateHoldout(richPool, ctx.ratings, ctx.quiz, k);
+  const v1Holdout = evaluateV1Holdout(candidates, ctx.ratings, ctx.quiz, k, ctx.profileCatalog);
+  const v2Holdout = evaluateHoldout(richPool, ctx.ratings, ctx.quiz, k, ctx.profileCatalog);
 
-  // Locked auto-promotion gate (2026-12-29): require real holdout evidence
+  // Locked auto-promotion gate: require real holdout evidence
   // (>= 4 evaluated ratings) AND strict NDCG improvement without precision drop.
   const hasHoldout = v1Holdout.evaluatedRatings >= 4 && v2Holdout.evaluatedRatings >= 4;
   const v2BeatsV1 = hasHoldout
@@ -107,7 +146,7 @@ export function runShadowComparison(
     : false;
 
   const activeEngine: 'v1' | 'v2' =
-    mode === 'v1' ? 'v1' : mode === 'v2' ? 'v2' : v2BeatsV1 ? 'v2' : 'v1';
+    mode === 'v1' ? 'v1' : mode === 'v2' || mode === 'v3' ? 'v2' : v2BeatsV1 ? 'v2' : 'v1';
 
   return {
     activeEngine,
@@ -117,6 +156,12 @@ export function runShadowComparison(
     v1Holdout,
     v2Holdout,
     v2BeatsV1,
+    profileCoverage: {
+      totalRatings: ctx.ratings.length,
+      matchedRatings,
+      richMetadataCount,
+    },
+    evaluatedAt: Date.now(),
     v1Items,
     v2Items,
   };

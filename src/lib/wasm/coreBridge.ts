@@ -1,62 +1,72 @@
 // src/lib/wasm/coreBridge.ts
 //
-// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v4) with seamless TS
-// fallback and optional off-main-thread Web Worker batch execution.
+// Lazy, fail-safe bridge to `moodsift-core` WASM (ABI v5) with seamless TS
+// fallback, shared ResourceGuard scheduling, and idle worker termination.
 
+import { createIdleTimer, defaultResourceGuard } from '../resource-guard.ts';
+import {
+  cosineBatchTs,
+  mmrSelectTs,
+  multiInterestMaxSimTs,
+  rankNormBatchTs,
+  rocchioCentroidTs,
+  zscoreBatchTs,
+} from '../taste/embeddings.ts';
 import { bayesianQuality } from '../taste/features.ts';
 import { calibrateMatchV2 } from '../taste/reference-v2.ts';
-import { loadVerifiedWasm } from './verifiedWasm.ts';
+import { createMoodsiftCoreAbi5Loader, type SharedCoreExports } from './verifiedWasm.ts';
 
-interface CoreExports {
-  memory: WebAssembly.Memory;
-  moodsift_abi_version(): number;
-  moodsift_alloc(len: number): number;
-  moodsift_free(ptr: number, len: number): void;
+interface CoreExports extends SharedCoreExports {
   moodsift_calibrate_match(rawScore: number): number;
   moodsift_bayesian_quality(voteAverage: number, voteCount: number): number;
-  moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
-  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
 }
 
-let corePromise: Promise<CoreExports | null> | null = null;
-let loadedCore: CoreExports | null = null;
+const WORKER_IDLE_MS = 60_000;
+
 let worker: Worker | null = null;
 let nextReqId = 1;
 const pending = new Map<number, (data: Record<string, unknown>) => void>();
 
+const idleUnload = createIdleTimer(WORKER_IDLE_MS, () => {
+  if (pending.size === 0 && worker) {
+    worker.terminate();
+    worker = null;
+  }
+});
+
+/** Terminates the WASM batch worker immediately (safe to call when idle). */
+export function terminateWasmWorker(): void {
+  idleUnload.clear();
+  if (worker) {
+    worker.terminate();
+    worker = null;
+  }
+  for (const resolve of pending.values()) resolve({ ok: false, error: 'worker-terminated' });
+  pending.clear();
+}
+
+const REQUIRED_CORE_FNS = [
+  'moodsift_calibrate_match',
+  'moodsift_bayesian_quality',
+  'moodsift_cosine_batch',
+] as const satisfies readonly (keyof CoreExports & string)[];
+
+const coreLoader = createMoodsiftCoreAbi5Loader<CoreExports>(
+  '/wasm/moodsift_core.wasm',
+  REQUIRED_CORE_FNS
+);
+
 export function getLoadedCoreExports(): CoreExports | null {
-  return loadedCore;
+  return coreLoader.getLoaded();
 }
 
 export async function initMoodsiftCore(): Promise<boolean> {
-  if (loadedCore) return true;
-  if (!corePromise) {
-    corePromise = loadVerifiedWasm('/wasm/moodsift_core.wasm')
-      .then((inst) => {
-        if (!inst) return null;
-        const ex = inst.instance.exports as unknown as Partial<CoreExports>;
-        if (
-          typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 4 ||
-          typeof ex.moodsift_calibrate_match !== 'function' ||
-          typeof ex.moodsift_bayesian_quality !== 'function' ||
-          typeof ex.moodsift_cosine_batch !== 'function'
-        ) {
-          return null;
-        }
-        loadedCore = ex as CoreExports;
-        return loadedCore;
-      })
-      .catch(() => null);
-  }
-  const resolved = await corePromise;
-  // L-06: clear failed init so transient load errors can retry later.
-  if (!resolved) corePromise = null;
-  return resolved !== null;
+  return (await coreLoader.load()) !== null;
 }
 
 function getWorker(): Worker | null {
-  if (typeof Worker === 'undefined') return null;
+  if (typeof Worker === 'undefined' || typeof location === 'undefined') return null;
+  idleUnload.clear();
   if (!worker) {
     try {
       worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module' });
@@ -67,9 +77,11 @@ function getWorker(): Worker | null {
         if (resolve) {
           pending.delete(id);
           resolve(event.data);
+          if (pending.size === 0) idleUnload.schedule();
         }
       });
       worker.addEventListener('error', () => {
+        idleUnload.clear();
         for (const resolve of pending.values()) resolve({ ok: false, error: 'worker-error' });
         pending.clear();
         worker = null;
@@ -82,12 +94,14 @@ function getWorker(): Worker | null {
 }
 
 export function calibrateMatchFast(rawScore: number): number {
-  return loadedCore ? loadedCore.moodsift_calibrate_match(rawScore) : calibrateMatchV2(rawScore);
+  const core = coreLoader.getLoaded();
+  return core ? core.moodsift_calibrate_match(rawScore) : calibrateMatchV2(rawScore);
 }
 
 export function bayesianQualityFast(voteAverage: number, voteCount: number): number {
-  return loadedCore
-    ? loadedCore.moodsift_bayesian_quality(voteAverage, voteCount)
+  const core = coreLoader.getLoaded();
+  return core
+    ? core.moodsift_bayesian_quality(voteAverage, voteCount)
     : bayesianQuality(voteAverage, voteCount);
 }
 
@@ -112,28 +126,48 @@ export function fuzzyMatchScoreTs(query: string, candidate: string): number {
   return 0;
 }
 
+async function callWasmWorker<T>(
+  msg: Record<string, unknown>,
+  timeoutMs: number,
+  extract: (data: Record<string, unknown>) => T | undefined,
+  fallback: () => T
+): Promise<T> {
+  return defaultResourceGuard
+    .run(
+      'light',
+      'wasm',
+      async () => {
+        const w = getWorker();
+        if (!w) return fallback();
+        const id = nextReqId++;
+        return new Promise<T>((resolve) => {
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            if (pending.size === 0) idleUnload.schedule();
+            resolve(fallback());
+          }, timeoutMs);
+          pending.set(id, (data) => {
+            clearTimeout(timer);
+            const value = data.ok ? extract(data) : undefined;
+            resolve(value !== undefined ? value : fallback());
+          });
+          w.postMessage({ id, ...msg });
+        });
+      },
+      { timeoutMs: timeoutMs + 1000 }
+    )
+    .catch(fallback);
+}
+
 /** Batch local fuzzy search via WASM Worker with instant TS fallback. */
 export async function fuzzyMatchBatch(query: string, candidates: readonly string[]): Promise<number[]> {
   if (!query || candidates.length === 0) return candidates.map(() => 0);
-  const w = getWorker();
-  if (!w) return candidates.map((c) => fuzzyMatchScoreTs(query, c));
-
-  const id = nextReqId++;
-  return new Promise<number[]>((resolve) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      resolve(candidates.map((c) => fuzzyMatchScoreTs(query, c)));
-    }, 1500);
-    pending.set(id, (data) => {
-      clearTimeout(timer);
-      if (data.ok && data.scores instanceof Uint32Array) {
-        resolve([...data.scores]);
-      } else {
-        resolve(candidates.map((c) => fuzzyMatchScoreTs(query, c)));
-      }
-    });
-    w.postMessage({ id, kind: 'fuzzy-batch', query, candidates: [...candidates] });
-  });
+  return callWasmWorker(
+    { kind: 'fuzzy-batch', query, candidates: [...candidates] },
+    1500,
+    (data) => (data.scores instanceof Uint32Array ? [...data.scores] : undefined),
+    () => candidates.map((c) => fuzzyMatchScoreTs(query, c))
+  );
 }
 
 /** Batch raw scoring via WASM Worker (typed-array transfer), TS fallback on error. */
@@ -147,23 +181,106 @@ export async function scoreBatchWasm(payload: {
   quality: Float64Array;
   bonus: Float64Array;
 }): Promise<Float64Array | null> {
-  const w = getWorker();
-  if (!w || payload.nItems === 0) return null;
+  if (payload.nItems === 0) return null;
+  return callWasmWorker<Float64Array | null>(
+    { kind: 'score-batch', ...payload },
+    2500,
+    (data) => (data.scores instanceof Float64Array ? data.scores : undefined),
+    () => null
+  );
+}
 
-  const id = nextReqId++;
-  return new Promise<Float64Array | null>((resolve) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      resolve(null);
-    }, 2500);
-    pending.set(id, (data) => {
-      clearTimeout(timer);
-      if (data.ok && data.scores instanceof Float64Array) {
-        resolve(data.scores);
-      } else {
-        resolve(null);
-      }
-    });
-    w.postMessage({ id, kind: 'score-batch', ...payload });
-  });
+/** Batch cosine similarity via WASM Worker (ABI v4 `moodsift_cosine_batch`)
+ * with instant `cosineBatchTs` fallback when workers or WASM are unavailable. */
+export async function cosineBatchWasm(
+  nItems: number,
+  dims: number,
+  matrix: Float64Array,
+  query: Float64Array
+): Promise<Float64Array> {
+  if (nItems <= 0 || dims <= 0) return new Float64Array(0);
+  if (matrix.length !== nItems * dims || query.length !== dims) {
+    return cosineBatchTs(nItems, dims, matrix, query);
+  }
+  return callWasmWorker(
+    { kind: 'cosine-batch', nItems, dims, matrix, query },
+    2500,
+    (data) => (data.scores instanceof Float64Array && data.scores.length === nItems ? data.scores : undefined),
+    () => cosineBatchTs(nItems, dims, matrix, query)
+  );
+}
+
+function runNormWasm(kind: 'zscore-batch' | 'rank-norm-batch', values: Float64Array): Promise<Float64Array> {
+  if (values.length === 0) return Promise.resolve(new Float64Array(0));
+  return callWasmWorker(
+    { kind, values },
+    2000,
+    (data) => (data.values instanceof Float64Array && data.values.length === values.length ? data.values : undefined),
+    () => (kind === 'zscore-batch' ? zscoreBatchTs(values) : rankNormBatchTs(values))
+  );
+}
+
+/** ABI v5 z-score normalization via WASM worker with TS fallback. */
+export function zscoreBatchWasm(values: Float64Array): Promise<Float64Array> {
+  return runNormWasm('zscore-batch', values);
+}
+
+/** ABI v5 fractional average-tie rank normalization via WASM worker with TS fallback. */
+export function rankNormBatchWasm(values: Float64Array): Promise<Float64Array> {
+  return runNormWasm('rank-norm-batch', values);
+}
+
+/** ABI v5 Rocchio positive/negative centroid via WASM worker with TS fallback. */
+export async function rocchioCentroidWasm(
+  nItems: number,
+  dims: number,
+  matrix: Float64Array,
+  posWeights: Float64Array,
+  negWeights: Float64Array,
+  negScale: number
+): Promise<Float64Array> {
+  if (nItems <= 0 || dims <= 0) return new Float64Array(Math.max(0, dims));
+  return callWasmWorker(
+    { kind: 'rocchio-centroid', nItems, dims, matrix, posWeights, negWeights, negScale },
+    2500,
+    (data) => (data.centroid instanceof Float64Array && data.centroid.length === dims ? data.centroid : undefined),
+    () => rocchioCentroidTs(nItems, dims, matrix, posWeights, negWeights, negScale)
+  );
+}
+
+/** ABI v5 multi-interest soft max-sim via WASM worker with TS fallback. */
+export async function multiInterestMaxSimWasm(
+  nCands: number,
+  nLiked: number,
+  dims: number,
+  candMatrix: Float64Array,
+  likedMatrix: Float64Array,
+  likedWeights: Float64Array,
+  topK = 3
+): Promise<Float64Array> {
+  if (nCands <= 0 || nLiked <= 0 || dims <= 0 || topK <= 0) return new Float64Array(Math.max(0, nCands));
+  return callWasmWorker(
+    { kind: 'multi-interest-max-sim', nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK },
+    2500,
+    (data) => (data.scores instanceof Float64Array && data.scores.length === nCands ? data.scores : undefined),
+    () => multiInterestMaxSimTs(nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK)
+  );
+}
+
+/** ABI v5 deterministic MMR selection via WASM worker with TS fallback. */
+export async function mmrSelectWasm(
+  nItems: number,
+  dims: number,
+  scores: Float64Array,
+  matrix: Float64Array,
+  lambda = 0.78,
+  selectK = nItems
+): Promise<Uint32Array> {
+  if (nItems <= 0 || dims <= 0 || selectK <= 0) return new Uint32Array(0);
+  return callWasmWorker(
+    { kind: 'mmr-select', nItems, dims, scores, matrix, lambda, selectK },
+    2500,
+    (data) => (data.indices instanceof Uint32Array ? data.indices : undefined),
+    () => mmrSelectTs(nItems, dims, scores, matrix, lambda, selectK)
+  );
 }

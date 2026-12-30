@@ -19,6 +19,7 @@
   import { appearanceState } from '../../state/appearance.svelte';
   import { workspaceState } from '../../state/workspace.svelte';
   import AiDiagnosticsCard from './AiDiagnosticsCard.svelte';
+  import TasteDiagnosticsCard from './TasteDiagnosticsCard.svelte';
   import TasteMemoryCard from './TasteMemoryCard.svelte';
   import OptionCard from './controls/OptionCard.svelte';
   import Segmented from './controls/Segmented.svelte';
@@ -221,6 +222,7 @@
 
   {#if section === 'profile-taste'}
     <TasteMemoryCard />
+    <TasteDiagnosticsCard />
   {/if}
 
   {#if section === 'ai-performance'}

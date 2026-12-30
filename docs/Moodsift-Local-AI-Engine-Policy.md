@@ -1,6 +1,6 @@
 # Moodsift Local AI Engine Policy
 
-**Applies to:** Moodsift v1.14.2  
+**Applies to:** Moodsift v1.15.0  
 **Cloudflare Workers AI:** removed (the former unused `/api/recommend` route was deleted; ranking is 100% deterministic client-side).
 
 ## Product decision
@@ -40,21 +40,27 @@ or supporting files):
 | `qwen3-0.6b` | `onnx-community/Qwen3-0.6B-ONNX` | `79346d370dfae34801d26993fda9ae2372900fd0` | ~570 MB | ~618 MB | Apache 2.0 |
 | `lfm2.5-350m` | `onnx-community/LFM2.5-350M-ONNX` | `7dd4999565b0342c381ba90a3d8fc467d6df19c4` | ~255 MB | ~510 MB | `other` (Liquid Open License — review before commercial use) |
 
-### Taste v3 embedding model foundation (not yet wired at runtime)
+### Taste v3 embedding model (WebGPU-first, selectable `Auto / v3 / v2 / v1`)
 
-`src/lib/taste/embeddings.ts` also pins an optional content-embedding model
-for future Taste v3 shadow evaluation (allowlisted in `worker/model-proxy.ts`
-and included in `src/data/ai-manifest.json`, backed by a bounded IndexedDB
-cache in `src/lib/taste/embedding-cache.ts`):
+`src/lib/taste/embeddings.ts` pins an optional content-embedding model wired
+into `src/lib/taste/embedding-worker.ts` and `src/lib/taste/v3-client.ts`
+(allowlisted in `worker/model-proxy.ts`, verified against
+`src/data/ai-manifest.json`, and cached in bounded IndexedDB via
+`src/lib/taste/embedding-cache.ts`, keyed by `revision:textVersion:mediaKey` and
+cleared on Erase Taste Memory):
 
 | Model family | Repository | Pinned commit SHA | Dtype / size | Dims / ctx | License |
 |---|---|---|---|---|---|
 | `bge-small-en-v1.5` | `Xenova/bge-small-en-v1.5` | `ea104dacec62c0de699686887e3f920caeb4f3e3` | `q8` ~34.0 MB | 384-d / 512 | MIT |
 
-Runtime embedding Web Worker wiring (`embedding-worker.ts` / `v3-client.ts`) is
-not implemented yet. When added, it must respect `Lightweight / data saver`
-(zero downloads) and use ABI v4 `moodsift_cosine_batch` with `cosineBatchTs`
-fallback.
+Auto-downloads in **Balanced / Best** AI modes (never in **Lightweight / data
+saver** mode) with a subtle status banner, probes `navigator.gpu?.requestAdapter()`
+(`shader-f16` aware) before falling back to WASM (`wasmMaxThreads` bounded via
+`browser-profile.ts`), shares `defaultResourceGuard` (`heavy` / `ai`) with
+`llm.ts`, unloads after `60 s` idle, and computes ranking math via **Rust/WASM
+ABI v5** (`cosine`, `zscore`, `rank_norm`, `rocchio_centroid`,
+`multi_interest_max_sim`, `mmr_select`) with pure-TS fallbacks. See
+[Taste-Engine-Benchmark.md](./Taste-Engine-Benchmark.md) for synthetic metrics.
 
 ## Required decision and execution order
 
@@ -107,4 +113,4 @@ next eligible candidate.
 - **Pure-logic unit tests:** `tests/unit/ai-policy.test.ts`, `tests/unit/local-ai-matrix.test.ts`, `tests/unit/model-proxy.test.ts`, `tests/unit/sha256.test.ts` (run on both Node 26 and Bun). The former duplicate `tests/local-ai-matrix.spec.ts` was deleted.
 - **Browser-free Playwright `logic` specs (`npm run test:logic`):** `ai-manifest-script`, `local-ai-diagnostics`, `local-ai-engine`, `local-ai-integrity`, `local-ai-policy`, `model-proxy`.
 - **Browser UI spec:** `tests/local-ai-settings.spec.ts`.
-- **Not yet run:** real model downloads, live WebGPU/WASM inference benchmarks (`scripts/eval-ai-models.mjs` not created yet), or Taste v3 runtime Worker evaluation. Do not label any model/backend as hardware-benchmarked until real-device diagnostics run.
+- **Not yet run:** real model downloads or live WebGPU/WASM hardware benchmarks (`node scripts/eval-ai-models.mjs --mode=live`). Offline policy checks run via `npm run ai:eval` (`--mode=dry-run`). Do not label any model/backend as hardware-benchmarked until real-device diagnostics run.

@@ -78,15 +78,19 @@ test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, stri
   assert.equal(capturedUrl.includes('evil'), false);
   assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
 
-  // Legacy runtime secret name fallback (e.g. copied from Build variables)
-  let legacyAuth = '';
-  const legacyRes = await handleTmdbProxy(
+  // Legacy VITE_* runtime secret names are no longer accepted.
+  const legacyRes = await handleTmdbProxy(req, url, { VITE_TMDB_TOKEN: 'legacy-token' } as never);
+  assert.equal(legacyRes.status, 503);
+
+  // Quoted / accidental "Bearer " prefix is normalized cleanly.
+  let normalizedAuth = '';
+  const quotedRes = await handleTmdbProxy(
     req,
     url,
-    { VITE_TMDB_TOKEN: 'legacy-token' },
+    { TMDB_TOKEN: '"Bearer server-secret-token"' },
     {
       fetchImpl: async (_input, init) => {
-        legacyAuth = new Headers(init?.headers).get('authorization') ?? '';
+        normalizedAuth = new Headers(init?.headers).get('authorization') ?? '';
         return new Response(JSON.stringify({ results: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -94,8 +98,8 @@ test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, stri
       },
     }
   );
-  assert.equal(legacyRes.status, 200);
-  assert.equal(legacyAuth, 'Bearer legacy-token');
+  assert.equal(quotedRes.status, 200);
+  assert.equal(normalizedAuth, 'Bearer server-secret-token');
 });
 
 test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns empty HEAD body', async () => {
@@ -121,20 +125,23 @@ test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns e
   assert.equal(await headRes.text(), '');
   assert.ok(captured.includes('apikey=server-omdb-key'));
 
-  let legacyUrl = '';
-  const legacyOmdb = await handleOmdbProxy(
+  const legacyOmdb = await handleOmdbProxy(new Request(url.toString()), url, { VITE_OMDB_KEY: 'legacy-omdb-key' } as never);
+  assert.equal(legacyOmdb.status, 503);
+
+  let capturedQuotedOmdb = '';
+  const quotedOmdb = await handleOmdbProxy(
     new Request(url.toString()),
     url,
-    { VITE_OMDB_KEY: 'legacy-omdb-key' },
+    { OMDB_KEY: '"quoted-omdb-key"' },
     {
       fetchImpl: async (input) => {
-        legacyUrl = String(input);
+        capturedQuotedOmdb = String(input);
         return new Response('{"Response":"True"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
       },
     }
   );
-  assert.equal(legacyOmdb.status, 200);
-  assert.ok(legacyUrl.includes('apikey=legacy-omdb-key'));
+  assert.equal(quotedOmdb.status, 200);
+  assert.ok(capturedQuotedOmdb.includes('apikey=quoted-omdb-key'));
 });
 
 test('handleImageProxy: validates size/filename, enforces image/* and immutable cache headers', async () => {

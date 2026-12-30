@@ -4,7 +4,7 @@
 // for off-main-thread batch scoring and local fuzzy matching.
 // Falls back cleanly to TS on any instantiation/allocation/timeout failure.
 
-import { loadVerifiedWasm } from './verifiedWasm.ts';
+import { createMoodsiftCoreAbi5Loader, type SharedCoreExports } from './verifiedWasm.ts';
 
 const MAX_ALLOC_BYTES = 32 * 1024 * 1024;
 const MAX_BATCH_ITEMS = 50_000;
@@ -20,11 +20,55 @@ function inMemoryBounds(memory: WebAssembly.Memory, ptr: number, byteLen: number
   return ptr > 0 && byteLen >= 0 && ptr + byteLen <= memory.buffer.byteLength;
 }
 
-interface WorkerCoreExports {
-  memory: WebAssembly.Memory;
-  moodsift_abi_version(): number;
-  moodsift_alloc(len: number): number;
-  moodsift_free(ptr: number, len: number): void;
+function withWasmAllocs(
+  core: WorkerCoreExports,
+  msgId: number,
+  sizes: readonly number[],
+  fn: (ptrs: readonly number[]) => void
+): void {
+  const ptrs: number[] = [];
+  try {
+    for (const bytes of sizes) {
+      const ptr = core.moodsift_alloc(bytes);
+      if (!inMemoryBounds(core.memory, ptr, bytes)) {
+        if (ptr) core.moodsift_free(ptr, bytes);
+        self.postMessage({ id: msgId, ok: false, error: 'wasm-alloc-failed' });
+        return;
+      }
+      ptrs.push(ptr);
+    }
+    fn(ptrs);
+  } finally {
+    for (let i = ptrs.length - 1; i >= 0; i--) {
+      core.moodsift_free(ptrs[i]!, sizes[i]!);
+    }
+  }
+}
+
+function writeF64(core: WorkerCoreExports, ptr: number, data: Float64Array): void {
+  new Float64Array(core.memory.buffer, ptr, data.length).set(data);
+}
+
+function runF64Batch(
+  core: WorkerCoreExports,
+  msgId: number,
+  inputs: readonly Float64Array[],
+  outLen: number,
+  resultKey: 'scores' | 'values' | 'centroid',
+  invoke: (ptrs: readonly number[]) => void
+): void {
+  const sizes = [...inputs.map((arr) => arr.byteLength), outLen * 8];
+  withWasmAllocs(core, msgId, sizes, (ptrs) => {
+    for (let i = 0; i < inputs.length; i++) {
+      writeF64(core, ptrs[i]!, inputs[i]!);
+    }
+    invoke(ptrs);
+    const out = new Float64Array(core.memory.buffer, ptrs[ptrs.length - 1]!, outLen).slice();
+    workerScope.postMessage({ id: msgId, ok: true, [resultKey]: out }, [out.buffer]);
+  });
+}
+
+interface WorkerCoreExports extends SharedCoreExports {
   moodsift_score_batch(
     nItems: number,
     dims: number,
@@ -36,8 +80,6 @@ interface WorkerCoreExports {
     bonusPtr: number,
     outPtr: number
   ): void;
-  moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
-  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
 }
 
 type WorkerRequest =
@@ -59,37 +101,79 @@ type WorkerRequest =
       kind: 'fuzzy-batch';
       query: string;
       candidates: string[];
+    }
+  | {
+      id: number;
+      kind: 'cosine-batch';
+      nItems: number;
+      dims: number;
+      matrix: Float64Array;
+      query: Float64Array;
+    }
+  | { id: number; kind: 'zscore-batch'; values: Float64Array }
+  | { id: number; kind: 'rank-norm-batch'; values: Float64Array }
+  | {
+      id: number;
+      kind: 'rocchio-centroid';
+      nItems: number;
+      dims: number;
+      matrix: Float64Array;
+      posWeights: Float64Array;
+      negWeights: Float64Array;
+      negScale: number;
+    }
+  | {
+      id: number;
+      kind: 'multi-interest-max-sim';
+      nCands: number;
+      nLiked: number;
+      dims: number;
+      candMatrix: Float64Array;
+      likedMatrix: Float64Array;
+      likedWeights: Float64Array;
+      topK: number;
+    }
+  | {
+      id: number;
+      kind: 'mmr-select';
+      nItems: number;
+      dims: number;
+      scores: Float64Array;
+      matrix: Float64Array;
+      lambda: number;
+      selectK: number;
     };
 
-let corePromise: Promise<WorkerCoreExports | null> | null = null;
 const encoder = new TextEncoder();
 
-async function getCore(): Promise<WorkerCoreExports | null> {
-  if (!corePromise) {
-    corePromise = loadVerifiedWasm('/wasm/moodsift_core.wasm')
-      .then((inst) => {
-        if (!inst) return null;
-        const ex = inst.instance.exports as unknown as Partial<WorkerCoreExports>;
-        if (
-          !(ex.memory instanceof WebAssembly.Memory) ||
-          typeof ex.moodsift_abi_version !== 'function' ||
-          ex.moodsift_abi_version() !== 4 ||
-          typeof ex.moodsift_alloc !== 'function' ||
-          typeof ex.moodsift_free !== 'function' ||
-          typeof ex.moodsift_score_batch !== 'function' ||
-          typeof ex.moodsift_cosine_batch !== 'function' ||
-          typeof ex.moodsift_fuzzy_match !== 'function'
-        ) {
-          return null;
-        }
-        return ex as WorkerCoreExports;
-      })
-      .catch(() => null);
-  }
-  const resolved = await corePromise;
-  // L-06: clear failed init so transient network/load errors can retry later.
-  if (!resolved) corePromise = null;
-  return resolved;
+const isValidMatrix = (nItems: unknown, dims: unknown, matrix: unknown): matrix is Float64Array => {
+  if (!isPosSafeInt(nItems) || !isPosSafeInt(dims) || nItems > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS) return false;
+  if (!(matrix instanceof Float64Array)) return false;
+  const len = nItems * dims;
+  return Number.isSafeInteger(len) && matrix.length === len && len * 8 <= MAX_ALLOC_BYTES;
+};
+
+const REQUIRED_WORKER_FNS = [
+  'moodsift_alloc',
+  'moodsift_free',
+  'moodsift_score_batch',
+  'moodsift_cosine_batch',
+  'moodsift_zscore_batch',
+  'moodsift_rank_norm_batch',
+  'moodsift_rocchio_centroid',
+  'moodsift_multi_interest_max_sim',
+  'moodsift_mmr_select',
+  'moodsift_fuzzy_match',
+] as const satisfies readonly (keyof WorkerCoreExports & string)[];
+
+const coreLoader = createMoodsiftCoreAbi5Loader<WorkerCoreExports>(
+  '/wasm/moodsift_core.wasm',
+  REQUIRED_WORKER_FNS,
+  true
+);
+
+function getCore(): Promise<WorkerCoreExports | null> {
+  return coreLoader.load();
 }
 
 const workerScope = self as unknown as {
@@ -129,96 +213,108 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
     if (msg.kind === 'score-batch') {
       const { nItems, dims, matrix, session, profile, profileConf, quality, bonus } = msg;
       if (
-        !isPosSafeInt(nItems) ||
-        !isPosSafeInt(dims) ||
-        nItems > MAX_BATCH_ITEMS ||
-        dims > MAX_BATCH_DIMS ||
-        !(matrix instanceof Float64Array) ||
+        !isValidMatrix(nItems, dims, matrix) ||
         !(session instanceof Float64Array) ||
         !(profile instanceof Float64Array) ||
         !(quality instanceof Float64Array) ||
         !(bonus instanceof Float64Array) ||
         typeof profileConf !== 'number' ||
-        !Number.isFinite(profileConf)
-      ) {
-        self.postMessage({ id: msg.id, ok: false, error: 'invalid-score-payload' });
-        return;
-      }
-      const expectedMatrixLen = nItems * dims;
-      if (
-        !Number.isSafeInteger(expectedMatrixLen) ||
-        matrix.length !== expectedMatrixLen ||
+        !Number.isFinite(profileConf) ||
         session.length !== dims ||
         profile.length !== dims ||
         quality.length !== nItems ||
         bonus.length !== nItems
       ) {
-        self.postMessage({ id: msg.id, ok: false, error: 'score-length-mismatch' });
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-score-payload' });
         return;
       }
-      const matrixBytes = expectedMatrixLen * 8;
-      const vecBytes = dims * 8;
-      const itemBytes = nItems * 8;
-      if (matrixBytes > MAX_ALLOC_BYTES || vecBytes > MAX_ALLOC_BYTES || itemBytes > MAX_ALLOC_BYTES) {
-        self.postMessage({ id: msg.id, ok: false, error: 'score-payload-too-large' });
-        return;
-      }
-
-      let matrixPtr = 0;
-      let sessionPtr = 0;
-      let profilePtr = 0;
-      let qualityPtr = 0;
-      let bonusPtr = 0;
-      let outPtr = 0;
-
-      try {
-        matrixPtr = core.moodsift_alloc(matrixBytes);
-        sessionPtr = core.moodsift_alloc(vecBytes);
-        profilePtr = core.moodsift_alloc(vecBytes);
-        qualityPtr = core.moodsift_alloc(itemBytes);
-        bonusPtr = core.moodsift_alloc(itemBytes);
-        outPtr = core.moodsift_alloc(itemBytes);
-
-        if (
-          !inMemoryBounds(core.memory, matrixPtr, matrixBytes) ||
-          !inMemoryBounds(core.memory, sessionPtr, vecBytes) ||
-          !inMemoryBounds(core.memory, profilePtr, vecBytes) ||
-          !inMemoryBounds(core.memory, qualityPtr, itemBytes) ||
-          !inMemoryBounds(core.memory, bonusPtr, itemBytes) ||
-          !inMemoryBounds(core.memory, outPtr, itemBytes)
-        ) {
-          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
-          return;
+      runF64Batch(
+        core,
+        msg.id,
+        [matrix, session, profile, quality, bonus],
+        nItems,
+        'scores',
+        ([matrixPtr, sessionPtr, profilePtr, qualityPtr, bonusPtr, outPtr]) => {
+          core.moodsift_score_batch(nItems, dims, matrixPtr!, sessionPtr!, profilePtr!, profileConf, qualityPtr!, bonusPtr!, outPtr!);
         }
+      );
+      return;
+    }
 
-        new Float64Array(core.memory.buffer, matrixPtr, matrix.length).set(matrix);
-        new Float64Array(core.memory.buffer, sessionPtr, session.length).set(session);
-        new Float64Array(core.memory.buffer, profilePtr, profile.length).set(profile);
-        new Float64Array(core.memory.buffer, qualityPtr, quality.length).set(quality);
-        new Float64Array(core.memory.buffer, bonusPtr, bonus.length).set(bonus);
-
-        core.moodsift_score_batch(
-          nItems,
-          dims,
-          matrixPtr,
-          sessionPtr,
-          profilePtr,
-          profileConf,
-          qualityPtr,
-          bonusPtr,
-          outPtr
-        );
-
-        const scores = new Float64Array(core.memory.buffer, outPtr, nItems).slice();
-        workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
-      } finally {
-        if (outPtr) core.moodsift_free(outPtr, itemBytes);
-        if (bonusPtr) core.moodsift_free(bonusPtr, itemBytes);
-        if (qualityPtr) core.moodsift_free(qualityPtr, itemBytes);
-        if (profilePtr) core.moodsift_free(profilePtr, vecBytes);
-        if (sessionPtr) core.moodsift_free(sessionPtr, vecBytes);
-        if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
+    if (msg.kind === 'cosine-batch') {
+      const { nItems, dims, matrix, query } = msg;
+      if (!isValidMatrix(nItems, dims, matrix) || !(query instanceof Float64Array) || query.length !== dims) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-cosine-payload' });
+        return;
       }
+      runF64Batch(core, msg.id, [matrix, query], nItems, 'scores', ([matrixPtr, queryPtr, outPtr]) => {
+        core.moodsift_cosine_batch(nItems, dims, matrixPtr!, queryPtr!, outPtr!);
+      });
+      return;
+    }
+
+    if (msg.kind === 'zscore-batch' || msg.kind === 'rank-norm-batch') {
+      const { values } = msg;
+      if (!(values instanceof Float64Array) || values.length === 0 || values.length > MAX_BATCH_ITEMS) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-norm-payload' });
+        return;
+      }
+      runF64Batch(core, msg.id, [values], values.length, 'values', ([vp, op]) => {
+        if (msg.kind === 'zscore-batch') core.moodsift_zscore_batch(values.length, vp!, op!);
+        else core.moodsift_rank_norm_batch(values.length, vp!, op!);
+      });
+      return;
+    }
+
+    if (msg.kind === 'rocchio-centroid') {
+      const { nItems, dims, matrix, posWeights, negWeights, negScale } = msg;
+      if (
+        !isValidMatrix(nItems, dims, matrix) ||
+        !(posWeights instanceof Float64Array) || !(negWeights instanceof Float64Array) ||
+        posWeights.length !== nItems || negWeights.length !== nItems ||
+        typeof negScale !== 'number' || !Number.isFinite(negScale)
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-rocchio-payload' });
+        return;
+      }
+      runF64Batch(core, msg.id, [matrix, posWeights, negWeights], dims, 'centroid', ([mp, pp, np, op]) => {
+        core.moodsift_rocchio_centroid(nItems, dims, mp!, pp!, np!, negScale, op!);
+      });
+      return;
+    }
+
+    if (msg.kind === 'multi-interest-max-sim') {
+      const { nCands, nLiked, dims, candMatrix, likedMatrix, likedWeights, topK } = msg;
+      if (
+        !isValidMatrix(nCands, dims, candMatrix) || !isValidMatrix(nLiked, dims, likedMatrix) ||
+        !isPosSafeInt(topK) || !(likedWeights instanceof Float64Array) || likedWeights.length !== nLiked
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-mi-payload' });
+        return;
+      }
+      runF64Batch(core, msg.id, [candMatrix, likedMatrix, likedWeights], nCands, 'scores', ([cp, lp, lwp, op]) => {
+        core.moodsift_multi_interest_max_sim(nCands, nLiked, dims, cp!, lp!, lwp!, topK, op!);
+      });
+      return;
+    }
+
+    if (msg.kind === 'mmr-select') {
+      const { nItems, dims, scores, matrix, lambda, selectK } = msg;
+      if (
+        !isValidMatrix(nItems, dims, matrix) || !isPosSafeInt(selectK) || selectK > nItems ||
+        !(scores instanceof Float64Array) || scores.length !== nItems ||
+        typeof lambda !== 'number' || !Number.isFinite(lambda)
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-mmr-payload' });
+        return;
+      }
+      withWasmAllocs(core, msg.id, [nItems * dims * 8, nItems * 8, selectK * 4], ([mp, sp, op]) => {
+        writeF64(core, mp!, matrix);
+        writeF64(core, sp!, scores);
+        const count = core.moodsift_mmr_select(nItems, dims, sp!, mp!, lambda, selectK, op!);
+        const indices = new Uint32Array(core.memory.buffer, op!, count).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, indices }, [indices.buffer]);
+      });
       return;
     }
 

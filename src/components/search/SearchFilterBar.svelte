@@ -55,16 +55,20 @@
   }
 
   function onBarKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && genreOpen) {
+    if (e.key === 'Escape' && genreOpen && !document.querySelector('[aria-modal="true"]')) {
       e.preventDefault();
       e.stopPropagation();
       genreOpen = false;
     }
   }
+
+  $effect(() => {
+    window.addEventListener('keydown', onBarKeydown, true);
+    return () => window.removeEventListener('keydown', onBarKeydown, true);
+  });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="sfb-wrap" onkeydown={onBarKeydown}>
+<div class="sfb-wrap">
   <div class="sfb-bar" role="toolbar" aria-label="Search filters">
     <button
       type="button"

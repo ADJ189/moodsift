@@ -57,117 +57,122 @@ export interface SettingDescriptor {
   readonly keywords: readonly string[];
 }
 
+const sectionMeta = (
+  id: SettingsSectionId,
+  label: string,
+  description: string,
+  icon: SettingSectionMeta['icon']
+): SettingSectionMeta => ({ id, label, description, icon });
+
+const opts = (
+  ...pairs: readonly (readonly [value: string | number, label: string, desc?: string])[]
+): SettingOptionMeta[] =>
+  pairs.map(([value, label, desc]) => (desc === undefined ? { value, label } : { value, label, desc }));
+
+const appearanceChoice = (
+  id: string,
+  section: SettingsSectionId,
+  label: string,
+  prefKey: string,
+  defaultValue: string | number,
+  resetScope: ResetScope,
+  options: SettingOptionMeta[],
+  keywords: readonly string[],
+  type: 'segmented' | 'select' = 'segmented',
+  description?: string
+): SettingDescriptor => ({
+  id,
+  section,
+  label,
+  ...(description === undefined ? {} : { description }),
+  type,
+  storageKey: 'cinematch-appearance:v1',
+  prefKey,
+  defaultValue,
+  resetScope,
+  options,
+  keywords,
+});
+
 export const SETTINGS_SECTIONS: readonly SettingSectionMeta[] = [
-  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.', icon: 'user' },
-  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive tint.', icon: 'palette' },
-  { id: 'browsing', label: 'Browsing', description: 'Navigation layout, Compact Mode, and density.', icon: 'layout' },
-  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, and Taste Engine.', icon: 'compass' },
-  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, transparency, and Motion: Off.', icon: 'accessibility' },
-  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and browser engine profile.', icon: 'cpu' },
-  { id: 'privacy-data', label: 'Privacy & Data', description: 'Crash diagnostics opt-out and local data controls.', icon: 'shield' },
-  { id: 'about-advanced', label: 'About & Advanced', description: 'Version, attribution, appearance export, and resets.', icon: 'info' },
+  sectionMeta('profile-taste', 'Profile & Taste', 'Local identity, Taste Memory, ratings, and CSV imports.', 'user'),
+  sectionMeta('appearance', 'Appearance', 'Theme mode, palette, design style, cards, and adaptive tint.', 'palette'),
+  sectionMeta('browsing', 'Browsing', 'Navigation layout, Compact Mode, and density.', 'layout'),
+  sectionMeta('discovery', 'Discovery', 'Streaming region, content filters, and Taste Engine.', 'compass'),
+  sectionMeta('accessibility', 'Accessibility & Motion', 'Text size, contrast, transparency, and Motion: Off.', 'accessibility'),
+  sectionMeta('ai-performance', 'AI & Performance', 'On-device AI mode and browser engine profile.', 'cpu'),
+  sectionMeta('privacy-data', 'Privacy & Data', 'Crash diagnostics opt-out and local data controls.', 'shield'),
+  sectionMeta('about-advanced', 'About & Advanced', 'Version, attribution, appearance export, and resets.', 'info'),
 ];
 
 export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
   { id: 'profile.name', section: 'profile-taste', label: 'Display name', description: 'Shown locally in your profile menu — never uploaded.', type: 'action', storageKey: 'cinematch.profile.v2', defaultValue: null, resetScope: 'personal-data', keywords: ['name', 'avatar', 'profile', 'identity'] },
   { id: 'profile.memoryPaused', section: 'profile-taste', label: 'Pause Taste Memory', description: 'Keep saved ratings without letting them nudge new picks.', type: 'toggle', storageKey: 'cinematch.taste-memory:v1', defaultValue: false, resetScope: 'personal-data', keywords: ['memory', 'pause', 'ratings', 'history'] },
-  {
-    id: 'appearance.mode', section: 'appearance', label: 'Theme mode', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'mode', defaultValue: 'system', resetScope: 'appearance',
-    options: [{ value: 'system', label: 'System' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }],
-    keywords: ['dark', 'light', 'system', 'theme'],
-  },
+  appearanceChoice('appearance.mode', 'appearance', 'Theme mode', 'mode', 'system', 'appearance', opts(['system', 'System'], ['dark', 'Dark'], ['light', 'Light']), ['dark', 'light', 'system', 'theme']),
   {
     id: 'appearance.palette', section: 'appearance', label: 'Colour palette', description: 'Contrast-checked light and dark themes.', type: 'color', storageKey: 'cinematch-appearance:v1', prefKey: 'palette', defaultValue: 'graphite', resetScope: 'appearance',
     keywords: ['color', 'colour', 'palette', 'graphite', 'aurora', 'noir', 'oceanic', 'ember', 'forest'],
   },
-  {
-    id: 'appearance.designStyle', section: 'appearance', label: 'Design style', description: 'Surface treatment, borders, and restrained glow.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'designStyle', defaultValue: 'cinematic', resetScope: 'appearance',
-    options: [
-      { value: 'cinematic', label: 'Cinematic' },
-      { value: 'minimal', label: 'Minimal' },
-      { value: 'film-journal', label: 'Journal' },
-      { value: 'glass', label: 'Glass' },
-      { value: 'neon-noir', label: 'Neon' },
-    ],
-    keywords: ['style', 'surface', 'glass', 'minimal', 'cinematic', 'journal', 'neon'],
-  },
-  {
-    id: 'appearance.cardType', section: 'appearance', label: 'Card type', description: 'Structure inside each movie/show card.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'cardType', defaultValue: 'interactive', resetScope: 'appearance',
-    options: [
-      { value: 'interactive', label: 'Interactive' },
-      { value: 'poster', label: 'Poster' },
-      { value: 'editorial', label: 'Editorial' },
-      { value: 'compact', label: 'Compact' },
-    ],
-    keywords: ['card', 'poster', 'editorial', 'interactive'],
-  },
-  {
-    id: 'appearance.surfaceStyle', section: 'appearance', label: 'Surface material', description: 'Glass (refraction on Chromium desktop, vibrancy on Safari/Firefox), calmer Translucent, or opaque Solid.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'surfaceStyle', defaultValue: 'solid', resetScope: 'appearance',
-    options: [
-      { value: 'solid', label: 'Solid' },
-      { value: 'translucent', label: 'Translucent' },
-      { value: 'glass', label: 'Liquid Glass' },
-    ],
-    keywords: ['glass', 'liquid', 'translucent', 'frosted', 'solid', 'material', 'blur', 'refraction'],
-  },
+  appearanceChoice(
+    'appearance.designStyle', 'appearance', 'Design style', 'designStyle', 'cinematic', 'appearance',
+    opts(['cinematic', 'Cinematic'], ['minimal', 'Minimal'], ['film-journal', 'Journal'], ['glass', 'Glass'], ['neon-noir', 'Neon']),
+    ['style', 'surface', 'glass', 'minimal', 'cinematic', 'journal', 'neon'], 'segmented',
+    'Surface treatment, borders, and restrained glow.'
+  ),
+  appearanceChoice(
+    'appearance.cardType', 'appearance', 'Card type', 'cardType', 'interactive', 'appearance',
+    opts(['interactive', 'Interactive'], ['poster', 'Poster'], ['editorial', 'Editorial'], ['compact', 'Compact']),
+    ['card', 'poster', 'editorial', 'interactive'], 'segmented',
+    'Structure inside each movie/show card.'
+  ),
+  appearanceChoice(
+    'appearance.surfaceStyle', 'appearance', 'Surface material', 'surfaceStyle', 'solid', 'appearance',
+    opts(['solid', 'Solid'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']),
+    ['glass', 'liquid', 'translucent', 'frosted', 'solid', 'material', 'blur', 'refraction'], 'segmented',
+    'Glass (refraction on Chromium desktop, vibrancy on Safari/Firefox), calmer Translucent, or opaque Solid.'
+  ),
   { id: 'appearance.adaptiveTint', section: 'appearance', label: 'Adaptive artwork theme', description: 'Subtly tint surfaces using WCAG-checked poster tones.', type: 'toggle', storageKey: 'cinematch-appearance:v1', prefKey: 'adaptiveTint', defaultValue: true, resetScope: 'appearance', keywords: ['artwork', 'dynamic', 'tint', 'poster'] },
-  {
-    id: 'browsing.navLayout', section: 'browsing', label: 'Navigation layout', description: 'Choose how primary navigation appears on desktop.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'navLayout', defaultValue: 'topbar', resetScope: 'browsing',
-    options: [
-      { value: 'topbar', label: 'Top bar', desc: 'Clean centered bar (default)' },
-      { value: 'sidebar', label: 'Sidebar', desc: 'Collapsible left rail' },
-      { value: 'dock', label: 'Compact dock', desc: 'Floating pill dock' },
-    ],
-    keywords: ['topbar', 'sidebar', 'dock', 'zen', 'layout', 'vertical'],
-  },
+  appearanceChoice(
+    'browsing.navLayout', 'browsing', 'Navigation layout', 'navLayout', 'topbar', 'browsing',
+    opts(['topbar', 'Top bar', 'Clean centered bar (default)'], ['sidebar', 'Sidebar', 'Collapsible left rail'], ['dock', 'Compact dock', 'Floating pill dock']),
+    ['topbar', 'sidebar', 'dock', 'zen', 'layout', 'vertical'], 'segmented',
+    'Choose how primary navigation appears on desktop.'
+  ),
   { id: 'browsing.compactMode', section: 'browsing', label: 'Compact Mode', description: 'Trim header padding and secondary chrome.', type: 'toggle', storageKey: 'cinematch-appearance:v1', prefKey: 'compactMode', defaultValue: false, resetScope: 'browsing', keywords: ['compact', 'hide', 'chrome', 'fullscreen'] },
-  {
-    id: 'browsing.density', section: 'browsing', label: 'Layout density', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'density', defaultValue: 'comfortable', resetScope: 'appearance',
-    options: [{ value: 'compact', label: 'Compact' }, { value: 'comfortable', label: 'Comfortable' }],
-    keywords: ['density', 'compact', 'comfortable', 'spacing'],
-  },
+  appearanceChoice('browsing.density', 'browsing', 'Layout density', 'density', 'comfortable', 'appearance', opts(['compact', 'Compact'], ['comfortable', 'Comfortable']), ['density', 'compact', 'comfortable', 'spacing']),
   { id: 'discovery.region', section: 'discovery', label: 'Streaming region', description: 'Selects which country’s JustWatch provider list is shown.', type: 'select', storageKey: 'cinematch-region', defaultValue: 'US', resetScope: 'discovery', keywords: ['region', 'country', 'streaming', 'justwatch', 'providers'] },
-  {
-    id: 'discovery.engineVersion', section: 'discovery', label: 'Taste Engine', description: 'Auto runs Taste v2 only when holdout evidence supports it, with v1 fallback.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'engineVersion', defaultValue: 'auto', resetScope: 'none',
-    options: [{ value: 'auto', label: 'Auto (v2)' }, { value: 'v2', label: 'Taste v2' }, { value: 'v1', label: 'v1 fallback' }],
-    keywords: ['engine', 'scoring', 'v1', 'v2', 'ranking', 'taste'],
-  },
+  appearanceChoice(
+    'discovery.engineVersion', 'discovery', 'Taste Engine', 'engineVersion', 'auto', 'none',
+    opts(['auto', 'Auto (v1/v2)'], ['v2', 'Taste v2'], ['v1', 'v1 fallback'], ['v3', 'v3 shadow']),
+    ['engine', 'scoring', 'v1', 'v2', 'v3', 'shadow', 'ranking', 'taste', 'webgpu'], 'segmented',
+    'Auto picks Taste v2 when holdout evidence beats v1. Taste v3 runs in shadow evaluation only and does not reorder visible Results.'
+  ),
   { id: 'discovery.familySafe', section: 'discovery', label: 'Family-safe filter', description: 'Filters out mature certifications and horror picks.', type: 'toggle', storageKey: 'cinematch-workspace:v1', defaultValue: false, resetScope: 'discovery', keywords: ['family', 'safe', 'sfw', 'kids', 'certification', 'rating'] },
   { id: 'discovery.exploration', section: 'discovery', label: 'Exploration picks (per 24)', type: 'range', storageKey: 'cinematch-workspace:v1', defaultValue: 2, min: 0, max: 6, step: 1, resetScope: 'discovery', keywords: ['explore', 'variety', 'stretch', 'discovery'] },
-  {
-    id: 'a11y.textScale', section: 'accessibility', label: 'Text size', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'textScale', defaultValue: 100, resetScope: 'accessibility',
-    options: [{ value: 90, label: '90%' }, { value: 100, label: '100%' }, { value: 110, label: '110%' }, { value: 125, label: '125%' }],
-    keywords: ['font', 'text', 'size', 'zoom', 'scale'],
-  },
-  {
-    id: 'a11y.contrast', section: 'accessibility', label: 'Contrast', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'contrast', defaultValue: 'standard', resetScope: 'accessibility',
-    options: [{ value: 'standard', label: 'Standard' }, { value: 'high', label: 'High' }],
-    keywords: ['high contrast', 'wcag', 'readability'],
-  },
-  {
-    id: 'a11y.transparency', section: 'accessibility', label: 'Transparency', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'transparency', defaultValue: 'standard', resetScope: 'accessibility',
-    options: [{ value: 'standard', label: 'Standard' }, { value: 'reduced', label: 'Reduced (solid)' }],
-    keywords: ['blur', 'glass', 'solid', 'transparency'],
-  },
-  {
-    id: 'a11y.motion', section: 'accessibility', label: 'Motion', description: 'Off always wins over every style and card effect.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'motion', defaultValue: 'system', resetScope: 'accessibility',
-    options: [{ value: 'system', label: 'System' }, { value: 'full', label: 'Full' }, { value: 'subtle', label: 'Subtle' }, { value: 'off', label: 'Off' }],
-    keywords: ['motion', 'reduced', 'animation', 'off'],
-  },
+  appearanceChoice('a11y.textScale', 'accessibility', 'Text size', 'textScale', 100, 'accessibility', opts([90, '90%'], [100, '100%'], [110, '110%'], [125, '125%']), ['font', 'text', 'size', 'zoom', 'scale']),
+  appearanceChoice('a11y.contrast', 'accessibility', 'Contrast', 'contrast', 'standard', 'accessibility', opts(['standard', 'Standard'], ['high', 'High']), ['high contrast', 'wcag', 'readability']),
+  appearanceChoice('a11y.transparency', 'accessibility', 'Transparency', 'transparency', 'standard', 'accessibility', opts(['standard', 'Standard'], ['reduced', 'Reduced (solid)']), ['blur', 'glass', 'solid', 'transparency']),
+  appearanceChoice(
+    'a11y.motion', 'accessibility', 'Motion', 'motion', 'system', 'accessibility',
+    opts(['system', 'System'], ['full', 'Full'], ['subtle', 'Subtle'], ['off', 'Off']),
+    ['motion', 'reduced', 'animation', 'off'], 'segmented',
+    'Off always wins over every style and card effect.'
+  ),
   { id: 'ai.mode', section: 'ai-performance', label: 'On-device AI mode', description: 'Optional explanation rewording only; never ranks titles.', type: 'select', storageKey: 'cinematch-local-ai:v1', defaultValue: 'balanced', resetScope: 'ai', keywords: ['ai', 'wasm', 'webgpu', 'lightweight', 'local'] },
-  {
-    id: 'perf.browserEngine', section: 'ai-performance', label: 'Browser engine profile', description: 'Auto-tunes glass blur, scrollbars, and WASM SIMD.', type: 'select', storageKey: 'cinematch-appearance:v1', prefKey: 'browserEngine', defaultValue: 'auto', resetScope: 'browsing',
-    options: [
-      { value: 'auto', label: 'Auto-detect' },
-      { value: 'blink-desktop', label: 'Blink Desktop (Chrome / Edge)' },
-      { value: 'blink-mobile', label: 'Blink Mobile' },
-      { value: 'gecko-desktop', label: 'Gecko Desktop (Firefox / Zen)' },
-      { value: 'gecko-mobile', label: 'Gecko Mobile' },
-      { value: 'webkit-desktop', label: 'WebKit Desktop (Safari)' },
-      { value: 'webkit-mobile', label: 'WebKit Mobile (iOS)' },
-    ],
-    keywords: ['browser', 'engine', 'gecko', 'firefox', 'zen', 'webkit', 'safari', 'chromium', 'blink'],
-  },
+  appearanceChoice(
+    'perf.browserEngine', 'ai-performance', 'Browser engine profile', 'browserEngine', 'auto', 'browsing',
+    opts(
+      ['auto', 'Auto-detect'],
+      ['blink-desktop', 'Blink Desktop (Chrome / Edge)'],
+      ['blink-mobile', 'Blink Mobile'],
+      ['gecko-desktop', 'Gecko Desktop (Firefox / Zen)'],
+      ['gecko-mobile', 'Gecko Mobile'],
+      ['webkit-desktop', 'WebKit Desktop (Safari)'],
+      ['webkit-mobile', 'WebKit Mobile (iOS)'],
+    ),
+    ['browser', 'engine', 'gecko', 'firefox', 'zen', 'webkit', 'safari', 'chromium', 'blink'], 'select',
+    'Auto-tunes glass blur, scrollbars, and WASM SIMD.'
+  ),
   { id: 'privacy.diagnostics', section: 'privacy-data', label: 'Anonymous crash diagnostics', description: 'Crash-only Sentry reporting (zero Replay, zero ratings/watchlist/IP payload). Turns off immediately.', type: 'toggle', storageKey: 'cinematch-telemetry:v1', defaultValue: true, resetScope: 'privacy', keywords: ['sentry', 'crash', 'telemetry', 'privacy', 'opt out'] },
   { id: 'privacy.resetPersonal', section: 'privacy-data', label: 'Reset personal data', type: 'action', storageKey: 'cinematch.profile.v2', defaultValue: null, resetScope: 'personal-data', keywords: ['delete', 'erase', 'reset', 'ratings', 'watchlist'] },
   { id: 'advanced.exportAppearance', section: 'about-advanced', label: 'Export appearance JSON', type: 'action', storageKey: 'cinematch-appearance:v1', defaultValue: null, resetScope: 'none', keywords: ['export', 'backup', 'json', 'share', 'look'] },

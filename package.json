@@ -1,8 +1,11 @@
 {
   "name": "moodsift",
-  "version": "1.14.2",
+  "version": "1.15.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
   "description": "Moodsift — a fast Svelte 5 movie & TV recommendation engine with deterministic scoring.",
   "scripts": {
     "dev": "vite",
@@ -29,7 +32,9 @@
     "build:wasm": "node scripts/build-wasm.mjs",
     "test:rust": "node scripts/build-wasm.mjs --test",
     "ai:manifest": "node scripts/generate-ai-manifest.mjs",
-    "ai:manifest:check": "node scripts/generate-ai-manifest.mjs --check"
+    "ai:manifest:check": "node scripts/generate-ai-manifest.mjs --check",
+    "ai:eval": "node scripts/eval-ai-models.mjs --mode=dry-run",
+    "taste:eval": "node scripts/taste-eval.mjs --mode=personas"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -49,9 +54,9 @@
     "sharp": "0.35.6"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "6.0.1",
-    "@fontsource-variable/dm-sans": "6.0.0",
-    "@fontsource-variable/fraunces": "6.0.1",
+    "@fontsource-variable/bricolage-grotesque": "6.0.2",
+    "@fontsource-variable/dm-sans": "6.0.1",
+    "@fontsource-variable/fraunces": "6.0.2",
     "@fontsource-variable/geist": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.1",
     "@fontsource-variable/inter": "6.0.1",
@@ -63,7 +68,6 @@
     "@fontsource/ibm-plex-sans": "6.0.1",
     "@fontsource/instrument-serif": "^6.0.0",
     "@sentry/svelte": "^11.30.0",
-    "lz-string": "1.5.0",
     "svelte": "^5.63.1"
   }
 }

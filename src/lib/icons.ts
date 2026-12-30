@@ -71,6 +71,10 @@ export const ICON = {
   shield: `<svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 2.5 4 4.8v4.7c0 3.8 2.5 6.8 6 8 3.5-1.2 6-4.2 6-8V4.8L10 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m7.6 10.1 1.7 1.7 3.2-3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 
   search: `<svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="m13.2 13.2 3.8 3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+
+  eye: `<svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 10s2.8-5.2 7.8-5.2S17.8 10 17.8 10s-2.8 5.2-7.8 5.2S2.2 10 2.2 10Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.3" stroke="currentColor" stroke-width="1.5"/></svg>`,
+
+  eyeFilled: `<svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 10s2.8-5.2 7.8-5.2S17.8 10 17.8 10s-2.8 5.2-7.8 5.2S2.2 10 2.2 10Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.3" fill="currentColor"/></svg>`,
 } as const;
 
 /** Wraps an icon string as an inline-flex span sized to `size` (px), so it

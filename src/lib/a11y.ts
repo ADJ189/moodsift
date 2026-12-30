@@ -13,10 +13,14 @@ const FOCUSABLE =
  * with an Undo button) but must stay reachable. Their controls follow the
  * container's in the Tab order.
  */
+const trapStack: symbol[] = [];
+
 export function trapFocus(
   container: HTMLElement,
   opts: { initialFocus?: HTMLElement; onEscape: () => void; also?: () => (HTMLElement | null)[]; restoreFocus?: HTMLElement | null }
 ): () => void {
+  const token = Symbol('focus-trap');
+  trapStack.push(token);
   const opener = opts.restoreFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   const regions = () => [container, ...(opts.also?.() ?? [])].filter((r): r is HTMLElement => !!r && document.contains(r));
@@ -31,8 +35,10 @@ export function trapFocus(
   (opts.initialFocus ?? focusables()[0] ?? container).focus({ preventScroll: true });
 
   function onKey(e: KeyboardEvent) {
+    if (trapStack[trapStack.length - 1] !== token) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       opts.onEscape();
       return;
     }
@@ -58,6 +64,8 @@ export function trapFocus(
   document.addEventListener('keydown', onKey);
   return () => {
     document.removeEventListener('keydown', onKey);
+    const idx = trapStack.indexOf(token);
+    if (idx !== -1) trapStack.splice(idx, 1);
     if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
   };
 }

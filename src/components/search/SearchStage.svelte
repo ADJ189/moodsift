@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { probeRuntimeHealth } from '../../lib/health';
   import { keyOf } from '../../lib/media-key';
   import { historyAsCatalogItems } from '../../lib/profile';
   import { isPersonalizationPaused } from '../../lib/profile';
@@ -15,6 +16,7 @@
     getPersonDetails,
     getSimilarTitles,
     getTitleDetails,
+    getTitleEnrichment,
     personImageUrl,
     posterUrl,
     searchDirectors,
@@ -30,6 +32,7 @@
   import CreditsRail from '../ui/CreditsRail.svelte';
   import PosterImage from '../ui/PosterImage.svelte';
   import StarRating from '../ui/StarRating.svelte';
+  import WatchedButton from '../ui/WatchedButton.svelte';
   import WatchlistButton from '../ui/WatchlistButton.svelte';
   import WatchProviders from '../ui/WatchProviders.svelte';
   import FacetSidebar from './FacetSidebar.svelte';
@@ -111,11 +114,14 @@
 
   function onRateSearch(item: CatalogItem, value: RatingValue) {
     profileState.rateItem(item, value, 'search');
+    void getTitleEnrichment(item.id, item.tmdbType).then((meta) => {
+      if (meta) profileState.enrichItem(item, meta);
+    });
     const paused = isPersonalizationPaused();
     showToast(
       paused
         ? `Saved ${value}★ for ${item.title}. Taste Memory is paused, so picks won’t change yet.`
-        : `Saved ${value}★ for ${item.title} — future recommendations will learn from this.`
+        : `Saved ${value}★ for ${item.title} — Taste v2 & v3 will learn from this.`
     );
   }
 
@@ -242,6 +248,12 @@
     void runLocalFuzzy(p.text || query, token);
 
     try {
+      const health = await probeRuntimeHealth();
+      if (token !== reqToken) return;
+      if (health.ok && !health.tmdbConfigured) {
+        phase = 'config-error';
+        return;
+      }
       let dirId = selectedDirector?.id;
       let castId = selectedCast?.id;
       if (!dirId && p.director) {
@@ -565,6 +577,7 @@
               </p>
               <p>{detailTitle.overview}</p>
               <div class="search-detail-actions">
+                <WatchedButton item={detailTitle} />
                 <WatchlistButton item={detailTitle} />
                 <a class="btn btn-ghost" href={tmdbDetailsUrl(detailTitle.id, detailTitle.tmdbType)} target="_blank" rel="noopener">
                   View on TMDB
@@ -577,6 +590,7 @@
                     size="sm"
                     includeTitleInLabel={true}
                     onRate={(v) => onRateSearch(detailTitle!, v)}
+                    onClear={(ratingsByKey[keyOf(detailTitle)] ?? 0) > 0 ? () => profileState.unrateItem(detailTitle!) : undefined}
                   />
                 </div>
               </div>

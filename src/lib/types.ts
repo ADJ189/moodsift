@@ -59,6 +59,10 @@ export interface CatalogItem {
   voteCount: number;
   popularity: number;
   overview: string;
+  /** Optional rich metadata persisted when enriched (bounded lengths) so
+   * Taste v2/v3 learn from rated titles even outside the current pool. */
+  keywords?: string[];
+  peopleIds?: number[];
   externalRatings?: ExternalRatings;
 }
 
@@ -97,7 +101,8 @@ export interface RatingSeed {
   posterPath: string | null;
 }
 
-export type RatingValue = 1 | 2 | 3 | 4 | 5;
+/** Half-star precision rating scale (0.5–5.0 in 0.5 steps). */
+export type RatingValue = 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 | 4.5 | 5;
 
 export interface GenreAffinityMap {
   [key: string]: number;

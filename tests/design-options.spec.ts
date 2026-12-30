@@ -24,9 +24,9 @@ async function openSearch(page: Page) {
 }
 
 test.describe('preferences', () => {
-  test('defaults apply and legacy searchType=compact migrates to density=compact', async ({ page, mock }) => {
+  test('defaults apply and explicit density=compact persists', async ({ page, mock }) => {
     void mock;
-    await seed(page, { palette: 'forest', searchType: 'compact' });
+    await seed(page, { palette: 'forest', density: 'compact' });
     await page.goto('/');
     await expect(html(page)).toHaveAttribute('data-palette', 'forest');
     await expect(html(page)).toHaveAttribute('data-card-type', 'interactive');

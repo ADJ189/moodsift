@@ -36,7 +36,7 @@
       {alt}
       loading={eager ? undefined : 'lazy'}
       decoding="async"
-      fetchpriority={eager ? 'high' : 'low'}
+      fetchpriority={eager ? 'high' : undefined}
       {src}
       onload={() => {
         status = 'loaded';

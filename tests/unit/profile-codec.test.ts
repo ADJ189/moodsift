@@ -1,8 +1,7 @@
 // Unit test (Node `node --test` / Bun `bun test`): the storage codec
-// writes plain versioned JSON (v3) and dual-reads legacy LZ-String (v2) records.
+// writes and reads plain versioned JSON (v3) records only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import LZString from 'lz-string';
 import { decodeProfileRecord, encodeProfileRecord, RECORD_MARKER } from '../../src/lib/profile-codec.ts';
 
 test('profile record round-trips typical, Unicode and emoji JSON as plain v3 JSON', () => {
@@ -19,23 +18,6 @@ test('profile record round-trips typical, Unicode and emoji JSON as plain v3 JSO
     const decoded = decodeProfileRecord(record!);
     assert.deepEqual(decoded, { ok: true, json });
   }
-});
-
-test('dual-read decodes legacy v2 lz-utf16 records and re-encodes as plain v3 json', () => {
-  const sample = JSON.stringify({
-    version: 1,
-    displayName: 'Test Viewer',
-    history: [{ id: 603, tmdbType: 'movie', title: 'The Matrix', rating: 5 }],
-    watchlist: [{ id: 1399, tmdbType: 'tv', title: 'Game of Thrones' }],
-    dismissedKeys: ['movie:999'],
-  });
-  const legacyV2 = `MOODPROFILE|2|lz-utf16|${LZString.compressToUTF16(sample)}`;
-  const decoded = decodeProfileRecord(legacyV2);
-  assert.deepEqual(decoded, { ok: true, json: sample });
-
-  const migratedV3 = encodeProfileRecord(decoded.ok ? decoded.json : '');
-  assert.equal(migratedV3, `MOODPROFILE|3|json|${sample}`);
-  assert.deepEqual(decodeProfileRecord(migratedV3!), { ok: true, json: sample });
 });
 
 test('max-size profile JSON stays well under a 5 MB localStorage budget', () => {
@@ -69,32 +51,35 @@ test('max-size profile JSON stays well under a 5 MB localStorage budget', () => 
     dismissedKeys: Array.from({ length: 500 }, (_, i) => `movie:${10000 + i}`),
   };
   const record = encodeProfileRecord(JSON.stringify(maxProfile))!;
-  // Typical localStorage limit is ~5M UTF-16 chars; worst-case should stay < 1M chars.
   assert.ok(record.length < 1_000_000, `max profile record ${record.length} chars exceeded 1M headroom`);
 });
 
-test('decode reports a specific reason instead of throwing', () => {
+test('decode accepts only v3 json and rejects legacy v2/v1 records cleanly', () => {
   assert.deepEqual(decodeProfileRecord('{"plain":true}'), { ok: false, reason: 'not-a-record' });
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|1|lz-utf16|abc'), { ok: false, reason: 'unsupported-version' });
-  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|json|abc'), { ok: false, reason: 'unsupported-codec' });
-  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|lz-utf16|'), { ok: false, reason: 'corrupt' });
+  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|lz-utf16|abc'), { ok: false, reason: 'unsupported-version' });
+  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|json|abc'), { ok: false, reason: 'unsupported-version' });
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|lz-utf16|abc'), { ok: false, reason: 'unsupported-codec' });
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|json|'), { ok: false, reason: 'corrupt' });
+  assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|json|{broken'), { ok: false, reason: 'corrupt' });
 });
 
-test('H-07: loading two distinct corrupt v2 payloads preserves both backups', async () => {
-  const { __resetInMemoryStateForTests, getProfile } = await import('../../src/lib/profile.ts');
+test('H-07: loading two distinct corrupt v2 payloads preserves both backups and erase removes all owned keys', async () => {
+  const { __resetInMemoryStateForTests, clearRating, eraseTasteMemory, getProfile, isWatched } = await import('../../src/lib/profile.ts');
   const map = new Map<string, string>();
   const orig = globalThis.localStorage;
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: {
+      get length() { return map.size; },
+      key: (i: number) => [...map.keys()][i] ?? null,
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => { map.set(k, v); },
       removeItem: (k: string) => { map.delete(k); },
     },
   });
   try {
+    map.set('cinematch.profile.v1', '{"legacy":true}');
     map.set('cinematch.profile.v2', 'MOODPROFILE|3|json|{corrupt-one');
     __resetInMemoryStateForTests();
     getProfile();
@@ -106,6 +91,47 @@ test('H-07: loading two distinct corrupt v2 payloads preserves both backups', as
     assert.equal(map.get('cinematch.profile.v2.unreadable'), 'MOODPROFILE|3|json|{corrupt-one');
     const values = [...map.entries()].filter(([k]) => k.startsWith('cinematch.profile.v2.unreadable.')).map(([, v]) => v);
     assert.equal(values.includes('MOODPROFILE|3|json|{corrupt-two'), true);
+
+    eraseTasteMemory();
+    assert.equal(map.has('cinematch.profile.v1'), false);
+    assert.equal(map.has('cinematch.profile.v2.unreadable'), false);
+    assert.equal([...map.keys()].some((k) => k.startsWith('cinematch.profile.v2.unreadable.')), false);
+
+    // clearRating preserves watched status even when only a history entry existed.
+    map.set(
+      'cinematch.profile.v2',
+      'MOODPROFILE|3|json|' +
+        JSON.stringify({
+          version: 1,
+          id: 'test-id',
+          displayName: 'Test',
+          avatarColor: '#a78bfa',
+          createdAt: 1,
+          lastVisitAt: 1,
+          history: [
+            {
+              id: 55,
+              tmdbType: 'movie',
+              title: 'History Only Film',
+              year: 2021,
+              posterPath: null,
+              genres: ['drama'],
+              vibe: ['intellectual'],
+              language: 'en',
+              era: 'recent',
+              voteAverage: 7.5,
+              popularity: 20,
+              rating: 4,
+              ratedAt: 1000,
+              source: 'result',
+            },
+          ],
+          watchlist: [],
+        })
+    );
+    __resetInMemoryStateForTests();
+    clearRating({ id: 55, tmdbType: 'movie' });
+    assert.equal(isWatched({ id: 55, tmdbType: 'movie' }), true);
   } finally {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: orig });
   }

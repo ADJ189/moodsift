@@ -33,9 +33,7 @@
           var p = null;
           try { p = JSON.parse(localStorage.getItem('cinematch-appearance:v1') || 'null'); } catch (e) {}
           if (!p || p.version !== 1) p = {};
-          var legacy = localStorage.getItem('cinematch-theme');
-          var mode = p.mode === 'dark' || p.mode === 'light' ? p.mode
-            : (!p.mode && (legacy === 'dark' || legacy === 'light') ? legacy : 'system');
+          var mode = p.mode === 'dark' || p.mode === 'light' ? p.mode : 'system';
           if (mode === 'system') mode = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
           var palette = BG[p.palette] ? p.palette : 'graphite';
           var motion = p.motion === 'full' || p.motion === 'subtle' || p.motion === 'off' ? p.motion
@@ -70,6 +68,18 @@
       }
       #boot-loader img {
         animation: boot-pulse 1.6s ease-in-out infinite;
+      }
+      :root[data-motion='off'] #boot-loader img {
+        animation: none;
+        opacity: 1;
+        transform: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-loader img {
+          animation: none;
+          opacity: 1;
+          transform: none;
+        }
       }
       @keyframes boot-pulse {
         0%, 100% { opacity: 0.55; transform: scale(0.94); }

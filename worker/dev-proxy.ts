@@ -2,8 +2,8 @@
 //
 // Vite development/preview middleware calling the exact production Worker
 // handlers for /api/health, /api/tmdb/*, /api/omdb, /api/img/*, and /models/*.
-// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY, or legacy VITE_* keys)
-// stay strictly inside Node dev tooling and are never baked into dist/.
+// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY) stay strictly inside
+// Node dev tooling and are never baked into dist/.
 
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';

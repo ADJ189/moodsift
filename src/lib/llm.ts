@@ -31,6 +31,7 @@ import { getAiMode, subscribeAiMode } from './ai-settings';
 import { classifyFailure, type DiagnosticResult } from './ai-diagnostics';
 import type { OutMsg as WorkerOutMsg } from './ai-engine';
 import { keyOf } from './media-key';
+import { defaultResourceGuard } from './resource-guard';
 import type { ScoredItem } from './types';
 
 /** `disabled` = Lightweight / data saver: no model is ever downloaded. */
@@ -45,6 +46,8 @@ const LOAD_HARD_TIMEOUT_MS = 20 * 60_000;
 // Per generation, measured from when the worker starts decoding it (not from
 // when it was queued behind earlier ones).
 const GENERATE_TIMEOUT_MS = 30_000;
+// Release model RAM/VRAM after idle while keeping the small explanation cache.
+const AI_WORKER_IDLE_MS = 120_000;
 const CACHE_MAX_ENTRIES = 150;
 
 let worker: Worker | null = null;
@@ -62,10 +65,13 @@ let diagCancelled = false;
 
 let loadingPromise: Promise<void> | null = null;
 let loadSettle: { resolve: () => void; reject: (e: Error) => void } | null = null;
+let engineGeneration = 0;
+let resetAbort = new AbortController();
 let idleTimer: number | null = null;
 let hardTimer: number | null = null;
 let genTimer: number | null = null;
 let genTimerId = 0;
+let workerIdleTimer: number | null = null;
 
 const pending = new Map<number, (text: string | null) => void>();
 const inflight = new Map<string, Promise<string | null>>();
@@ -151,10 +157,34 @@ function clearGenTimer(): void {
   genTimerId = 0;
 }
 
+function clearWorkerIdleTimer(): void {
+  if (workerIdleTimer !== null) {
+    window.clearTimeout(workerIdleTimer);
+    workerIdleTimer = null;
+  }
+}
+
+function scheduleWorkerIdleUnload(): void {
+  clearWorkerIdleTimer();
+  if (!worker || status !== 'ready' || diagnosing || pending.size > 0 || inflight.size > 0) return;
+  workerIdleTimer = window.setTimeout(() => {
+    workerIdleTimer = null;
+    if (!worker || status !== 'ready' || diagnosing || pending.size > 0 || inflight.size > 0) return;
+    // Unload weights from RAM/VRAM while preserving the cached reworded strings.
+    dropWorker();
+    status = 'unavailable';
+    statusDetail = 'On-device AI unloaded after being idle to free memory. Turn it on again anytime.';
+    stageText = '';
+    activeModelKey = '';
+    notify();
+  }, AI_WORKER_IDLE_MS);
+}
+
 /** Terminates the worker (stopping any download or decode) and answers every
  * waiting request with `null` so callers fall back to the rule-based reasons. */
 function dropWorker(): void {
   clearGenTimer();
+  clearWorkerIdleTimer();
   worker?.terminate();
   worker = null;
   const waiting = [...pending.values()];
@@ -205,6 +235,10 @@ function failLoad(message: string, result?: DiagnosticResult): void {
 
 /** Back to a clean "not loaded" state — used when the AI engine mode changes. */
 function resetEngine(): void {
+  engineGeneration += 1;
+  const oldAbort = resetAbort;
+  resetAbort = new AbortController();
+  oldAbort.abort();
   clearLoadTimers();
   dropWorker();
   const settle = loadSettle;
@@ -290,6 +324,7 @@ function onWorkerMessage(w: Worker, msg: WorkerOutMsg): void {
       loadSettle = null;
       notify();
       settle?.resolve();
+      scheduleWorkerIdleUnload();
       return;
     }
     case 'error':
@@ -310,6 +345,7 @@ function onWorkerMessage(w: Worker, msg: WorkerOutMsg): void {
       const resolve = pending.get(msg.id);
       pending.delete(msg.id);
       resolve?.(msg.text);
+      scheduleWorkerIdleUnload();
       return;
     }
   }
@@ -377,20 +413,38 @@ export async function enableLocalAi(diagnoseOptions?: { quality: boolean }): Pro
     throw new Error(statusDetail);
   }
 
+  const gen = engineGeneration;
+  const signal = resetAbort.signal;
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
-  const promise = new Promise<void>((resolve, reject) => {
-    loadSettle = { resolve, reject };
-    armIdleTimer();
-    hardTimer = window.setTimeout(
-      () => failLoad('Loading the on-device model took too long. Try again on a faster connection.'),
-      LOAD_HARD_TIMEOUT_MS
-    );
-    w.postMessage({ type: 'load', mode: getAiMode(), coarsePointer, ...(diagnoseOptions ? { diagnose: diagnoseOptions } : {}) });
-  }).finally(() => {
-    // Only clear our own entry: a cancelled load must not wipe a newer one.
-    if (loadingPromise === promise) loadingPromise = null;
-  });
+  const promise = defaultResourceGuard
+    .run(
+      'heavy',
+      'ai',
+      () =>
+        new Promise<void>((resolve, reject) => {
+          if (gen !== engineGeneration || w !== worker || getAiMode() === 'lightweight') {
+            resolve();
+            return;
+          }
+          loadSettle = { resolve, reject };
+          armIdleTimer();
+          hardTimer = window.setTimeout(
+            () => failLoad('Loading the on-device model took too long. Try again on a faster connection.'),
+            LOAD_HARD_TIMEOUT_MS
+          );
+          w.postMessage({ type: 'load', mode: getAiMode(), coarsePointer, ...(diagnoseOptions ? { diagnose: diagnoseOptions } : {}) });
+        }),
+      { signal }
+    )
+    .catch((err) => {
+      if (gen !== engineGeneration || signal.aborted) return;
+      throw err;
+    })
+    .finally(() => {
+      // Only clear our own entry: a cancelled load must not wipe a newer one.
+      if (loadingPromise === promise) loadingPromise = null;
+    });
   loadingPromise = promise;
   return promise;
 }
@@ -442,6 +496,7 @@ export async function runDiagnostics(opts?: { quality: boolean }): Promise<Diagn
   } finally {
     diagnosing = false;
     notify();
+    scheduleWorkerIdleUnload();
   }
   return diagCancelled ? null : lastResult;
 }
@@ -487,30 +542,46 @@ export async function generateExplanation(item: ScoredItem, quizSummary: string)
   const running = inflight.get(key);
   if (running) return running;
 
+  clearWorkerIdleTimer();
   const w = worker;
+  const gen = engineGeneration;
+  const signal = resetAbort.signal;
   const id = nextRequestId++;
-  const promise = new Promise<string | null>((resolve) => {
-    pending.set(id, resolve);
-    w.postMessage({
-      type: 'generate',
-      id,
-      item: {
-        title: cleanField(item.title, MAX_TITLE_CHARS),
-        year: item.year,
-        reasons: item.reasons
-          .slice(0, MAX_REASONS)
-          .map((r) => cleanField(r, MAX_REASON_CHARS))
-          .filter(Boolean),
-      },
-      quizSummary: summary,
-    });
-  })
+  const promise = defaultResourceGuard
+    .run(
+      'heavy',
+      'ai',
+      () =>
+        new Promise<string | null>((resolve) => {
+          if (gen !== engineGeneration || w !== worker || status !== 'ready' || getAiMode() === 'lightweight') {
+            resolve(null);
+            return;
+          }
+          pending.set(id, resolve);
+          w.postMessage({
+            type: 'generate',
+            id,
+            item: {
+              title: cleanField(item.title, MAX_TITLE_CHARS),
+              year: item.year,
+              reasons: item.reasons
+                .slice(0, MAX_REASONS)
+                .map((r) => cleanField(r, MAX_REASON_CHARS))
+                .filter(Boolean),
+            },
+            quizSummary: summary,
+          });
+        }),
+      { signal }
+    )
     .then((text) => {
-      if (text) remember(key, text);
-      return text;
+      if (text && gen === engineGeneration && w === worker) remember(key, text);
+      return gen === engineGeneration ? text : null;
     })
+    .catch(() => null)
     .finally(() => {
-      inflight.delete(key);
+      if (inflight.get(key) === promise) inflight.delete(key);
+      scheduleWorkerIdleUnload();
     });
   inflight.set(key, promise);
   return promise;

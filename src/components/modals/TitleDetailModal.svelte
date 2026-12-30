@@ -3,6 +3,7 @@
   import { trapFocus } from '../../lib/a11y';
   import { ICON } from '../../lib/icons';
   import { keyOf } from '../../lib/media-key';
+  import { dismissTitle } from '../../lib/profile';
   import { showToast } from '../../lib/toast';
   import { backdropUrl, getCredits, posterUrl, tmdbDetailsUrl } from '../../lib/tmdb';
   import type { Credits, RatingValue, ScoredItem } from '../../lib/types';
@@ -20,10 +21,12 @@
     rating?: RatingValue;
     opener?: HTMLElement;
     onRate: (value: RatingValue) => void;
+    onClear?: () => void;
+    onDismiss?: () => void;
     onClose: () => void;
   }
 
-  let { item, rating = undefined, opener, onRate, onClose }: Props = $props();
+  let { item, rating = undefined, opener, onRate, onClear, onDismiss, onClose }: Props = $props();
 
   let dialogEl = $state<HTMLElement | null>(null);
   let closeBtnEl = $state<HTMLButtonElement | null>(null);
@@ -36,6 +39,7 @@
     const k = keyOf(item);
     return profileState.profile.watchlist.some((w) => keyOf(w) === k);
   });
+  const watched = $derived.by(() => profileState.watchedKeys.has(keyOf(item)));
 
   onMount(() => {
     void getCredits(item.id, item.tmdbType)
@@ -77,6 +81,23 @@
         ? `Saved \u201c${item.title}\u201d to your watchlist`
         : `Removed \u201c${item.title}\u201d from your watchlist`
     );
+  }
+
+  function toggleWatched() {
+    const nowWatched = profileState.toggleWatchedItem(item);
+    showToast(
+      nowWatched
+        ? `Marked \u201c${item.title}\u201d as watched`
+        : `Removed \u201c${item.title}\u201d from watched`
+    );
+  }
+
+  function markNotForMe() {
+    dismissTitle(item);
+    profileState.refresh();
+    showToast(`Hidden \u201c${item.title}\u201d \u2014 Taste v2/v3 will steer away from similar picks`);
+    onDismiss?.();
+    close();
   }
 </script>
 
@@ -177,16 +198,31 @@
           View trailer &amp; full details ↗
         </a>
         <button
+          class={["btn btn-ghost modal-watchlist-btn", (watched) && "active"]}
+          type="button"
+          aria-pressed={watched ? 'true' : 'false'}
+          onclick={toggleWatched}
+        >
+          {watched ? '✓ Watched' : 'Mark watched'}
+        </button>
+        <button
           class={["btn btn-ghost modal-watchlist-btn", (saved) && "active"]}
           type="button"
           onclick={toggleSaved}
         >
           {saved ? '✓ In watchlist' : '+ Watchlist'}
         </button>
+        <button
+          class="btn btn-ghost modal-dismiss-btn"
+          type="button"
+          onclick={markNotForMe}
+        >
+          Not for me
+        </button>
       </div>
 
       <p class="modal-rate-label">
-        Rate it, or rate it after you watch — either sharpens your picks:
+        Watched it? Rate 0.5–5 stars (click left half for half-stars) to sharpen Taste v2 &amp; v3:
       </p>
       <StarRating
         value={rating}
@@ -196,6 +232,14 @@
         onRate={(v) => {
           onRate(v);
           close();
+        }}
+        onClear={() => {
+          if (onClear) {
+            onClear();
+          } else {
+            profileState.unrateItem(item);
+            showToast(`Cleared rating for \u201c${item.title}\u201d`);
+          }
         }}
       />
     </div>

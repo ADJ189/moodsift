@@ -5,37 +5,6 @@ import type { SettingsSectionId } from '../lib/settings-schema';
 
 export type SettingsSection = SettingsSectionId;
 
-type LegacyTab =
-  | 'overview'
-  | 'cards'
-  | 'search'
-  | 'theme'
-  | 'readability'
-  | 'motion'
-  | 'ai'
-  | 'memory'
-  | 'advanced'
-  | 'themes'
-  | 'typography'
-  | 'layout'
-  | 'accessibility';
-
-const LEGACY_MAP: Record<LegacyTab, SettingsSection> = {
-  overview: 'appearance',
-  cards: 'appearance',
-  search: 'browsing',
-  theme: 'appearance',
-  readability: 'accessibility',
-  motion: 'accessibility',
-  ai: 'ai-performance',
-  memory: 'profile-taste',
-  advanced: 'about-advanced',
-  themes: 'appearance',
-  typography: 'accessibility',
-  layout: 'browsing',
-  accessibility: 'accessibility',
-};
-
 const VALID_NEW = new Set<SettingsSection>([
   'profile-taste',
   'appearance',
@@ -48,9 +17,7 @@ const VALID_NEW = new Set<SettingsSection>([
 ]);
 
 export function resolveSettingsSection(raw: string | undefined): SettingsSection {
-  if (!raw) return 'appearance';
-  if (VALID_NEW.has(raw as SettingsSection)) return raw as SettingsSection;
-  if (Object.hasOwn(LEGACY_MAP, raw)) return LEGACY_MAP[raw as LegacyTab];
+  if (raw && VALID_NEW.has(raw as SettingsSection)) return raw as SettingsSection;
   return 'appearance';
 }
 
@@ -77,7 +44,7 @@ function createUiState() {
     return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
   }
 
-  function openAppearancePanel(initial: SettingsSection | LegacyTab = 'appearance'): void {
+  function openAppearancePanel(initial: SettingsSection = 'appearance'): void {
     if (settingsOpen && !settingsClosing) return;
     settingsInitial = resolveSettingsSection(initial);
     settingsClosing = false;

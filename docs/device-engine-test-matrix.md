@@ -25,16 +25,17 @@ WebKit 27.2. Every project runs against production builds (`dist-e2e/` and
 
 All projects cap **`workers: 3`**.
 
-### Spec split (22 `tests/*.spec.ts` files)
+### Spec split (23 `tests/*.spec.ts` files)
 
 - **Browser-free `logic` project (8 specs):** `ai-manifest-script`, `local-ai-diagnostics`, `local-ai-engine`, `local-ai-integrity`, `local-ai-policy`, `model-proxy`, `profile-storage`, `worker-route`.
-- **Browser UI projects (14 specs):** `a11y`, `appearance`, `design-options`, `flows`, `landing-carousel`, `local-ai-settings`, `matrix`, `modal-contract`, `regressions`, `search-integrity`, `settings-integrity`, `settings-studio`, `taste-memory-ui`, `visual`.
+- **Browser UI projects (15 specs):** `a11y`, `appearance`, `design-options`, `flows`, `focus-hitboxes`, `landing-carousel`, `local-ai-settings`, `matrix`, `modal-contract`, `regressions`, `search-integrity`, `settings-integrity`, `settings-studio`, `taste-memory-ui`, `taste-shadow-ui` (+ opt-in `visual`).
 - **Deleted duplicate:** `tests/local-ai-matrix.spec.ts` (covered by `tests/unit/local-ai-matrix.test.ts`; enforced absent by `tests/unit/hallmark.test.ts`).
 
 ## Commands
 
 ```bash
-bun test tests/unit    # 110 pure-logic tests / 19 files (~225 ms; Node CI: `npm run test:unit`)
+bun test tests/unit    # 122 pure-logic tests / 21 files (Node CI: `npm run test:unit`)
+npm run taste:eval     # synthetic 6-persona × 5-seed multi-engine benchmark (docs/Taste-Engine-Benchmark.md)
 npm run test:logic     # 8 non-browser Playwright specs (zero browser launch)
 npm test               # chromium-desktop + chromium-mobile (14 UI specs)
 npm run test:devices   # tablet, 320 px, landscape, webkit-mobile, firefox-mobile
@@ -60,6 +61,14 @@ npm run test:visual    # opt-in screenshots; baselines are not committed
 | WebGPU | Mocked `navigator.gpu.requestAdapter()` | Actual GPU adapters and drivers |
 | Storage failure | Throwing `localStorage` and corrupt record | Browser-specific quota edge cases |
 | Text zoom | `html { font-size: 200% }` | Browser UI zoom / OS text scaling |
+
+## Active Cross-Browser Optimization Rules
+
+Verified across `src/lib/browser-profile.ts`, CSS, and Workers:
+- **Compositor blur bounds:** `header.css`, `primitives.css`, and `rating.css` read `--profile-blur-px` / `--profile-saturate-pct` so mobile Blink/Gecko/WebKit drop blur load automatically (poster card action pills remain blur-free).
+- **WASM thread bounds:** `embedding-worker.ts` caps `numThreads` to `resolveBrowserProfile('auto').compute.wasmMaxThreads` (`1` on iOS WebKit, `2` on macOS WebKit / Android Blink / Gecko mobile, up to `4` on desktop Blink/Gecko).
+- **Fetch concurrency bounds:** `ResultsScreen.svelte` caps OMDb `ENRICH_CONCURRENCY` by `profile.compute.maxConcurrentFetches` (`3–6` per engine/form factor).
+- **LCP & scroll hygiene:** `PosterImage.svelte` omits forced `fetchpriority="low"` on lazy viewport posters; `WatchedLoggerModal.svelte` sets `overscroll-behavior: contain` and `content-visibility: auto; contain-intrinsic-size: 0 74px`; `#boot-loader img` honors `data-motion="off"` and `prefers-reduced-motion: reduce`.
 
 ## Latest verified snapshot (`Quadro @ 2a13d6b`)
 

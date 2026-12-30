@@ -3,6 +3,7 @@
 // Optional secondary connector. Calls Moodsift's same-origin `/api/omdb`
 // Worker relay so OMDB_KEY stays strictly server-side. Fails soft on 503.
 
+import { getCachedRuntimeHealth } from './health.ts';
 import type { ExternalRatings } from './types';
 
 export const isOmdbConfigured = import.meta.env.VITE_OMDB_DISABLED !== 'true';
@@ -44,11 +45,15 @@ function writeCache(key: string, value: ExternalRatings | null, ttlMs: number, n
 
 export async function fetchExternalRatings(
   title: string,
-  year: number
+  year: number,
+  tmdbType?: 'movie' | 'tv'
 ): Promise<ExternalRatings | null> {
   if (!isOmdbConfigured) return null;
+  const health = getCachedRuntimeHealth();
+  if (health?.ok && !health.omdbConfigured) return null;
 
-  const cacheKey = `${title}:${year}`;
+  const omdbType = tmdbType === 'tv' ? 'series' : tmdbType === 'movie' ? 'movie' : undefined;
+  const cacheKey = `${omdbType ?? 'any'}:${title}:${year}`;
   const now = Date.now();
   const cached = readCache(cacheKey, now);
   if (cached.hit) return cached.value;
@@ -58,6 +63,7 @@ export async function fetchExternalRatings(
       t: title,
       y: String(year),
     });
+    if (omdbType) params.set('type', omdbType);
 
     // A hung request must never hold the results screen hostage.
     const res = await fetch(`/api/omdb?${params.toString()}`, {
