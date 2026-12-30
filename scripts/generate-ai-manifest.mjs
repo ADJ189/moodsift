@@ -24,7 +24,7 @@ const MANIFEST_PATH = fileURLToPath(new URL('../src/data/ai-manifest.json', impo
 const HOST = 'https://huggingface.co';
 
 /** dtype → the weights file Transformers.js requests for it. */
-export const WEIGHTS_FILE = { q4f16: 'onnx/model_q4f16.onnx', q4: 'onnx/model_q4.onnx', q8: 'onnx/model_quantized.onnx' };
+export const WEIGHTS_FILE = { q4f16: 'onnx/model_q4f16.onnx', q8: 'onnx/model_quantized.onnx' };
 const SMALL_FILES = ['config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json'];
 
 /** Returns paths for weights, optional external-data shards and supporting files.
