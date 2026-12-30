@@ -164,8 +164,8 @@
         oninput={onQueryInput}
       />
 
-      {#if loading || searching}
-        <p class="wl-status" role="status">{searching ? 'Searching catalog…' : 'Loading popular titles…'}</p>
+      {#if query.trim().length >= 2 ? searching : loading}
+        <p class="wl-status" role="status">{query.trim().length >= 2 ? 'Searching catalog…' : 'Loading popular titles…'}</p>
       {:else if displayed.length === 0}
         <p class="wl-status" role="status">
           {query.trim().length >= 2 ? 'No matches found. Try another title.' : 'Popular starter list unavailable offline. Search when connected.'}

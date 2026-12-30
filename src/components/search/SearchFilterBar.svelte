@@ -55,7 +55,7 @@
   }
 
   function onBarKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && genreOpen) {
+    if (e.key === 'Escape' && genreOpen && !document.querySelector('[aria-modal="true"]')) {
       e.preventDefault();
       e.stopPropagation();
       genreOpen = false;

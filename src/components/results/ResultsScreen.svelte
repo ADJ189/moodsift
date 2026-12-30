@@ -359,16 +359,18 @@
     batch = rescore(count, { ignoreShown: true });
     if (batch.length > 0) return { batch, note: null };
 
-    if (pageOffset <= MAX_PAGE_OFFSET) {
+    while (pageOffset <= MAX_PAGE_OFFSET && !cancelled) {
       try {
         const more = await discoverCandidates(filters(), pageOffset);
         pageOffset += 3;
+        if (more.length === 0) break;
         mergeCandidates(more);
         await enrichTopCandidates();
         batch = rescore(count, { ignoreShown: true });
         if (batch.length > 0) return { batch, note: null };
       } catch {
         // Continue to fallback bands
+        break;
       }
     }
 
