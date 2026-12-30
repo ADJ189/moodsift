@@ -2,7 +2,8 @@ node_modules/
 dist/
 .DS_Store
 .env
-.env.local
+.env.*
+!.env.example
 *.local
 .wrangler/
 dist-e2e/
@@ -10,4 +11,3 @@ dist-e2e-nokey/
 test-results/
 playwright-report/
 tests/**/*-snapshots/
-crates/target/

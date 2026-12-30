@@ -1,53 +1,52 @@
 # AGENTS.md — Moodsift contributor & agent guide
 
-Fast path for anyone (human or AI) changing Moodsift. Records architecture,
-engine/AI/storage invariants, privacy rules, verification commands, and
-maintainer workflows. **Read this before editing scoring, storage, AI, Worker
-code, or user-facing claims.** When this file and the code disagree, the code
-wins — then update this file in the same change.
+This file is the fast path for anyone (human or AI) changing Moodsift. It
+records the architecture, engine/AI/storage invariants, privacy rules,
+verification commands, and maintainer workflows. **Read this before editing
+scoring, storage, AI, Worker code, or user-facing claims.** When this file and
+the code disagree, the code wins — then update this file in the same change.
 
 For humans: see [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What Moodsift is
 
-Moodsift (`v1.14.2`) is a Svelte 5 movie and TV recommendation web app. A
-7-question adaptive quiz plus ratings feeds a **deterministic, client-side
-scoring engine** over proxied TMDB catalog data. An optional on-device AI Web
-Worker only rewords rule-based explanation text — it never selects or reorders
-titles. No accounts, no behavioral analytics, no Session Replay, no cookies, and
-no server-side user data (only optional, opt-out anonymous crash-only Sentry
-diagnostics when `VITE_SENTRY_DSN` is set).
+Moodsift (`v1.15.0`) is a Svelte 5 movie and TV recommendation web app. A
+7-question adaptive quiz plus a few ratings feeds a **deterministic, client-side
+scoring engine** over live TMDB catalog data. An optional on-device AI Web
+Worker only rewords the rule-based explanation text — it never selects or
+reorders titles. There are no accounts, no behavioral analytics, no Session
+Replay, no cookies, and no server-side user data (only optional, opt-out
+anonymous crash-only Sentry diagnostics when `VITE_SENTRY_DSN` is set).
 
 - **Live:** <https://moodsift.adj189.workers.dev/>
-- **Stack:** Svelte 5 runes + Strict TypeScript (`typescript` 7.1 native compiler + `svelte-check` via `@sveltejs/ts-content-mapper`) + Vite 8.4 (Rolldown/Oxc, Rust). Lint: `oxlint` 1.100 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
-- **Deploy target:** Real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`, Workers Static Assets, `run_worker_first: true`) — *not* Cloudflare Pages. Do not rename `"name": "moodsift"` (it is the `workers.dev` subdomain).
+- **Stack:** Svelte 5 + Strict TypeScript (`typescript` 7.1 native compiler + `svelte-check` via `@sveltejs/ts-content-mapper`) + Vite 8.4 (Rolldown/Oxc, Rust). Lint: `oxlint` 1.99 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
+- **Deploy target:** Real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`, Workers Static Assets) — *not* Cloudflare Pages. Do not rename the Worker (`"name": "moodsift"` is the `workers.dev` subdomain; renaming creates a new, unconfigured Worker).
 
 ## Quick start & canonical toolchains
 
 **Node 26 + npm** are canonical for GitHub Actions CI, `package-lock.json`,
 Wrangler, and production builds. **Bun** is preferred locally for fast script
-and unit-test execution (`bunfig.toml` preloads `scripts/bun-preload.ts`). Do
-not introduce heavy JS linters, formatters, or test frameworks when `oxlint`,
-Vite 8/Rolldown, TS 7, and Bun/Node already cover the job.
+and unit-test execution. Do not introduce heavy JS linters, formatters, or test
+frameworks when `oxlint`, Vite 8/Rolldown, TS 7, and Bun/Node already cover the
+job.
 
 ```bash
 npm ci                               # canonical install (CI uses --ignore-scripts --prefer-offline --no-audit --no-fund)
-cp .env.example .env                 # local dev proxy reads TMDB_TOKEN/TMDB_KEY & optional OMDB_KEY
+cp .env.example .env                 # VITE_TMDB_TOKEN (or VITE_TMDB_KEY) for live data; VITE_OMDB_KEY optional
 
 # Local dev & checks (prefer Bun locally for speed)
-bun run dev                          # Vite dev server on :5173 (mounts worker/dev-proxy.ts relays)
+bun run dev                          # Vite dev server on :5173 (mounts /models/ proxy)
 bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
 bun run build                        # npm run typecheck && vite build → dist/
-bun test tests/unit                  # fast local unit suite (~225 ms, 19 files / 110 tests with scripts/bun-preload.ts)
-npm run test:logic                   # 8 pure-Node Playwright specs (no browser launched)
-npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v4, baseline + SIMD + checksums)
+bun test tests/unit                  # fast local unit, chaos, perf & hallmark runner (~350 ms, 18 files / 93 tests with scripts/bun-preload.ts)
+npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (baseline + SIMD + SHA-256 allowlist)
 npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
-npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (110 tests)
+npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts`
 npm run build:e2e                    # dist-e2e/ (set VITE_TMDB_KEY=test-fixture-key)
-npm run build:e2e:nokey              # dist-e2e-nokey/ via scripts/build-e2e-nokey.mjs
+npm run build:e2e:nokey              # dist-e2e-nokey/ via scripts/build-e2e-nokey.mjs (clears VITE_TMDB_KEY/TOKEN even if .env is set)
 npm run worker:dev                   # run the real Cloudflare Worker locally against dist/
 npm run deploy                       # npm run build && wrangler deploy
 ```
@@ -55,14 +54,15 @@ npm run deploy                       # npm run build && wrangler deploy
 Browser test commands (Playwright `1.66.1`, capped at **`workers: 3`**):
 
 ```bash
-npm test                             # fast UI gate: chromium-desktop + chromium-mobile (mocked TMDB)
+npm test                             # fast gate: chromium-desktop + chromium-mobile (mocked TMDB)
 npm run test:devices                 # chromium-tablet, chromium-small, chromium-landscape, webkit-mobile, firefox-mobile
 npm run test:engines                 # webkit-desktop, webkit-mobile, firefox-desktop, firefox-mobile
-npm run test:matrix                  # all 10 Playwright projects (logic + 9 browser projects; slow release check)
+npm run test:matrix                  # all 9 Playwright projects (slow; release check)
 npm run test:visual                  # opt-in screenshot specs (VISUAL=1; baselines NOT committed)
 ```
 
-One-time browser install (`1.66.1` uses Chromium 161 / Firefox 162 / WebKit 27.2):
+One-time browser install (version-bound — re-run after every Playwright bump:
+`1.66.1` uses Chromium 161 / Firefox 162 / WebKit 27.2):
 
 ```bash
 npx --no-install playwright install chromium firefox webkit
@@ -77,110 +77,125 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 
 ### Verification checklist (before calling work done)
 
-1. `bun run typecheck` — 0 errors (checks `src/`, `worker/`, `tests/`, `vite.config.ts`, `playwright.config.ts`).
-2. `bun run lint` — **0 warnings, 0 errors**.
-3. `bun run build` — succeeds cleanly (`dist/`).
-4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **110/110** across 19 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
-5. `npm run test:logic` — 8 pure-Node specs pass with zero browser launch.
-6. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
-7. Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
+1. `bun run typecheck` — must be 0 errors (checks `src/`, `worker/`, `tests/`, `vite.config.ts`, `playwright.config.ts`).
+2. `bun run lint` — must be **0 warnings, 0 errors**.
+3. `bun run build` — must succeed cleanly (`dist/`).
+4. `bun test tests/unit` and/or `npm run test:unit` — all pure-logic unit tests pass. Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax (e.g., constructor parameter properties) so Node 26's native strip-only runner works with zero flags.
+5. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 
-What CI actually runs:
+What CI actually runs (independent workflows mirroring CompressZ):
 
-- `ci.yml` (`CI`, `paths-ignore: ['**.md', 'docs/**']` on `push`):
-  - `lint-and-typecheck`: `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, runs `typecheck`, `oxlint`, and `node --test --test-reporter=tap tests/unit/*.test.ts` (`>= 105` passing) in parallel, then builds `dist/`.
-  - `rust-wasm`: PR path-filtered for `crates/`, `scripts/build-wasm.mjs`, `public/wasm/`, `src/lib/wasm/`, `package.json`, and `ci.yml`; runs `npm run test:rust` and `node --test tests/unit/taste-v2.test.ts`.
-  - `dependency-audit`: `npm audit --audit-level=high`.
-- `e2e.yml` (`E2E`, `paths-ignore: ['**.md', 'docs/**']` on `push`):
-  - `build`: builds `dist-e2e/` and `dist-e2e-nokey/` once (`e2e-dist`, retention **3 days**).
-  - `logic-specs`: runs the 8 pure-Node specs once via `--project=logic` with zero browser install.
-  - `playwright`: 5 UI-only matrix jobs (`chromium-desktop`, `chromium-mobile`, `webkit-desktop`, `webkit-mobile`, `firefox-desktop`; `--workers=3`, per-browser cache via `actions/cache@v6`).
-- `lighthouse.yml` (`Lighthouse CI`, `paths-ignore: ['**.md', 'docs/**']`): builds `dist/` and runs SHA-pinned `treosh/lighthouse-ci-action` v13 against `./lighthouserc.json`.
-- `codeql.yml` (`CodeQL`, `paths-ignore: ['**.md', 'docs/**']` + weekly cron): scans `javascript-typescript`, `actions`, and `rust` (`build-mode: none`, `queries: security-extended`).
+- `ci.yml` (`CI`): three parallel jobs (Node 26, `persist-credentials: false`):
+  - `lint-and-typecheck` (`Lint, typecheck & build`): `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, runs `typecheck`, `oxlint`, and `node --test --test-reporter=tap tests/unit/*.test.ts` (`>= 80` passing) **in parallel** so every check reports even if another fails, then builds `dist/`.
+  - `rust-wasm` (`Rust WASM tests & clippy`): PR path-filtered for `crates/`, `scripts/build-wasm.mjs`, `public/wasm/`, `src/lib/wasm/`, `package.json`, and `ci.yml`; SHA-pinned `dtolnay/rust-toolchain`, `actions/cache@v6`, runs `npm run test:rust` and `node --test tests/unit/taste-v2.test.ts`.
+  - `dependency-audit` (`Dependency advisory gate`): `npm audit --audit-level=high`.
+- `e2e.yml` (`E2E`): independent of `ci.yml` (runs even if unit tests fail).
+  - `build` (`Build dist bundle`): builds `dist-e2e/` (`VITE_TMDB_KEY=test-fixture-key`) and `dist-e2e-nokey/` once and uploads `e2e-dist`.
+  - `playwright` (`Playwright (${{ matrix.name }})`): 5 matrix jobs (`chromium-desktop`, `chromium-mobile`, `webkit-desktop`, `webkit-mobile`, `firefox-desktop`) reusing `e2e-dist` (`PLAYWRIGHT_SKIP_BUILD=1`, `--workers=3`, per-browser cache via `actions/cache@v6`, direct `./node_modules/.bin/*` invocations with no `npx`). `firefox-mobile` runs locally via `test:engines` / `test:devices` / `test:matrix`.
+- `lighthouse.yml` (`Lighthouse CI`): independent of `ci.yml`; builds `dist/` and runs SHA-pinned `treosh/lighthouse-ci-action` v13 against `./lighthouserc.json`.
+- `codeql.yml` (`CodeQL`): scans `javascript-typescript`, `actions`, and `rust` (`build-mode: none`, `queries: security-extended`) on pushes/PRs to `main`, weekly, and `workflow_dispatch`.
+- Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
 
-**PowerShell / Windows notes:** Do not use `&&` / `||` chaining or POSIX flags in PowerShell 5.1; use `;` with `$LASTEXITCODE` checks. Set env vars via `$env:VAR='value'`.
+**PowerShell / Windows notes:** Do not use `&&` / `||` chaining or POSIX flags in PowerShell 5.1; use `;` with `$LASTEXITCODE` checks. Set env vars via `$env:VAR='value'` (e.g., `$env:VITE_TMDB_KEY='test-fixture-key'; npm run build:e2e`, `$env:PLAYWRIGHT_SKIP_BUILD='1'`). Playwright's `webServer` `env` block handles cross-platform vars automatically.
 
-## Repository map
+## Repository map (Phase 0–5 additions)
 
-```text
+- **Svelte 5 Shell & Runes Bridges:** `src/App.svelte`, `src/components/**/*.svelte` (30 components incl. `TopNavBar.svelte` default, optional `SpatialSidebar.svelte` & compact dock), `src/state/{app,appearance,compare,profile,ui,workspace}.svelte.ts`.
+- **Browser Profiles & Telemetry:** `src/lib/browser-profile.ts` (6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe), `src/lib/sentry.ts` (`@sentry/svelte`, env-only DSN, default-ON crash-only, live opt-out), `src/lib/sentry-privacy.ts` (CompressZ-style strict allowlist scrubber).
+- **Taste Engine v2 & Rust/WASM:** `src/lib/taste/{spec,features,reference-v2,eval}.ts`, `crates/moodsift-core/` (`score`, `rank`, `eval`, `import`, `artwork`, `search`), `scripts/build-wasm.mjs`, `src/lib/wasm/{verifiedWasm,wasmChecksums,coreBridge}.ts` (`1,040 B` gzipped).
+- **Phase 2–4 Domain Modules:** `src/lib/resource-guard.ts`, `src/lib/catalog-cache.ts`, `src/lib/content-filters.ts`, `src/lib/link-resolver.ts`, `src/lib/query-parser.ts`, `src/lib/router.ts`, `src/lib/mood-spaces.ts`, `src/lib/up-next.ts`, `src/lib/adaptive-theme.ts`, `src/lib/settings-schema.ts`.
+- **Unit, Chaos, Perf & Hallmark Suites:** `tests/unit/` (18 files / 93 tests incl. `chaos-monkey.test.ts`, `perf-budgets.test.ts`, `taste-v2.test.ts`, `phase2-3-4.test.ts`, `browser-profile.test.ts`, `sentry-privacy.test.ts`, `hallmark.test.ts`, `worker-proxies.test.ts`, `preload-guard.test.ts`, `search-facets.test.ts`).
+
+```
 index.html                      HTML shell + theme-color split meta
-wrangler.jsonc                  Cloudflare Worker config (name: "moodsift", run_worker_first: true, fetch_redirect_error, traces.enabled: false)
-vite.config.ts                  Vite 8 build + worker/dev-proxy.ts middleware
-playwright.config.ts            10 projects: `logic` (8 pure-Node specs) + 9 browser UI projects (workers: 3)
+wrangler.jsonc                  Cloudflare Worker config (name: "moodsift", run_worker_first: true)
+vite.config.ts                  Vite 8 build (manual chunks: llm, ambient) + /models/ dev/preview proxy
+playwright.config.ts            9-project matrix (workers: 3, PLAYWRIGHT_SKIP_BUILD=1, keyed + keyless servers)
 tsconfig.json                   strict TS 7, allowImportingTsExtensions, noEmit, includes tests/
 .oxlintrc.json                  oxlint plugins: typescript, unicorn, oxc, import
 lighthouserc.json               Lighthouse CI assertions
-bunfig.toml                     Bun preload configuration (scripts/bun-preload.ts)
-crates/moodsift-core/           pure-Cargo Rust/WASM crate (ABI v4: score, rank, eval, import, artwork, search, cosine batch)
-public/wasm/                    moodsift_core.wasm (27,035 B / 13,127 B gz) & moodsift_core_simd.wasm (26,048 B / 12,710 B gz)
 worker/
-  index.ts                      Worker entry: ASSETS + COOP/COEP + enforced CSP + /api/* + /wasm/*.wasm + /models/* + .map block
+  index.ts                      Worker entry: ASSETS + COOP/COEP + CSP + /api/* + /wasm/*.wasm + /models/
   cors.ts                       strict CORS origin validator + preflight handler
-  rate-limit.ts                 per-relay in-memory rate limits
   tmdb-proxy.ts                 same-origin allowlisted TMDB v3 relay (TMDB_TOKEN/TMDB_KEY Worker secrets)
   omdb-proxy.ts                 optional same-origin OMDb relay (OMDB_KEY Worker secret)
   image-proxy.ts                same-origin allowlisted TMDB artwork relay (/api/img/{size}/{file})
-  model-proxy.ts                strict same-origin Hugging Face relay (allow-listed repos + 40-char SHAs from ai-policy & embeddings)
+  model-proxy.ts                strict same-origin Hugging Face relay (allow-listed repos + 40-char SHAs)
   dev-proxy.ts                  Vite dev/preview middleware wrapping all Worker relays
 scripts/
   bun-preload.ts                deterministic Bun preload (env defaults, fetch guard, DOM stubs)
-  build-e2e-nokey.mjs           cross-platform keyless build wrapper
+  build-e2e-nokey.mjs           cross-platform keyless build wrapper (sets VITE_TMDB_DISABLED/VITE_OMDB_DISABLED)
   build-wasm.mjs                pure-Cargo Rust/WASM build + SHA-256 allowlist generator
   generate-ai-manifest.mjs      regenerates/verifies src/data/ai-manifest.json from upstream HF commits
 src/
-  main.ts                       app bootstrap (static SIL OFL Fontsource defaults)
-  App.svelte                    Svelte 5 shell (Top Bar default, optional Sidebar / Compact dock)
-  state/                        app, appearance, compare, profile, ui, workspace (.svelte.ts runes bridges)
-  components/                   45 Svelte 5 components across:
-    cards/                      PosterShelf, TitleCard
-    landing/                    LandingScreen, SampleCard, TopShelfHero
-    modals/                     CommandPalette, CompareDialog, CompareTray, ShortcutHelpModal, TitleDetailModal
-    quiz/                       QuizScreen
-    rating/                     RatingScreen
-    results/                    ResultsScreen
-    search/                     SearchStage, SearchInput, SentenceFilterBar, SearchFilterBar, FacetSidebar (collapsible Refine sheet), ResultShelves, SearchEmptyState
-    settings/                   SettingsShell (desktop rail + animated pill, mobile drill-in), SettingsNav, SettingsPreviewStage, SettingsSectionView, AiDiagnosticsCard, TasteMemoryCard, controls/*
-    shell/                      TopNavBar (ICON.settings rounded gear), MobileNavBar, SpatialSidebar, ProfilePopover, TelemetryNotice
-    ui/                         CreditsRail, GlassFilterDefs, Icon, MatchMeter, PosterImage, StarRating, ToastHost, WatchlistButton, WatchProviders
+  main.ts                       app bootstrap
+  vite-env.d.ts                 Vite client env types
+  components/
+    landing-carousel.ts         swipeable popular-titles gallery (Pointer Events + CSS transforms)
   data/
-    quiz-questions.ts, rating-seeds.ts
-    ai-manifest.json            generated SHA-256 + byte sizes (26 files across Qwen3-0.6B, LFM2.5-350M, bge-small-en-v1.5)
-  styles/                       tokens.css (Cinema Graphite OKLCH), palettes.css (9 palettes), liquid-glass.css, search.css, settings/{cards,controls,index-cards,shell}.css, etc.
+    quiz-questions.ts           adaptive 7-question quiz definitions
+    rating-seeds.ts             fallback calibration anchors
+    ai-manifest.json            generated SHA-256 + byte sizes for pinned model repos/dtypes
+  screens/
+    landing.ts                  eager hero + live gallery (or static sample card with no key/error)
+    quiz.ts                     lazy chunk: adaptive quiz flow
+    rating.ts                   lazy chunk: genre-weighted rating calibration + CSV import
+    results.ts                  lazy chunk: scored shelves, featured card, compare, re-curation, AI reasons
+    search.ts                   lazy chunk: TMDB similarity & person credits (NOT engine.ts)
+  styles/
+    tokens.css                  design tokens, light/dark themes, appearance modifiers, reduced motion
+    primitives.css              buttons, chips, toasts, shared surfaces
+    palettes.css                8 palettes (separate contrast-checked dark & light maps)
+    cards.css, effects.css      card types, design styles, layouts, tilt/glow/transition intensity
+    global.css, header.css, modal.css, credits.css
+    landing.css, landing-carousel.css, quiz.css, rating.css, results.css, search.css, settings.css
   lib/
-    # Core state, catalog & privacy
-    media-key.ts                composite movie:123 / tv:123 identity (IDs collide across types!)
-    tmdb.ts, omdb.ts            proxied catalog/OMDb clients; genreMatch?: 'any' | 'all'
-    health.ts                   /api/health probe
-    region.ts                   streaming region (~50 countries), uses storage.ts safeGet/safeSet/safeRemove
-    sentry.ts, sentry-privacy.ts  optional crash-only Sentry + strict allowlist & structural IPv4/IPv6 loopback parser
-    router.ts                   History API router (deferred Jellyfin /library & /collections absent)
-    browser-profile.ts          6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe
-    # Scoring & Taste engines
-    engine.ts                   deterministic Taste v1 engine; era is HARD filter
-    taste/                      spec, features, reference-v2, eval, shadow (strict holdout gate), embeddings (bge-small-en-v1.5), embedding-cache
-    wasm/                       verifiedWasm, wasmChecksums, coreBridge, engine-worker (ABI v4)
-    # Local persistence & imports
-    storage.ts                  safe localStorage wrappers
-    profile.ts                  local profile, HistoryEntry.source ('calibration'|'result'|'search'|'import'), ratedAt, dismissedKeys
-    profile-codec.ts            MOODPROFILE|3|json|… writes with legacy MOODPROFILE|2|lz-utf16|… dual-read
-    letterboxd.ts, imdb.ts      CSV importers sharing parseCsv()
-    # Domain helpers
-    resource-guard.ts, catalog-cache.ts, content-filters.ts, link-resolver.ts, query-parser.ts
-    search-highlight.ts, mood-spaces.ts, up-next.ts, adaptive-theme.ts, card-format.ts
-    # Appearance & Settings
-    appearance.ts               9 palettes, defaults ('graphite'), undo/redo, looks, export/import
-    fonts.ts                    9 self-hosted SIL OFL 1.1 Fontsource pairings (Space Grotesk + Geist + Geist Mono + Instrument Serif italic)
-    settings-schema.ts          8-section declarative schema (defaultValue: 'graphite')
-    settings-summary.ts         live summary strings per section
+    # Core state, DOM & catalog
+    dom.ts                      el(), mount(), buildPosterImage() — the entire UI builder
+    store.ts                    pub-sub state store (the whole "framework")
+    types.ts                    shared domain types
+    app-version.ts              APP_VERSION (must match package.json version; tested)
+    media-key.ts                composite `movie:123` / `tv:123` identity (IDs collide across types!)
+    tmdb.ts                     live catalog (/discover, search/multi, recommendations, similar, providers, credits)
+    omdb.ts                     optional RT / Metacritic / IMDb signal (Number.isFinite guarded)
+    region.ts                   streaming-region preference (~50 countries)
+    # Scoring & imports
+    engine.ts                   deterministic scoring: quiz + ratings → matchPct + reasons; era is HARD filter
+    rating-pool.ts              calibration list (~75% genre-weighted to mood)
+    letterboxd.ts               Letterboxd ratings CSV importer (reuses parseCsv from imdb.ts)
+    imdb.ts                     IMDb ratings CSV importer (1–10 → 0.5–5 stars) + shared parseCsv()
+    # Local persistence
+    storage.ts                  safe localStorage wrappers (handles blocked/full storage)
+    profile.ts                  local profile, history sanitizer, Taste Memory merge/pause/erase
+    profile-codec.ts            MOODPROFILE|2|lz-utf16|<LZ-String> (storage optimisation, NOT encryption)
+    # Shared UI modules (reuse across screens)
+    header.ts, icons.ts, toast.ts, a11y.ts, artwork.ts, fx.ts, ambient.ts
+    card-ui.ts, match-ui.ts, rating-ui.ts, providers-ui.ts, credits-ui.ts, compare.ts
+    command-palette.ts, taste-memory-ui.ts
+    # Appearance / Settings Studio
+    appearance.ts               single source of truth for data-* prefs, palettes, undo/redo, looks, export/import
+    fonts.ts                    8 self-hosted Fontsource pairings (no remote font CDN)
     # On-device AI
-    ai-policy.ts                SOURCE OF TRUTH: Qwen3-0.6B & LFM2.5-350M pinned SHAs, eligibility, /no_think, output checks
-    ai-settings.ts              AI mode (cinematch-local-ai:v1)
+    ai-policy.ts                SOURCE OF TRUTH: pinned repos, 40-char SHAs, eligibility, output validation
+    ai-settings.ts              AI mode (independent storage key: cinematch-local-ai:v1)
     ai-integrity.ts             streaming SHA-256 + byte-size verification + resolve/main → SHA rewrite
-    sha256.ts, ai-diagnostics.ts, ai-engine.ts, ai-worker.ts, llm.ts
+    sha256.ts                   incremental pure-TS SHA-256
+    ai-diagnostics.ts           failure classification, device signals, mode recommendations
+    ai-engine.ts                pure/injectable loader, smoke check, serial generation queue
+    ai-worker.ts                thin Web Worker wiring for Transformers.js
+    llm.ts                      main-thread wrapper (timeouts, cache, status, abort)
 tests/
   fixtures.ts                   mockTmdb, mockSearchResults, completeQuiz, toResults, openSettings
-  unit/*.test.ts                19 pure-logic suites (110 tests; node:test + assert/strict; Bun + Node 26)
-  *.spec.ts                     23 Playwright specs (8 pure-Node in `logic` + 15 UI specs incl. focus-hitboxes.spec.ts; duplicate local-ai-matrix.spec.ts deleted)
+  unit/*.test.ts                8 pure-logic suites (node:test + assert/strict; Bun + Node 26)
+  *.spec.ts                     Playwright E2E, a11y (axe), matrix, Worker, proxy, AI & regression specs
+docs/
+  Moodsift-Local-AI-Engine-Policy.md   on-device AI contract
+  Moodsift-Taste-Memory.md             local profile & Taste Memory design
+  device-engine-test-matrix.md         cross-engine/device coverage matrix
+  visual-redesign-spec.md              Settings Studio & visual-direction spec
+  design-audit.md                      audit notes & anti-slop review
+  ui-framework-evaluation.md           why Moodsift stays framework-free
+design.md                       portable design system & anti-slop rules
 ```
 
 When you add, move, or change the purpose of a file listed in `README.md`'s
@@ -189,90 +204,120 @@ Architecture section, update `README.md` (and this map) in the same change.
 ## Hard constraints (do not violate)
 
 1. **Svelte 5 runes architecture, zero React.** Build UI with Svelte 5 components under `src/components/` and runes state bridges under `src/state/*.svelte.ts`. Keep pure domain modules in `src/lib/` free of Svelte imports and Node 26 strip-only safe (explicit `.ts` extensions on relative runtime imports).
-2. **Strict TypeScript, zero new `any`.** `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch` are on.
-3. **Deterministic ranking.** `src/lib/engine.ts` and `src/lib/taste/reference-v2.ts` own scoring and ordering. On-device AI only rewords supplied rule-based reasons.
-4. **Presentation stays presentation-only.** Never override Reduced Motion, Reduced Transparency, High Contrast, text size, or user layout prefs. **"Motion: Off always wins."**
-5. **Honest UX copy.** Plain JSON v3 marker is not encryption; model sizes are approximate weight-file sizes; device heuristics aren't free RAM; unavailable fields say so instead of guessing; landing gallery titles are popular, not personalised.
-6. **Accessibility & Hallmark floor:** keyboard operable (roving tabindex, focus traps, Escape unwind/restore), screen-reader labelled, WCAG 2.2 AA contrast in every palette (dark & light), `:focus-visible` outlines, no `transition: all`, no uppercase eyebrows, no decorative `·` separators, no purple-blue gradients, no card-in-card nesting.
-7. **Locked product decisions:**
-   - **Settings UI** stays on the `cabfc44` desktop left-rail + animated pill layout (Concept 2 desktop card index was reverted in `2a13d6b` at user request), keeping `defaultValue: 'graphite'` and the Apple-style gear icon (`ICON.settings`).
-   - **TMDB attribution** is text-only inside **Settings → About & Advanced** (`data-tmdb-attribution`), absent from Landing, zero logo SVG (enforced by `hallmark.test.ts`).
-   - **Jellyfin routes** (`/library`, `/collections`) stay absent from `src/lib/router.ts` (enforced by `hallmark.test.ts`).
-   - **`APP_VERSION`** stays `1.14.2` matching `package.json` until maintainer approves a bump.
+2. **Strict TypeScript, zero new `any`.** `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch` are on. Don't add casts beyond the existing isolated worker boundaries.
+3. **Shared markup goes in `src/lib/*-ui.ts`** whenever more than one screen uses it (`providers-ui.ts`, `credits-ui.ts`, `rating-ui.ts`, `card-ui.ts`, `match-ui.ts`, `taste-memory-ui.ts`).
+4. **Deterministic ranking.** `src/lib/engine.ts` owns all scoring and ordering. On-device AI only rewords supplied rule-based reasons.
+5. **Presentation stays presentation-only.** Card type, design style, layout, and search type must never change what is searched, scored, or stored, and must never override Reduced Motion, Reduced Transparency, High Contrast, text size, or user layout prefs. **"Motion: Off always wins."**
+6. **Honest UX copy.** Never overclaim: compression is "storage optimisation, not encryption"; model sizes are "approximate weight-file sizes"; device heuristics aren't free RAM; unavailable fields say so instead of guessing; landing gallery titles are "popular, not personalised."
+7. **Accessibility is a requirement, not polish:** keyboard operable (roving tabindex, focus traps, Escape restore), screen-reader labelled, WCAG AA contrast in every palette (dark & light), and axe checks pass.
 
 ## Domain invariants (easy to break)
 
-- **Movie/TV ID collisions.** Always key ratings, watchlist, caches, `getPersonBestWork()` deduplication, and imports by `media-key.ts` (`movie:123` / `tv:123`), never bare numeric `id`.
-- **Search discovery vs. Search ratings.** `SearchStage.svelte` discovery stays on TMDB `/discover`, `/search`, `/recommendations`, `/similar`, and person credits — never routed through `engine.ts`. Ratings *made* inside Search persist with `source: 'search'` and real `ratedAt` timestamps and feed Taste Memory / future Results recommendations.
-- **Taste v2 holdout promotion gate.** `runShadowComparison()` in `src/lib/taste/shadow.ts` requires `evaluatedRatings >= 4 && ndcgAtK > v1 && precisionAtK >= v1` in `auto` mode; pass `timestampMs: ratedAt` from `ResultsScreen.svelte` so 180-day recency decay activates.
-- **Never a dead end.** Preserve `ensureBatch()` escalation in `ResultsScreen.svelte`.
+- **Movie/TV ID collisions.** TMDB movie and TV IDs overlap. Always key ratings, watchlist, caches, `getPersonBestWork()` deduplication, and imports by `media-key.ts` (`movie:123` / `tv:123`), never by bare numeric `id`. Test fixtures deliberately reuse IDs to catch regressions.
+- **Search is not the quiz engine.** `src/components/search/SearchStage.svelte` uses TMDB's own `/recommendations`, `/similar`, and person credits — never route it through `engine.ts`.
+- **Never a dead end.** Preserve `ensureBatch()`'s escalation chain in `src/components/results/ResultsScreen.svelte` (ignore "shown" → later TMDB page → drop Precise floor → labeled repeat).
 - **Era is a hard filter**, not a scoring nudge.
-- **Rating debounce** on result cards is ~1.6 s; rated titles leave the unseen pool while recently rated cards stay visible with stars filled.
-- **CSV imports.** Re-importing Letterboxd or IMDb replaces only that provider's prior import. Both share `parseCsv()` in `src/lib/imdb.ts`; 10 MiB file-size guard before decoding.
-- **Version parity.** `APP_VERSION` in `src/lib/app-version.ts` must equal `package.json` `version` (enforced by `hallmark.test.ts` and `tests/local-ai-diagnostics.spec.ts`).
+- **Rating debounce** on result cards is ~1.6 s; rated titles leave the scoring pool while recently rated cards stay visible with stars filled.
+- **TMDB / OMDb honesty.** Show TMDB ratings only when votes exist; validate OMDb numeric fields with `Number.isFinite` (`src/lib/omdb.ts`).
+- **CSV imports.** Re-importing Letterboxd or IMDb replaces only that provider's prior import — in-app ratings and other providers' imports stay untouched. Both share `parseCsv()` in `src/lib/imdb.ts` (UTF-8 BOM stripping, multiline quoted fields, row/col/cell caps, `Number.isFinite` validation). IMDb maps 1–10 → 0.5–5 stars and preserves original rating/scale/provider; episodes/games/invalid rows are skipped and counted. `src/components/rating/RatingScreen.svelte` guards CSV files at 10 MiB before decoding.
+- **Version parity.** `APP_VERSION` in `src/lib/app-version.ts` must equal `package.json` `version` (`tests/unit/hallmark.test.ts` and `tests/local-ai-diagnostics.spec.ts` enforce this). Bump both together.
+- **Secrets are Worker-only.** `TMDB_TOKEN` / `TMDB_KEY` / `OMDB_KEY` live in Cloudflare Worker secrets (never baked into client bundles). `VITE_*` vars are build-time flags only (e.g. `VITE_SENTRY_DSN`, `VITE_TMDB_DISABLED`). Never commit `.env`.
 
 ## Privacy & local storage invariants
 
-Nothing leaves the browser except same-origin Worker proxy calls (`/api/tmdb/*`,
-`/api/omdb`, `/api/img/*`, `/api/health`, `/wasm/*.wasm`, `/models/*`), optional
-on-device AI runtime CDN fetches (only when opted in), and optional anonymous
-crash-only Sentry events (`VITE_SENTRY_DSN` set, opt-out live). No analytics,
-no cookies, no accounts. Flag any new outbound request or storage key and update
-`PRIVACY.md` + `CREDITS.md` in the same change.
+Nothing leaves the browser except TMDB requests, optional OMDb requests (if
+`VITE_OMDB_KEY` is set), and — only if opted into on-device AI — public CDN
+runtime fetches plus same-origin `/models/` model-file fetches relayed by the
+Worker. No analytics, no cookies, no accounts, no new third-party requests. If a
+change genuinely adds an outbound request or storage key, flag it prominently
+and update `PRIVACY.md` and `CREDITS.md` in the same change.
 
 | Key | Purpose |
 | --- | --- |
-| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (reads legacy `MOODPROFILE\|2\|lz-utf16\|…`) — ratings, watchlist, dismissedKeys, avatar |
-| `cinematch.profile.v1` | Legacy plain JSON; removed only after v2 is written, read back, verified |
-| `cinematch.profile.v2.unreadable` | Unreadable record set aside — never overwritten or deleted |
+| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<plain JSON payload>` — ratings, watchlist, avatar, dismissedKeys |
+| `cinematch.profile.v2.unreadable` | Unreadable v2 payload set aside — never overwritten or deleted (distinct later corrupt payloads use timestamped suffix keys) |
 | `cinematch.taste-memory:v1` | `{ version, paused }` |
-| `cinematch-appearance:v1` | Appearance preferences (`palette: 'graphite'`, `mode`, `cardType`, `designStyle`, `surfaceStyle`, `adaptiveTint`, `navLayout`, `compactMode`, `engineVersion`, `browserEngine`, motion, effects, `customAccent`) |
-| `cinematch-workspace:v1` | Workspace prefs (family-safe filter, exploration count, spaces) |
-| `cinematch-theme` | Legacy theme key (read once on first run for migration) |
+| `cinematch-appearance:v1` | Appearance studio preferences (`mode`, `palette`, `cardType`, `designStyle`, `navLayout`, `compactMode`, `adaptiveTint`, `engineVersion`, motion, effects, `customAccent`) |
 | `cinematch-looks:v1` | Saved appearance looks (up to 3) |
 | `cinematch-vibe:v1` | One-time landing vibe selector state |
-| `cinematch-local-ai:v1` | On-device AI mode (independent of appearance undo/redo, looks, export, reset) |
-| `cinematch-telemetry:v1` | Anonymous crash-only Sentry opt-out preference |
-| `cinematch-region` | Streaming region override (via `storage.ts`) |
+| `cinematch-local-ai:v1` | On-device AI mode (independent of appearance undo/redo, looks, export, and reset) |
+| `cinematch-region` | Streaming region override |
+| `cinematch-workspace:v1` | Active Mood Space, customized shelves per space, pinned shortcuts, family-safe/exploration settings |
+| `cinematch-telemetry:v1` | Anonymous crash-only Sentry opt-out state |
+| `cinematch-telemetry-notice:v1` | First-run Sentry toast dismissal flag |
+
+(The `cinematch` prefix is historical from an earlier project name — keep it for compatibility.)
+
+Storage rules:
+- All profile writes go through `writeProfile()` (one write path; its result drives "Saved on this device / Session only / Not saved").
+- Every load runs field-by-field sanitization (`Number.isSafeInteger(id)`, strict allow-lists).
+- Unreadable data is set aside, never overwritten or deleted.
+- Appearance reset/undo/export/import never touch ratings, watchlist, profile, Taste Memory, or AI mode.
+- Always use `safeGet` / `safeSet` / `safeRemove` from `src/lib/storage.ts`.
 
 ## On-device AI invariants
 
 Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-Engine-Policy.md).
 
-- **Reword only.** Any failure, timeout, `<think>` leakage, wrong year, or invalid format keeps the original reasons.
-- **Lineup:** `lfm2.5-350m` (Balanced & Fastest default; `license=other` — verify before commercial use) and `qwen3-0.6b` (Best, Apache-2.0, `/no_think` soft switch). `Gemma-3-270M`, `SmolLM2`, and `Qwen2.5` are removed.
-- **Taste v3 embedding foundation:** `Xenova/bge-small-en-v1.5` (`q8` 34 MB, 384-d, 512 ctx, MIT) pinned in `src/lib/taste/embeddings.ts`, allowlisted in `worker/model-proxy.ts`, cached via `src/lib/taste/embedding-cache.ts` (IndexedDB). Runtime Worker wiring not yet added.
-- **Ready = init + smoke check + integrity.** Serial & deterministic. Lightweight / data saver returns immediately with zero imports, cache opens, hashes, or network requests.
-- **Same-origin `/models/` relay** (`worker/model-proxy.ts`, mirrored in `worker/dev-proxy.ts`): allow-listed repos and 40-char commit SHAs only; GET/HEAD/Range only; HTTPS Hugging Face redirects (max 5); streamed body; never forward client credentials/query strings; reject `main`/branches/tags.
-- **Do not override `wasmPaths`** in `src/lib/ai-worker.ts`. Multi-threaded WASM only when `self.crossOriginIsolated`; WebGPU only after `navigator.gpu.requestAdapter()` with `shader-f16`.
-- **Manifest & checksums:** generate `src/data/ai-manifest.json` (currently 26 files) via `npm run ai:manifest`, never hand-edit.
-- **Hybrid compute:** keep neural inference in `ort-web` (`Transformers.js`), deterministic math / cosine batching / ranking / MMR / fuzzy search in `crates/moodsift-core` (Rust WASM ABI v4).
+- **Reword only.** AI rewords rule-based reasons. Any failure, timeout, or invalid output keeps the original reasons.
+- **Ready = init + smoke check + integrity.** Never shorten loading, init, smoke generation, or output validation to appear faster.
+- **Serial & deterministic.** Runtime downloads happen on demand, never during `npm install`. No AI path receives stored ratings or the local profile.
+- **Lightweight / data saver** returns immediately with zero imports, cache opens, hashes, or network requests.
+- **Same-origin `/models/` relay** (`worker/model-proxy.ts`, mirrored in `vite.config.ts` via `worker/dev-proxy.ts`): allow-listed repos and 40-char commit SHAs from `src/lib/ai-policy.ts` only; GET/HEAD/Range only; manual redirect validation (HTTPS `huggingface.co` / `*.huggingface.co` / `*.hf.co`, max 5 hops); streamed body; never forward client credentials or query strings. Never allow `main`, branches, or tags.
+- **Transformers.js 4.3.1 `resolve/main` quirk.** Discovery helpers (`get_pipeline_files` → `get_config` / `get_tokenizer_files`, progress metadata probes) omit `revision`. Keep `trackedFetch` in `src/lib/ai-integrity.ts` rewriting same-origin requests for the active candidate's exact repo to its pinned SHA.
+- **Manifest & checksums.** Pinned SHAs live in `src/lib/ai-policy.ts` (source of truth). `src/data/ai-manifest.json` must be generated via `npm run ai:manifest`, never hand-edited. Checksum mismatches fail closed, discard the cache entry, and fall through to the next eligible candidate.
+- **Do not override `wasmPaths`** in `src/lib/ai-worker.ts` (past bug caused 404s on every WASM load).
+- **Hardware gating.** Multi-threaded WASM only when `self.crossOriginIsolated`; WebGPU only after a real `navigator.gpu.requestAdapter()`. Never silently switch to cloud AI or mutate the saved mode.
 
 ## Worker & security invariants
 
-- **`run_worker_first: true`** and **`compatibility_flags: ["fetch_redirect_error"]`** in `wrangler.jsonc`.
-- **`observability.traces.enabled: false`** in `wrangler.jsonc` until outbound fetch-span URL query-string redaction is verified (OMDb/TMDB query-param keys).
-- **CSP is enforced** in `worker/index.ts` (no longer Report-Only), alongside `COOP: same-origin`, `COEP: credentialless`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
-- **`.map` files blocked** with 404 from public static assets. Unknown `/api/*` or `/models` paths return JSON 404.
-- **Null-body responses** (`101`, `204`, `205`, `304`): pass `null` body when wrapping responses.
-- **Former `/api/recommend` route is removed** (enforced by `hallmark.test.ts`).
-- **PR #102 SonarCloud S1313:** `src/lib/sentry-privacy.ts` uses structural IPv4/IPv6 octet/hex parsing for loopback/private host suppression (no hardcoded IP strings).
+- **`run_worker_first: true`** in `wrangler.jsonc` so the Worker always stamps COOP/COEP (`credentialless`) and CSP headers on assets and prevents any future `dist/models/` file from shadowing the `/models/` relay.
+- **Null-body responses** (`101`, `204`, `205`, `304`): pass `null` body when cloning/wrapping `ASSETS.fetch` responses in `worker/index.ts`.
+- **`/api/recommend` has been removed.** Ranking is 100% deterministic client-side.
+- **CSP & security headers:** `worker/index.ts` enforces `Content-Security-Policy` (no direct TMDB/OMDb/Hugging Face `connect-src` origins), `Strict-Transport-Security`, `Permissions-Policy`, and returns `404` for `*.map` asset requests.
+- **COOP/COEP (`credentialless`):** keep on all asset responses for `SharedArrayBuffer` / multi-threaded WASM while allowing cross-origin TMDB poster loads.
 
 ## Testing conventions
 
-- **Mock everything external.** Use `tests/fixtures.ts` (`mockTmdb`, `mockSearchResults`, `completeQuiz`, `toResults`, `openSettings`).
-- **Keyless build (`:4322`)** tests zero TMDB requests and static sample card; both `vite preview` servers run via `node node_modules/vite/bin/vite.js` with `--bypass-lock`.
-- **Keep `workers: 3` or lower** everywhere; keep `PLAYWRIGHT_SKIP_BUILD=1` working.
-- **Pure-Node specs (`tests/*.spec.ts` without `page`)** belong in `NON_BROWSER_SPECS` (`playwright.config.ts`) so they run once in `--project=logic`, not 5× inside browser runners.
-- **Unit tests (`tests/unit/*.test.ts`):** `node:test` + `node:assert/strict`, type-checked by `tsc --noEmit`, run identically on Bun and Node 26.
-- **Never use fixed sleeps** for async mounts or CSS animations (`waitForAnimations(page)` in `tests/a11y.spec.ts`).
+- **Mock everything external.** Never hit live TMDB/OMDb/Hugging Face from tests. Use `tests/fixtures.ts` (`mockTmdb`, `mockSearchResults`, `completeQuiz`, `toResults`, `openSettings`).
+- **Keyless build (`:4322`)** tests "no key → zero TMDB requests, static sample card." Both `vite preview` servers run side by side with `--bypass-lock` (required by Vite 8.4's `vite:command-lock`).
+- **Keep `workers: 3` or lower** everywhere — never add overrides that bypass `playwright.config.ts`.
+- **Keep `PLAYWRIGHT_SKIP_BUILD=1` working** so parallel CI jobs reuse shared build artifacts.
+- **Never use fixed sleeps for async mounts or CSS animations.**
+  - `toResults()` waits for `.results-body .result-card:not(.skeleton-card)` (NOT bare `.result-card`, which matches loading skeletons!).
+  - On landing, wait for `.lc.is-ready, .hero-visual` with `{ state: 'attached' }` (`.hero-visual` is `display: none` at `<=520px`) before settling animations or scanning with axe.
+  - In `tests/a11y.spec.ts`, use `waitForAnimations(page)` (waits for finite Web Animations to settle across repeated rAF passes) instead of `waitForTimeout()`, so slow software-rendered WebKit CI never scans mid-fade opacity.
+  - For Toast Undo tests, avoid burning the `5200ms` auto-dismiss window on lazy tab builds or entrance animations (`motion: 'off'`, pre-warm tabs, assert `.toast-action` visibility right after the trigger).
+- **Engine quirks:** CDP input synthesis (`newCDPSession`) is Chromium-only (explicitly skip on other engines with a reason). Firefox does not support `isMobile` contexts.
+- **Unit tests (`tests/unit/*.test.ts`):** use `node:test` + `node:assert/strict` for all new pure logic (codec, policy, parser, scoring, proxy helpers). Ignored by Playwright (`testIgnore: [/unit/]`), type-checked by `tsc --noEmit`, and run identically on Bun and Node 26.
+- **New UI** requires a flow/regression test for changed behavior and an axe scan for new Settings sections, card types, design styles, or search types. Visual baselines are intentionally uncommitted (`tests/**/*-snapshots/` is gitignored).
 
-## Known limitations / backlog
+## Known limitations / improvement backlog
 
-- **Taste v3 runtime wiring** (`embedding-worker.ts`, `v3-client.ts`, shadow evaluation) not yet wired.
-- **Live on-device AI eval harness** (`scripts/eval-ai-models.mjs`) & real WebGPU/WASM hardware benchmark not yet run; verify Liquid Open License for `LFM2.5-350M` before commercial use.
-- **`lz-string` removal** waits for the release after plain JSON v3 dual-read ships.
-- **TMDB logo SVG** deferred (text-only notice in Settings → About; revisit before public launch).
-- **Jellyfin integration** (`/library`, `/collections`, Server Connect) remains deferred.
-- **`lighthouse.yml`** still builds `dist/` standalone instead of reusing CI's `dist/` artifact.
-- **Cross-engine Playwright (`npm run test:engines`)** not re-run since `2a13d6b` revert.
+Do not claim these ship until they do:
+
+- **Full CSP** is still Report-Only — promote only after verifying zero violations in live browsers.
+- **`/models/` edge caching:** successful pinned responses (including `206` Range) carry 1-year immutable `Cache-Control`, but there is no explicit Cloudflare R2 / Cache API layer yet.
+- **`src/lib/region.ts`** still calls `localStorage` directly inside `try/catch` instead of `src/lib/storage.ts` wrappers.
+- **Action toast duration (`5200ms` in `src/lib/toast.ts`)** is tight when switching Settings tabs before clicking Undo (worth considering `~8000ms` in a user-visible UX change).
+- **Real-device Safari/iOS parity & live AI model downloads:** Playwright WebKit is not physical Safari; verify real model loads and the deployed Worker separately when changing AI or Worker code.
+- **Real-runtime Transformers.js regression test / vendored bundle** are not present in this checkout; `tests/model-proxy.spec.ts` checks that the relay rejects `main`.
+- **Toast / Settings / Search polish:** keep evaluating live console CSP reports, keyboard/screen-reader walkthroughs, and Worker cold-start/cache metrics.
+
+## Style, docs & maintainer workflow
+
+- Match existing patterns first. Small, scoped changes — don't mix refactors with features.
+- Keep concise header comments explaining *why* (and update them when behavior changes).
+- User-visible changes → add a `CHANGELOG.md` entry (`Added` / `Changed` / `Fixed` + short *why*, honest `Verification` section listing what ran and what didn't).
+- Keep docs in sync in the same change: `README.md` (incl. Architecture), `PRIVACY.md`, `SECURITY.md`, `CREDITS.md`, `CHANGELOG.md`.
+- Don't invent checksums, ratings, test results, or performance numbers.
+
+### Delivering changes
+
+At the end of every task provide:
+
+1. **Files added / modified / deleted** — explicit list of changed paths.
+2. **Verification summary** — exact commands run (`typecheck`, `lint`, `build`, unit/Playwright tests) and results, plus anything you could not run.
+3. **Adjacent bugs / follow-ups noticed** — flag clearly; fix only if in scope or trivially safe.
+
+Do not paste full updated file contents unless asked.

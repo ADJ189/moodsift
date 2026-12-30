@@ -1,44 +1,53 @@
 # Privacy
 
-Moodsift has no server-side account system and no behavioral analytics. This
-document is a plain-language explanation of what data the app touches and where
-it goes. It's not a legal document — if you deploy your own fork commercially
-and need one, write one for your deployment.
+Moodsift has no server-side account system and no analytics. This
+document is a plain-language explanation of what data the app touches
+and where it goes, since "trust me" isn't a privacy policy. It's not a
+legal document — if you're deploying your own fork commercially and need
+one, write one for your deployment; this describes the app's behavior,
+not a contractual promise.
 
 ## The short version
 
 Nothing about you is stored on any server this project runs. Everything
-Moodsift "remembers" about you lives in your browser's `localStorage` (and
-optional IndexedDB for Taste v3 embedding vectors if enabled in a future build),
-on your device only. Network calls go through Moodsift's own Cloudflare Worker
-relays — plus, only if you opt into on-device AI, public CDN runtime fetches.
+Moodsift "remembers" about you lives in your browser's `localStorage`,
+on your device only, and the only things sent over the network are the
+API calls needed to fetch and score titles — plus, only if you opt into
+on-device AI, the runtime and model downloads described below.
 
 ## What's stored locally, on your device
 
-`src/lib/profile.ts` creates a **local profile** automatically on first visit —
-not a server account, just a private identity scoped to one browser:
+`src/lib/profile.ts` creates a **local profile** automatically on first
+visit — not a server account, just a private identity scoped to that one
+browser:
 
 - A randomly generated display name and avatar (you can change either)
-- Your rating history from calibration, Results, **Search**, and CSV imports (Letterboxd or IMDb), with `ratedAt` timestamps for recency decay
-- Your watchlist and `"Not for me"` dismissals (`dismissedKeys`)
-- Your streaming-region preference (`cinematch-region`, via `storage.ts`)
-- Your appearance preferences (`cinematch-appearance:v1`), workspace preferences (`cinematch-workspace:v1`), and saved looks (`cinematch-looks:v1`)
-- Your on-device AI mode (`cinematch-local-ai:v1`) and crash-diagnostics opt-out (`cinematch-telemetry:v1`)
+- Your rating history (which titles you rated, and how), including ratings you import from a Letterboxd or IMDb CSV
+- Your watchlist
+- Your streaming-region preference, if you've picked one (`region.ts`)
+- Your appearance preferences and saved looks (`appearance.ts`, `theme.ts`)
+- Your on-device AI mode (`ai-settings.ts`)
 
 The profile is saved in `localStorage` under `cinematch.profile.v2` as a
 versioned plain-JSON record (`MOODPROFILE|3|json|…`, via `profile-codec.ts`).
 This is **not encryption**: anyone with access to this browser profile can read
-it. Existing legacy compressed records (`MOODPROFILE|2|lz-utf16|…`) are still
-read seamlessly and migrated on next save, older plain-JSON data
+it. Existing compressed v2 records (`MOODPROFILE|2|lz-utf16|…`) are still read
+seamlessly and migrated on next save, older plain-JSON data
 (`cinematch.profile.v1`) is removed only after the new copy has been written and
 read back identically, and unreadable data is set aside (never overwritten or
 deleted).
 
-None of this is sent anywhere. Clear site data in your browser, use **Reset my
-data** in the profile popover, or use **Settings → Profile & Taste** to pause
-personalization, export or import a readable JSON backup, and erase everything.
-When storage is blocked (private/incognito mode), the app still works in
-session-only mode and says so plainly.
+None of this is sent anywhere. It's readable and deletable like any
+other localStorage data for this site — clearing your browser's site
+data for this domain removes it, or use **Reset my data** in the profile
+popover (header → profile icon) for a one-click reset from inside the
+app. **Settings → Taste memory** also lets you pause personalization,
+export or import a backup file, and erase your saved taste memory.
+
+If your browser blocks localStorage (private/incognito mode, storage
+disabled), the app still works — ratings and the watchlist just won't
+survive closing the tab, and the profile popover tells you this plainly
+rather than pretending otherwise.
 
 ## What's sent over the network, and to whom
 
@@ -46,64 +55,83 @@ session-only mode and says so plainly.
   **TMDB artwork** (`image.tmdb.org`) — every call is proxied through
   Moodsift's own Cloudflare Worker (`/api/tmdb/*`, `/api/omdb`, `/api/img/*`).
   API keys live strictly as Worker secrets (never in the client bundle).
-  Cloudflare sees normal request metadata including your IP address as the
-  site host; upstream TMDB/OMDb/image.tmdb.org receive the Worker's request
-  rather than a direct connection from your browser.
-- **JustWatch data via TMDB** — streaming/watch-provider availability is
-  fetched through the same TMDB proxy path, not directly from JustWatch.
-- **Optional on-device AI** (`src/lib/ai-worker.ts`) loads Transformers.js from
-  a public CDN (`esm.sh`, `cdn.jsdelivr.net`, or `unpkg.com`) only when opted
-  in, then runs entirely in your browser via WebGPU or WASM. Model files are
-  requested from Moodsift's own `/models/` relay (`worker/model-proxy.ts`),
-  which validates exact allowlisted repos and 40-char commit SHAs and fetches
-  from Hugging Face server-side:
-  - Rewording: **Qwen3-0.6B-ONNX** and **LFM2.5-350M-ONNX** (`Qwen2.5`,
-    `SmolLM2`, and `Gemma-3-270M` were removed).
-  - Taste v3 embeddings foundation (not yet wired into runtime scoring):
-    **Xenova/bge-small-en-v1.5** (`q8` ~34 MB, MIT), cached locally via
-    bounded IndexedDB (`src/lib/taste/embedding-cache.ts`).
-  No title data, rating, quiz answer, or prompt is ever sent to any cloud AI
-  service. In **Lightweight / data saver** mode (**Settings → AI &
-  Performance**) nothing is downloaded. Downloaded model files are verified
-  against the 26-entry committed SHA-256 manifest (`src/data/ai-manifest.json`).
-  All fonts (`Space Grotesk Variable`, `Geist Variable`, `Geist Mono Variable`,
-  `Instrument Serif`, plus optional presets) are self-hosted SIL OFL 1.1
-  Fontsource packages — zero runtime font CDN calls. **Test on this device**
-  produces a privacy-safe report containing device signals and error
-  classifications only (no titles, ratings, quiz answers, or profile data).
+  Cloudflare sees the normal request metadata including your IP address as
+  the site host; upstream TMDB/OMDb/image.tmdb.org receive the Worker's
+  request rather than a direct connection from your browser. Their own
+  privacy policies govern what they do with API traffic.
+- **JustWatch data via TMDB** — streaming/watch-provider availability
+  is fetched through the same TMDB request path, not a separate call to
+  JustWatch directly.
+- **The optional on-device AI** (`src/lib/ai-worker.ts`) loads the
+  Transformers.js library from a public CDN (esm.sh, jsDelivr or unpkg)
+  the first time you opt in, then runs entirely in your browser via
+  WebGPU or WASM. Model files are requested from the app's own
+  `/models/` route. Cloudflare (the app's host) validates the pinned
+  repository/commit and fetches the file from Hugging Face server-side,
+  so your browser does not connect to Hugging Face directly for model
+  files. Cloudflare still sees the normal request metadata for the
+  download, including your IP address, as any website host does; Hugging
+  Face sees the Worker's request rather than a direct connection from
+  your browser. Both providers' own policies apply.
+  No title data, rating, quiz answer or prompt is ever sent anywhere for
+  this — "on-device" is literal, and no cloud AI is used as a fallback.
+  In **Lightweight / data saver** mode (Settings → AI engine) nothing is
+  downloaded. The chosen mode is stored in your browser under
+  `cinematch-local-ai:v1`. Downloaded model files are verified against
+  the committed manifest's sizes and SHA-256 checksums. **Test on this
+  device** (same tab) checks that the runtime hosts are reachable
+  (including `fastly.jsdelivr.net` and `unpkg.com` as fallbacks for the
+  WASM runtime files); its copyable report contains device signals and
+  error classifications only — no titles, ratings, quiz answers or
+  profile data.
 - **Anonymous crash diagnostics (Sentry)** (`src/lib/sentry.ts`,
-  `src/lib/sentry-privacy.ts`, full policy in
+  `src/lib/sentry-privacy.ts`, full disclosure in
   [docs/TELEMETRY_POLICY.md](./docs/TELEMETRY_POLICY.md)) — enabled by default
-  when `VITE_SENTRY_DSN` is configured at build time (inactive when unset or on
-  localhost/loopback/private previews via structural IPv4/IPv6 parsing). Shows
-  a **small toast-style notice** once (`TelemetryNotice.svelte`) and can be
-  **opted out live without reload** in **Settings → Privacy & Data**. Crash-only:
-  no Session Replay, no DOM/fetch/XHR/console breadcrumbs, strict allowlist
-  `beforeSend` scrubber dropping `user`, `ip_address`, headers, cookies,
-  `extra`, and `tags`.
+  when `VITE_SENTRY_DSN` is configured at build time (stays completely inactive
+  when unset or on localhost preview), introduces a **small toast-style notice**
+  once (`TelemetryNotice.svelte`, never a full-width banner), and can be
+  **opted out live without a reload** in **Settings → Privacy & Data →
+  Anonymous crash diagnostics** (`cinematch-telemetry:v1`). Crash-only: **no
+  Session Replay**, **no DOM, fetch, XHR, or console breadcrumbs**, **no browser
+  session tracking**, and a strict allowlist `beforeSend` sanitizer that drops
+  `user`, `ip_address`, `headers`, `cookies`, `extra`, and `tags`, keeps only
+  the root origin for request URLs, and redacts local paths, API keys, and
+  quoted titles.
   **Payload vs. transport IP disclosure:** the JSON event payload contains no
   IP address; however, as with any HTTPS request, the TCP/IP socket reaching
   Sentry's ingest endpoint (`*.ingest.us.sentry.io`) carries transient client
-  IP metadata. Worker-level errors stay in Cloudflare's native observability
-  logs with `redact_query_string: true` and `traces.enabled: false`.
-- **Hosting** — served by Cloudflare Workers; loading any page exposes your
-  IP address to Cloudflare's edge network, like any website. The former unused
-  `/api/recommend` Workers AI route was removed.
+  IP metadata to complete the connection. The Cloudflare Worker itself does
+  not bundle a Sentry SDK; Worker-level errors stay in Cloudflare's native
+  observability logs.
+- **Hosting** — the app itself is served by Cloudflare Workers; loading
+  any page necessarily exposes your IP address to Cloudflare's edge
+  network, the same as any website. The former unused `/api/recommend` Workers
+  AI route has been removed.
 
 ## What Moodsift never does
 
-- No behavioral analytics or usage tracking.
-- No cookies set by this app (Cloudflare infrastructure cookies, if any, are outside our control).
-- No advertising, no ad-tech scripts, no Session Replay.
+- No analytics or usage tracking of any kind.
+- No cookies set by this app (Cloudflare's own infrastructure cookies,
+  if any, are outside this project's control).
+- No advertising, no ad-tech scripts, no Session Replay, no behavioral trackers.
 - No account system, no email collection, no login.
-- CSV importers (`letterboxd.ts`, `imdb.ts`) and taste-memory backup imports parse locally in your browser and never upload the file. (Matching imported IMDb titles to TMDB sends per-title lookups through `/api/tmdb/*`.)
+- The Letterboxd and IMDb CSV importers (`letterboxd.ts`, `imdb.ts`) and
+  the taste-memory backup import only read a file you choose from your
+  own device and never upload it anywhere — parsing happens entirely
+  client-side. (Matching imported IMDb titles to TMDB sends the same
+  per-title lookups to TMDB as any other search; the file itself is not
+  sent.)
 
 ## Third-party services
 
-See [CREDITS.md](./CREDITS.md) for the full list of external APIs, models,
-libraries, and CDNs.
+This project depends on external APIs it doesn't control the data
+practices of — see [CREDITS.md](./CREDITS.md) for the full list (TMDB,
+OMDb, JustWatch data, Hugging Face's model hosting and the public
+JavaScript CDNs used by the optional AI runtime).
+Review their own privacy policies if you have specific concerns.
 
 ## Questions
 
-Open an issue, or use GitHub's private vulnerability reporting — see
-[SECURITY.md](./SECURITY.md).
+Open an issue, or use GitHub's private reporting if the question
+concerns something you don't want public — see
+[SECURITY.md](./SECURITY.md) for how.

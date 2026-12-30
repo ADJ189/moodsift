@@ -38,9 +38,9 @@ export default defineConfig(({ command, mode }) => {
   const sentryAuthToken = env.SENTRY_AUTH_TOKEN || process.env.SENTRY_AUTH_TOKEN;
   const sentryRelease = env.VITE_SENTRY_RELEASE || process.env.VITE_SENTRY_RELEASE || `moodsift@${pkg.version}`;
   const proxySecrets = {
-    TMDB_TOKEN: env.TMDB_TOKEN || process.env.TMDB_TOKEN || env.VITE_TMDB_TOKEN || process.env.VITE_TMDB_TOKEN,
-    TMDB_KEY: env.TMDB_KEY || process.env.TMDB_KEY || env.VITE_TMDB_KEY || process.env.VITE_TMDB_KEY,
-    OMDB_KEY: env.OMDB_KEY || process.env.OMDB_KEY || env.VITE_OMDB_KEY || process.env.VITE_OMDB_KEY,
+    TMDB_TOKEN: env.TMDB_TOKEN || process.env.TMDB_TOKEN,
+    TMDB_KEY: env.TMDB_KEY || process.env.TMDB_KEY,
+    OMDB_KEY: env.OMDB_KEY || process.env.OMDB_KEY,
     ALLOWED_ORIGINS: env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGINS,
   };
 

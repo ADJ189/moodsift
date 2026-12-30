@@ -8,14 +8,6 @@ const NOKEY_PORT = 4322;
 // passes PLAYWRIGHT_SKIP_BUILD=1 so every parallel shard only runs `vite preview`.
 const SKIP_BUILD = process.env.PLAYWRIGHT_SKIP_BUILD === '1';
 
-// Pure Node/JS specs that never touch a browser `page` fixture. Running these
-// once in the `logic` project instead of 5× inside Chromium/WebKit/Firefox cuts
-// ~40 redundant browser-job spec runs per CI push.
-const NON_BROWSER_SPECS = /(?:ai-manifest-script|local-ai-diagnostics|local-ai-engine|local-ai-integrity|local-ai-policy|model-proxy|profile-storage|worker-route)\.spec\.ts$/;
-
-const UI_IGNORE = [/unit/, NON_BROWSER_SPECS];
-const UI_IGNORE_NO_VISUAL = [/unit/, /visual\.spec\.ts/, NON_BROWSER_SPECS];
-
 export default defineConfig({
   testDir: './tests',
   // Playwright's default matches `*.test.ts` too, which would pull in the
@@ -40,30 +32,27 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    // Pure Node/JS logic specs (no browser launched).
-    { name: 'logic', testMatch: NON_BROWSER_SPECS, testIgnore: [/unit/] },
     // Fast gate (npm test): the two original Chromium projects.
-    { name: 'chromium-desktop', testIgnore: UI_IGNORE, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
-    { name: 'chromium-mobile', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['Pixel 7'] } },
+    { name: 'chromium-desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    { name: 'chromium-mobile', use: { ...devices['Pixel 7'] }, testIgnore: /visual\.spec\.ts/ },
     // Device matrix (npm run test:devices): layout extremes, tablets, landscape.
-    { name: 'chromium-tablet', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['iPad Mini'], defaultBrowserType: 'chromium' } },
-    { name: 'chromium-small', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['Desktop Chrome'], viewport: { width: 320, height: 640 }, hasTouch: true } },
-    { name: 'chromium-landscape', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['Pixel 7 landscape'] } },
+    { name: 'chromium-tablet', use: { ...devices['iPad Mini'], defaultBrowserType: 'chromium' }, testIgnore: /visual\.spec\.ts/ },
+    { name: 'chromium-small', use: { ...devices['Desktop Chrome'], viewport: { width: 320, height: 640 }, hasTouch: true }, testIgnore: /visual\.spec\.ts/ },
+    { name: 'chromium-landscape', use: { ...devices['Pixel 7 landscape'] }, testIgnore: /visual\.spec\.ts/ },
     // Engine matrix (npm run test:engines): the renderers users actually have.
-    { name: 'webkit-desktop', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } } },
-    { name: 'webkit-mobile', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['iPhone 15'] } },
-    { name: 'firefox-desktop', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'webkit-desktop', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } }, testIgnore: /visual\.spec\.ts/ },
+    { name: 'webkit-mobile', use: { ...devices['iPhone 15'] }, testIgnore: /visual\.spec\.ts/ },
+    { name: 'firefox-desktop', use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } }, testIgnore: /visual\.spec\.ts/ },
     // Firefox does not support `isMobile`; emulate the small screen without it.
-    { name: 'firefox-mobile', testIgnore: UI_IGNORE_NO_VISUAL, use: { ...devices['Desktop Firefox'], viewport: { width: 390, height: 844 }, hasTouch: true } },
+    { name: 'firefox-mobile', use: { ...devices['Desktop Firefox'], viewport: { width: 390, height: 844 }, hasTouch: true }, testIgnore: /visual\.spec\.ts/ },
   ],
   webServer: [
     {
       // `--bypass-lock` allows the keyed and key-less preview servers to run
-      // side by side under Vite 8.4's `vite:command-lock` plugin. Invoking Vite
-      // via `node` avoids `npx` overhead and works identically on Windows/macOS/Linux.
+      // side by side under Vite 8.4's `vite:command-lock` plugin.
       command: SKIP_BUILD
-        ? `node node_modules/vite/bin/vite.js preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`
-        : `node node_modules/vite/bin/vite.js build --outDir dist-e2e --emptyOutDir && node node_modules/vite/bin/vite.js preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`,
+        ? `npx vite preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`
+        : `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${PORT}`,
       // Cross-platform: Playwright's env field works on Windows cmd,
       // PowerShell, macOS and Linux; `VAR=value cmd` does not.
@@ -75,10 +64,17 @@ export default defineConfig({
       // A second build with *no* TMDB credential, for the "no key → no request,
       // static sample visual" case. The empty vars win over any local .env.
       command: SKIP_BUILD
-        ? `node node_modules/vite/bin/vite.js preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`
-        : `node node_modules/vite/bin/vite.js build --outDir dist-e2e-nokey --emptyOutDir && node node_modules/vite/bin/vite.js preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`,
+        ? `npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`
+        : `npx vite build --outDir dist-e2e-nokey --emptyOutDir && npx vite preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${NOKEY_PORT}`,
-      env: { VITE_TMDB_KEY: '', VITE_TMDB_TOKEN: '', VITE_SENTRY_DSN: '' },
+      env: {
+        VITE_TMDB_KEY: '',
+        VITE_TMDB_TOKEN: '',
+        VITE_OMDB_KEY: '',
+        VITE_TMDB_DISABLED: 'true',
+        VITE_OMDB_DISABLED: 'true',
+        VITE_SENTRY_DSN: '',
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
