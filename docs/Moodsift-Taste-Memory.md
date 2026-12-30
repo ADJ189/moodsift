@@ -8,16 +8,13 @@ stored profile.
 
 | Key | Contents |
 |---|---|
-| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<plain JSON of the profile>` (current write format) |
-| Legacy `cinematch.profile.v2` | `MOODPROFILE\|2\|lz-utf16\|<LZ-String UTF-16 payload>` (still decoded transparently on read; migrated on next write) |
-| `cinematch.profile.v1` | Legacy plain JSON; read once for migration and removed only after v2 is written, read back, sanitized, and identical |
+| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<plain JSON of the profile>` (v3-only as of v1.15.0) |
 | `cinematch.profile.v2.unreadable` | Copy of an unreadable record kept aside (never overwritten or deleted) |
 | `cinematch.taste-memory:v1` | `{ "version": 1, "paused": boolean }` |
 
 The `MOODPROFILE|3|json|` marker is a **versioned format label, not encryption**
-— same-origin script can read the profile directly. `lz-string` remains in
-`package.json` solely for legacy v2 dual-read and is scheduled for removal in
-the next release after dual-read ships.
+— same-origin script can read the profile directly. Legacy `lz-string` (`v2`)
+and `cinematch.profile.v1` migration support were removed in v1.15.0.
 
 ## One write path
 
@@ -31,7 +28,7 @@ this device**, **Session only**, or **Not saved — storage unavailable**.
 
 - **Search ratings:** rating a title on Search's Top Shelf hero, title detail view, history shelf, or result cards calls `profileState.rateItem(item, value, 'search')`, keyed by composite `media-key.ts` (`movie:123` / `tv:123`) with a real `ratedAt` timestamp. Search *discovery* stays on TMDB endpoints; only *ratings* flow into Taste Memory.
 - **Taste v2 recency decay & holdout gate:** `ResultsScreen.svelte` passes `timestampMs: ratedAt` from `historyAsCatalogItems()` into `runShadowComparison()` (`src/lib/taste/shadow.ts`), activating Taste v2's 180-day recency decay. In `auto` mode, Taste v2 activates only when `evaluatedRatings >= 4 && ndcgAtK > v1 && precisionAtK >= v1`; otherwise Taste v1 remains active.
-- **Taste v3 foundation:** `src/lib/taste/embeddings.ts` (`Xenova/bge-small-en-v1.5`, 384-d) and `src/lib/taste/embedding-cache.ts` (bounded IndexedDB) are ready for future runtime Worker wiring and shadow evaluation against v2/v1.
+- **Taste v3 runtime (strict shadow-only):** `src/lib/taste/embeddings.ts` (`Xenova/bge-small-en-v1.5`, 384-d), `embedding-cache.ts` (bounded IndexedDB, cleared on Erase Taste Memory), `embedding-worker.ts`, and `v3-client.ts` evaluate v3 vs v2 lazily in the background when `aiMode !== 'lightweight'` and `>= 4` rated titles exist, without reordering active Results in v1.15.0.
 
 ## Controls (Settings → Profile & Taste)
 
