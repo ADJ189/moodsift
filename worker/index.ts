@@ -35,7 +35,7 @@ const CSP_POLICY = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+  "connect-src 'self' https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -47,6 +47,8 @@ const ISOLATION_HEADERS: Record<string, string> = {
   'Cross-Origin-Embedder-Policy': 'credentialless',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Permissions-Policy': 'camera=(), geolocation=(), payment=(), usb=()',
   'Content-Security-Policy': CSP_POLICY,
 };
 

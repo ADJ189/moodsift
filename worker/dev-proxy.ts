@@ -2,13 +2,13 @@
 //
 // Vite development/preview middleware calling the exact production Worker
 // handlers for /api/health, /api/tmdb/*, /api/omdb, /api/img/*, and /models/*.
-// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY, or legacy VITE_* keys)
-// stay strictly inside Node dev tooling and are never baked into dist/.
+// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY) stay strictly inside
+// Node dev tooling and are never baked into dist/.
 
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
+import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
@@ -89,10 +89,13 @@ function makeMiddleware(env: DevProxySecrets) {
       if (isHealth) {
         if (request.method === 'OPTIONS') {
           response = handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+        } else if (request.method !== 'GET' && request.method !== 'HEAD') {
+          response = jsonError(request, 405, 'method-not-allowed', env, { Allow: 'GET, HEAD, OPTIONS' });
         } else {
           const headers = new Headers({
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
           });
           applyCorsHeaders(headers, request, env);
           const tmdbAuth = resolveTmdbAuth(env);
@@ -113,8 +116,22 @@ function makeMiddleware(env: DevProxySecrets) {
         response = await handleOmdbProxy(request, url, env);
       } else if (isImg) {
         response = await handleImageProxy(request, url, env);
+      } else if (request.method === 'OPTIONS') {
+        response = handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
       } else {
-        response = await handleModelProxy(request, url);
+        const originCheck = checkCorsOrigin(request, env);
+        if (!originCheck.allowed) {
+          response = jsonError(request, 403, 'origin-not-allowed', env);
+        } else {
+          const modelRes = await handleModelProxy(request, url);
+          const headers = new Headers(modelRes.headers);
+          applyCorsHeaders(headers, request, env);
+          response = new Response(request.method === 'HEAD' ? null : modelRes.body, {
+            status: modelRes.status,
+            statusText: modelRes.statusText,
+            headers,
+          });
+        }
       }
 
       res.statusCode = response.status;
