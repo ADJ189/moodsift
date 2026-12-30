@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "name": "taste-v3-eval-config",
+  "frozenAt": "2026-12-30",
+  "runners": [
+    "v1-fixed",
+    "v2-fixed",
+    "v3-pure",
+    "v3-fixed-0.15-z",
+    "v3-fixed-0.25-z",
+    "v3-fixed-0.40-z",
+    "v3-adaptive-z",
+    "v3-adaptive-rank"
+  ],
+  "primaryRunner": "v3-adaptive-z",
+  "baselineRunner": "v2-fixed",
+  "blendWeights": [0.15, 0.25, 0.4],
+  "ablations": {
+    "mmr-off": { "flag": "disableMmr", "value": true },
+    "negative-centroid-off": { "flag": "negScale", "value": 0 },
+    "recency-decay-off": { "flag": "noDecay", "value": true },
+    "multi-interest-off": { "flag": "noMulti", "value": true },
+    "profile-centered": { "flag": "profileMode", "value": "centered" },
+    "template-overview-only": { "flag": "template", "value": "overview-only" },
+    "template-genres-overview": { "flag": "template", "value": "genres-overview" },
+    "template-no-title": { "flag": "template", "value": "no-title" }
+  },
+  "splits": {
+    "temporalRatio": 0.75,
+    "stratifiedFolds": 5,
+    "stratifiedSeeds": [101, 202, 303],
+    "preferTemporalWhenTimestampsPresent": true
+  },
+  "bootstrap": {
+    "iterations": 1000,
+    "seed": 20261230,
+    "confidence": 0.95
+  },
+  "gate": {
+    "requireRealData": true,
+    "minRatings": 100,
+    "minCatalogSize": 500,
+    "maxCatalogSize": 1000,
+    "minDeltaNdcgAt10": 0.03,
+    "requireBootstrapCiLowerBoundAboveZero": true,
+    "minDeltaPrecisionAt10": 0.0,
+    "maxSliceNdcgRegression": 0.02,
+    "maxMaeRegressionStars": 0.05,
+    "maxCacheKbPer1000": 2048,
+    "maxDownloadMb": 40,
+    "requiredChecks": ["phase1Metrics", "phase3Embedding", "phase5LiveIntegrityPrivacy"]
+  }
+}

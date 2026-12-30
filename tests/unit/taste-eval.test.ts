@@ -30,7 +30,7 @@ import {
   rocchioCentroidTs,
   zscoreBatchTs,
 } from '../../src/lib/taste/embeddings.ts';
-import { splitRatings } from '../../src/lib/taste/eval.ts';
+import { evaluateFullPoolWith, evaluateHoldoutWith, splitRatings } from '../../src/lib/taste/eval.ts';
 import { rankCandidatesV2 } from '../../src/lib/taste/reference-v2.ts';
 import { runShadowComparison } from '../../src/lib/taste/shadow.ts';
 import type { RatingSignal, RichCatalogItem } from '../../src/lib/taste/spec.ts';
@@ -329,4 +329,188 @@ test('impression fatigue penalty gently lowers repeatedly shown unclicked items'
   const fatiguedItem1 = fatigued.find((x) => x.key === 'movie:1')!;
   assert.equal(fatigued[0]!.key, 'movie:2');
   assert.ok(fatiguedItem1.rawScore < controlItem1.rawScore);
+});
+
+// ---- Full-pool evaluator hand-computed fixtures -------------------------
+// Stride split on 8 ratings: indices 3 and 7 are holdout (movie:1 = 4.5,
+// movie:2 = 3.5); the other six are training keys. Full-pool ranking must
+// include unrated negatives and exclude training keys.
+
+const fullPoolRatings: RatingSignal[] = [
+  { key: 'movie:10', value: 4, source: 'in-app' },
+  { key: 'movie:11', value: 2, source: 'in-app' },
+  { key: 'movie:12', value: 5, source: 'in-app' },
+  { key: 'movie:1', value: 4.5, source: 'in-app' },
+  { key: 'movie:13', value: 3, source: 'in-app' },
+  { key: 'movie:14', value: 1, source: 'in-app' },
+  { key: 'movie:15', value: 4, source: 'in-app' },
+  { key: 'movie:2', value: 3.5, source: 'in-app' },
+];
+
+const pred = (key: string, matchPct: number) => ({ key, matchPct });
+
+test('full-pool evaluator: perfect discovery ranking, hand-computed metrics', () => {
+  // Ranked pool: h1, n1, h2, n2, n3, plus a training key that must be ignored.
+  // k=2 top-2 = [h1, n1] -> 1 relevant hit.
+  // P@2 = 1/2 = 0.5; R@2 = 1/2 = 0.5.
+  // DCG@2 = (2^(4.5-2.5)-1)/log2(2) = 3.
+  // IDCG@2 = 3 + (2^(3.5-2.5)-1)/log2(3) = 3 + 1/log2(3).
+  // NDCG@2 = 3 / (3 + 1/log2(3)).
+  // NDCG@24: h2 sits at index 2 (log2(4)=2): (3 + 1/2) / (3 + 1/log2(3)).
+  // MAE: h1 predicted 5 vs 4.5 (0.5); h2 predicted 3 vs 3.5 (0.5) -> 0.5.
+  // Pairwise: h1 before h2 and 4.5 > 3.5 -> 1.
+  // ILD: top-2 vectors [1,0] and [0,1] -> cosine 0 -> 1.
+  // Coverage: 2 distinct top-2 keys / 5 pool keys = 0.4.
+  const vectors = new Map<string, Float32Array>([
+    ['movie:1', new Float32Array([1, 0])],
+    ['movie:101', new Float32Array([0, 1])],
+  ]);
+  const out = evaluateFullPoolWith(
+    fullPoolRatings,
+    2,
+    () => [
+      pred('movie:1', 100),
+      pred('movie:101', 90),
+      pred('movie:2', 50),
+      pred('movie:102', 40),
+      pred('movie:103', 30),
+      pred('movie:10', 99), // training key: must be filtered
+    ],
+    { strategy: 'stride', vectorsByKey: vectors }
+  );
+  const idcg2 = 3 + 1 / Math.log2(3);
+  assert.equal(out.poolSize, 5);
+  assert.equal(out.evaluatedRatings, 2);
+  assert.equal(out.relevantCount, 2);
+  assert.equal(out.precisionAtK, 0.5);
+  assert.equal(out.recallAtK, 0.5);
+  assert.ok(Math.abs(out.ndcgAtK - 3 / idcg2) < 1e-12);
+  assert.ok(Math.abs(out.ndcgAt24 - (3 + 0.5) / idcg2) < 1e-12);
+  assert.ok(Math.abs(out.mae - 0.5) < 1e-12);
+  assert.equal(out.pairwiseAccuracy, 1);
+  assert.equal(out.ild, 1);
+  assert.ok(Math.abs(out.catalogueCoverage - 0.4) < 1e-12);
+});
+
+test('full-pool evaluator: reversed ranking, ties, no relevant titles, short holdout', () => {
+  // Reversed top-2 = [n1, n2] -> zero hits, NDCG@2=0, pairwise=0.
+  const reversed = evaluateFullPoolWith(
+    fullPoolRatings,
+    2,
+    () => [
+      pred('movie:101', 90),
+      pred('movie:102', 80),
+      pred('movie:2', 50),
+      pred('movie:1', 100),
+      pred('movie:103', 30),
+    ],
+    { strategy: 'stride' }
+  );
+  assert.equal(reversed.precisionAtK, 0);
+  assert.equal(reversed.recallAtK, 0);
+  assert.equal(reversed.ndcgAtK, 0);
+  assert.equal(reversed.pairwiseAccuracy, 0);
+  assert.ok(Math.abs(reversed.mae - 0.5) < 1e-12);
+  assert.equal(reversed.ild, 0, 'missing vectors produce 0 ILD, never NaN');
+
+  // Tied holdout ratings produce no comparable pair -> neutral 0.5 pairwise.
+  const tiedRatings = fullPoolRatings.map((r) => (r.key === 'movie:1' || r.key === 'movie:2' ? { ...r, value: 4 } : r));
+  const tied = evaluateFullPoolWith(tiedRatings, 2, () => [pred('movie:1', 80), pred('movie:2', 80)], {
+    strategy: 'stride',
+  });
+  assert.equal(tied.pairwiseAccuracy, 0.5);
+
+  // No relevant holdout titles -> P/R/NDCG are 0, MAE remains finite.
+  const noRelevant = fullPoolRatings.map((r) =>
+    r.key === 'movie:1' || r.key === 'movie:2' ? { ...r, value: 2 } : r
+  );
+  const none = evaluateFullPoolWith(noRelevant, 2, () => [pred('movie:1', 100), pred('movie:2', 50)], {
+    strategy: 'stride',
+  });
+  assert.equal(none.relevantCount, 0);
+  assert.equal(none.precisionAtK, 0);
+  assert.equal(none.recallAtK, 0);
+  assert.equal(none.ndcgAtK, 0);
+  assert.ok(Number.isFinite(none.mae));
+
+  // Four ratings -> one holdout title; k=10. Full-pool P@10 divides by 10
+  // (0.1), while recall is 1/1 = 1. Existing within-holdout H-P@10 keeps /10.
+  const shortRatings: RatingSignal[] = [
+    { key: 'movie:20', value: 3, source: 'in-app' },
+    { key: 'movie:21', value: 4, source: 'in-app' },
+    { key: 'movie:22', value: 2, source: 'in-app' },
+    { key: 'movie:1', value: 5, source: 'in-app' },
+  ];
+  const short = evaluateFullPoolWith(shortRatings, 10, () => [pred('movie:1', 100), pred('movie:99', 50)], {
+    strategy: 'stride',
+  });
+  assert.equal(short.poolSize, 2);
+  assert.equal(short.relevantCount, 1);
+  assert.equal(short.precisionAtK, 0.1);
+  assert.equal(short.recallAtK, 1);
+  assert.equal(short.ndcgAtK, 1);
+  assert.equal(short.catalogueCoverage, 1);
+  const oldShort = evaluateHoldoutWith(shortRatings, 10, () => [pred('movie:1', 100), pred('movie:99', 50)], 'stride');
+  assert.equal(oldShort.precisionAtK, 0.1);
+});
+
+test('full-pool evaluator: duplicate keys, movie/TV collision, bounds and determinism', () => {
+  // Duplicate top-1 entry is collapsed; top-2 is [movie:1, movie:101].
+  const dup = evaluateFullPoolWith(
+    fullPoolRatings,
+    2,
+    () => [pred('movie:1', 100), pred('movie:1', 100), pred('movie:101', 90), pred('movie:2', 50)],
+    { strategy: 'stride' }
+  );
+  assert.equal(dup.poolSize, 3);
+  assert.equal(dup.precisionAtK, 0.5);
+
+  // Colliding numeric IDs are distinct media keys.
+  const collisionRatings: RatingSignal[] = [
+    { key: 'movie:30', value: 4, source: 'in-app' },
+    { key: 'tv:30', value: 2, source: 'in-app' },
+    { key: 'movie:31', value: 5, source: 'in-app' },
+    { key: 'movie:1', value: 4.5, source: 'in-app' },
+    { key: 'tv:32', value: 1, source: 'in-app' },
+    { key: 'tv:31', value: 1, source: 'in-app' },
+    { key: 'movie:32', value: 3, source: 'in-app' },
+    { key: 'tv:1', value: 4, source: 'in-app' },
+  ];
+  const collision = evaluateFullPoolWith(collisionRatings, 2, () => [pred('movie:1', 100), pred('tv:1', 100)], {
+    strategy: 'stride',
+  });
+  assert.equal(collision.relevantCount, 2);
+  assert.equal(collision.precisionAtK, 1);
+  assert.equal(collision.recallAtK, 1);
+  assert.equal(collision.poolSize, 2);
+
+  // Property checks: all ratio metrics are within [0,1] and identical input
+  // produces identical output.
+  const run = () =>
+    evaluateFullPoolWith(fullPoolRatings, 2, () => [pred('movie:1', 100), pred('movie:101', 90), pred('movie:2', 50)], {
+      strategy: 'stride',
+    });
+  const a = run();
+  const b = run();
+  assert.deepEqual(a, b);
+  for (const value of [
+    a.precisionAtK,
+    a.recallAtK,
+    a.ndcgAtK,
+    a.ndcgAt24,
+    a.pairwiseAccuracy,
+    a.ild,
+    a.catalogueCoverage,
+  ]) {
+    assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+  }
+
+  // Permuting unrated negatives must not change within-holdout relative order
+  // or the legacy within-holdout metrics.
+  const baseRank = () => [pred('movie:1', 100), pred('movie:101', 90), pred('movie:2', 50), pred('movie:102', 40)];
+  const permutedRank = () => [pred('movie:102', 40), pred('movie:1', 100), pred('movie:101', 90), pred('movie:2', 50)];
+  assert.deepEqual(
+    evaluateHoldoutWith(fullPoolRatings, 10, baseRank, 'stride'),
+    evaluateHoldoutWith(fullPoolRatings, 10, permutedRank, 'stride')
+  );
 });
