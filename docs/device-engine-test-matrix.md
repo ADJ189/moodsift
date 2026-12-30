@@ -59,6 +59,8 @@ npm run test:visual    # opt-in screenshots; baselines are not committed
 | IMDb / Letterboxd | CSV fixtures in browser + unit tests | A user's real export |
 | AI models | Injected runtime, fetch and cache (`local-ai-matrix.test.ts`, `logic` specs) | Real weight download, WebGPU/WASM inference, device memory pressure |
 | WebGPU | Mocked `navigator.gpu.requestAdapter()` | Actual GPU adapters and drivers |
+| Storage failure | Throwing `localStorage` and corrupt record | Browser-specific quota edge cases |
+| Text zoom | `html { font-size: 200% }` | Browser UI zoom / OS text scaling |
 
 ## Active Cross-Browser Optimization Rules
 
@@ -67,8 +69,6 @@ Verified across `src/lib/browser-profile.ts`, CSS, and Workers:
 - **WASM thread bounds:** `embedding-worker.ts` caps `numThreads` to `resolveBrowserProfile('auto').compute.wasmMaxThreads` (`1` on iOS WebKit, `2` on macOS WebKit / Android Blink / Gecko mobile, up to `4` on desktop Blink/Gecko).
 - **Fetch concurrency bounds:** `ResultsScreen.svelte` caps OMDb `ENRICH_CONCURRENCY` by `profile.compute.maxConcurrentFetches` (`3–6` per engine/form factor).
 - **LCP & scroll hygiene:** `PosterImage.svelte` omits forced `fetchpriority="low"` on lazy viewport posters; `WatchedLoggerModal.svelte` sets `overscroll-behavior: contain` and `content-visibility: auto; contain-intrinsic-size: 0 74px`; `#boot-loader img` honors `data-motion="off"` and `prefers-reduced-motion: reduce`.
-| Storage failure | Throwing `localStorage` and corrupt record | Browser-specific quota edge cases |
-| Text zoom | `html { font-size: 200% }` | Browser UI zoom / OS text scaling |
 
 ## Latest verified snapshot (`Quadro @ 2a13d6b`)
 
