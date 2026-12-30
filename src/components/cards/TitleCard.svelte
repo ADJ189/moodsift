@@ -98,11 +98,11 @@
             <Icon svg={ICON.starFilled} size={12} /> {item.voteAverage.toFixed(1)}
           {/if}
           {#if variant === 'result' && item.externalRatings?.rottenTomatoes !== undefined}
-            <span class="rating-sep">/</span>
+            <span class="rating-sep">·</span>
             <Icon svg={ICON.tomato} size={12} /> {item.externalRatings.rottenTomatoes}%
           {/if}
           {#if variant === 'result' && item.externalRatings?.imdbRating !== undefined}
-            <span class="rating-sep">/</span>
+            <span class="rating-sep">·</span>
             <Icon svg={ICON.starFilled} size={12} /> IMDb {item.externalRatings.imdbRating}
           {/if}
         </p>

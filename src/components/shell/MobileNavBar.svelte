@@ -72,7 +72,7 @@
       title="Appearance settings"
       onclick={() => uiState.openAppearancePanel()}
     >
-      <Icon svg={ICON.settings} size={18} />
+      <Icon svg={ICON.sliders} size={18} />
     </button>
     <button
       type="button"

@@ -2,10 +2,8 @@
   import { onDestroy, onMount } from 'svelte';
   import { keyOf } from '../../lib/media-key';
   import { historyAsCatalogItems } from '../../lib/profile';
-  import { isPersonalizationPaused } from '../../lib/profile';
   import { parseNaturalQuery, type ParsedSearchChip, type SearchSort } from '../../lib/query-parser';
   import { safeGet, safeSet } from '../../lib/storage';
-  import { showToast } from '../../lib/toast';
   import {
     discoverByFacets,
     getCredits,
@@ -23,21 +21,18 @@
     tmdbDetailsUrl,
     type TmdbGenreOption,
   } from '../../lib/tmdb';
-  import type { CatalogItem, Credits, PersonDetails, PersonSummary, RatingValue } from '../../lib/types';
+  import type { CatalogItem, Credits, PersonDetails, PersonSummary } from '../../lib/types';
   import { fuzzyMatchBatch } from '../../lib/wasm/coreBridge';
   import { appState } from '../../state/app.svelte';
-  import { profileState } from '../../state/profile.svelte';
   import CreditsRail from '../ui/CreditsRail.svelte';
   import PosterImage from '../ui/PosterImage.svelte';
-  import StarRating from '../ui/StarRating.svelte';
   import WatchlistButton from '../ui/WatchlistButton.svelte';
   import WatchProviders from '../ui/WatchProviders.svelte';
   import FacetSidebar from './FacetSidebar.svelte';
+  import FilterChips from './FilterChips.svelte';
   import ResultShelves from './ResultShelves.svelte';
   import SearchEmptyState from './SearchEmptyState.svelte';
-  import SearchFilterBar from './SearchFilterBar.svelte';
   import SearchInput from './SearchInput.svelte';
-  import SentenceFilterBar from './SentenceFilterBar.svelte';
 
   const RECENT_KEY = 'cinematch-recent-searches:v1';
   const MAX_RECENT = 6;
@@ -47,7 +42,6 @@
   let query = $state('');
   let format = $state<'both' | 'movie' | 'tv'>('both');
   let selectedGenreIds = $state<number[]>([]);
-  let genreMatch = $state<'any' | 'all'>('all');
   let yearFrom = $state('');
   let yearTo = $state('');
   let minRating = $state(0);
@@ -76,15 +70,9 @@
 
   let reqToken = 0;
   let activeAbort: AbortController | null = null;
-  // Refine sheet starts collapsed so the Concept B Top Shelf + poster shelves own the viewport.
-  let facetsOpen = $state(false);
+  let facetsOpen = $state(true);
 
   const parsed = $derived(parseNaturalQuery(query));
-  const selectedGenreObjects = $derived(
-    selectedGenreIds
-      .map((id) => genres.find((g) => g.id === id))
-      .filter((g): g is TmdbGenreOption => Boolean(g))
-  );
   const hasActiveFacets = $derived(
     format !== 'both' ||
       selectedGenreIds.length > 0 ||
@@ -97,27 +85,11 @@
       Boolean(selectedDirector) ||
       Boolean(selectedCast)
   );
-  const heroTitle = $derived(titles.length > 0 ? titles[0]! : null);
-  const ratingsByKey = $derived.by(() => {
-    const map: Record<string, RatingValue | undefined> = {};
-    for (const item of titles) map[keyOf(item)] = profileState.ratingFor(item);
-    for (const item of localMatches) map[keyOf(item)] = profileState.ratingFor(item);
-    for (const item of detailSimilar) map[keyOf(item)] = profileState.ratingFor(item);
-    for (const item of detailDirected) map[keyOf(item)] = profileState.ratingFor(item);
-    for (const item of detailWork) map[keyOf(item)] = profileState.ratingFor(item);
-    if (detailTitle) map[keyOf(detailTitle)] = profileState.ratingFor(detailTitle);
-    return map;
-  });
-
-  function onRateSearch(item: CatalogItem, value: RatingValue) {
-    profileState.rateItem(item, value, 'search');
-    const paused = isPersonalizationPaused();
-    showToast(
-      paused
-        ? `Saved ${value}★ for ${item.title}. Taste Memory is paused, so picks won’t change yet.`
-        : `Saved ${value}★ for ${item.title} — future recommendations will learn from this.`
-    );
-  }
+  const heroTitle = $derived(
+    titles.length > 0 && parsed.text && titles[0]!.title.toLowerCase() === parsed.text.toLowerCase()
+      ? titles[0]!
+      : null
+  );
 
   function loadRecents(): string[] {
     try {
@@ -155,7 +127,6 @@
     if (query.trim()) sp.set('q', query.trim());
     if (format !== 'both') sp.set('type', format);
     if (selectedGenreIds.length > 0) sp.set('genres', selectedGenreIds.join(','));
-    if (selectedGenreIds.length > 1 && genreMatch === 'any') sp.set('gmatch', 'any');
     if (yearFrom) sp.set('from', yearFrom);
     if (yearTo) sp.set('to', yearTo);
     if (minRating > 0) sp.set('rating', String(minRating));
@@ -181,7 +152,6 @@
     if (t === 'movie' || t === 'tv') format = t;
     const g = sp.get('genres');
     if (g) selectedGenreIds = g.split(',').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
-    if (sp.get('gmatch') === 'any') genreMatch = 'any';
     yearFrom = sp.get('from') ?? '';
     yearTo = sp.get('to') ?? '';
     minRating = Number(sp.get('rating') ?? 0) || 0;
@@ -276,7 +246,6 @@
           {
             format: p.format ?? format,
             genreIds: [...new Set([...selectedGenreIds, ...parsedGenreIds])],
-            genreMatch,
             excludeGenreIds: parsedExcludeIds,
             directorId: dirId,
             castId,
@@ -372,7 +341,6 @@
   function clearAllFilters() {
     format = 'both';
     selectedGenreIds = [];
-    genreMatch = 'all';
     yearFrom = '';
     yearTo = '';
     minRating = 0;
@@ -487,68 +455,32 @@
     onInputEl={(el) => (inputEl = el)}
   />
 
-  <SentenceFilterBar
-    {format}
-    genreNames={selectedGenreObjects}
-    {genreMatch}
-    {yearFrom}
-    {yearTo}
-    {sort}
+  <FilterChips
     chips={parsed.chips as ParsedSearchChip[]}
     activeDirectorName={selectedDirector?.name ?? null}
     activeCastName={selectedCast?.name ?? null}
-    hasActiveFilters={hasActiveFacets}
+    {hasActiveFacets}
     onRemoveChip={removeChip}
-    onResetFormat={() => {
-      format = 'both';
-      void runSearch();
-    }}
-    onRemoveGenre={(id) => {
-      selectedGenreIds = selectedGenreIds.filter((g) => g !== id);
-      void runSearch();
-    }}
-    onResetYear={() => {
-      yearFrom = '';
-      yearTo = '';
-      void runSearch();
-    }}
     onClearAll={clearAllFilters}
   />
 
-  <SearchFilterBar
-    bind:format
-    bind:selectedGenreIds
-    bind:genreMatch
-    bind:sort
-    {genres}
-    yearActive={Boolean(yearFrom || yearTo)}
-    peopleActive={Boolean(selectedDirector || selectedCast)}
-    refineOpen={facetsOpen}
-    hasActiveFilters={hasActiveFacets}
-    onApply={() => void runSearch()}
-    onToggleRefine={() => (facetsOpen = !facetsOpen)}
-    onClearAll={clearAllFilters}
-  />
-
-  <div class="search-stage-stack">
+  <div class={['search-stage-layout', !facetsOpen && 'facets-hidden']}>
     {#if facetsOpen}
-      <div class="search-refine-sheet">
-        <FacetSidebar
-          bind:format
-          bind:selectedGenreIds
-          bind:yearFrom
-          bind:yearTo
-          bind:minRating
-          bind:minVotes
-          bind:maxRuntimeMin
-          bind:language
-          bind:sort
-          {genres}
-          bind:selectedDirector
-          bind:selectedCast
-          onApply={() => void runSearch()}
-        />
-      </div>
+      <FacetSidebar
+        bind:format
+        bind:selectedGenreIds
+        bind:yearFrom
+        bind:yearTo
+        bind:minRating
+        bind:minVotes
+        bind:maxRuntimeMin
+        bind:language
+        bind:sort
+        {genres}
+        bind:selectedDirector
+        bind:selectedCast
+        onApply={() => void runSearch()}
+      />
     {/if}
 
     <div class="search-stage-main">
@@ -560,8 +492,8 @@
             <div>
               <h2>{detailTitle.title}</h2>
               <p class="search-hero-meta">
-                {detailTitle.year || '—'} / {detailTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
-                {#if detailTitle.voteCount > 0} / TMDB {detailTitle.voteAverage.toFixed(1)} ({detailTitle.voteCount.toLocaleString()} votes){/if}
+                {detailTitle.year || '—'} · {detailTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
+                {#if detailTitle.voteCount > 0} · TMDB {detailTitle.voteAverage.toFixed(1)} ({detailTitle.voteCount.toLocaleString()} votes){/if}
               </p>
               <p>{detailTitle.overview}</p>
               <div class="search-detail-actions">
@@ -569,16 +501,6 @@
                 <a class="btn btn-ghost" href={tmdbDetailsUrl(detailTitle.id, detailTitle.tmdbType)} target="_blank" rel="noopener">
                   View on TMDB
                 </a>
-                <div class="search-card-rating">
-                  <StarRating
-                    value={ratingsByKey[keyOf(detailTitle)] ?? 0}
-                    title={detailTitle.title}
-                    itemKey={keyOf(detailTitle)}
-                    size="sm"
-                    includeTitleInLabel={true}
-                    onRate={(v) => onRateSearch(detailTitle!, v)}
-                  />
-                </div>
               </div>
               <WatchProviders id={detailTitle.id} tmdbType={detailTitle.tmdbType} />
             </div>
@@ -592,7 +514,7 @@
             />
           {/if}
           {#if detailSimilar.length > 0}
-            <ResultShelves titles={detailSimilar} people={[]} {ratingsByKey} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
+            <ResultShelves titles={detailSimilar} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
           {/if}
         </article>
       {:else if detailPerson}
@@ -608,34 +530,29 @@
             </div>
             <div>
               <h2>{detailPerson.name}</h2>
-              <p class="search-hero-meta">{detailPerson.knownForDepartment}{detailPerson.birthday ? ` / Born ${detailPerson.birthday}` : ''}</p>
+              <p class="search-hero-meta">{detailPerson.knownForDepartment}{detailPerson.birthday ? ` · Born ${detailPerson.birthday}` : ''}</p>
               {#if detailPerson.biography}<p>{detailPerson.biography.slice(0, 600)}</p>{/if}
             </div>
           </div>
           {#if detailDirected.length > 0}
             <h3>Directed by {detailPerson.name} ({detailDirected.length})</h3>
-            <ResultShelves titles={detailDirected} people={[]} {ratingsByKey} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
+            <ResultShelves titles={detailDirected} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
           {/if}
           {#if detailWork.length > 0}
             <h3>Other notable work</h3>
-            <ResultShelves titles={detailWork} people={[]} {ratingsByKey} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
+            <ResultShelves titles={detailWork} people={[]} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} />
           {/if}
         </article>
-      {:else if phase === 'ready' || (phase === 'loading' && localMatches.length > 0)}
+      {:else if phase === 'ready'}
         <ResultShelves
           {titles}
           {people}
           {localMatches}
           {heroTitle}
-          {ratingsByKey}
           highlightQuery={parsed.text || parsed.cast || parsed.director || query}
           onSelectTitle={(t) => void openTitle(t)}
           onSelectPerson={(p) => void openPerson(p)}
-          onRateTitle={onRateSearch}
         />
-        {#if phase === 'loading'}
-          <p class="search-streaming-note" role="status" aria-live="polite">Loading live catalog matches…</p>
-        {/if}
       {:else}
         <SearchEmptyState {phase} {errorMessage} onRetry={() => void runSearch()} onClearFilters={clearAllFilters} />
       {/if}

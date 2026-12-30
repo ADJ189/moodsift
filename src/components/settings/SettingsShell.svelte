@@ -1,20 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { trapFocus } from '../../lib/a11y';
-  import { getAiMode, subscribeAiMode, type AiMode } from '../../lib/ai-settings';
-  import { APP_VERSION } from '../../lib/app-version';
   import { canRedo, canUndo, DEFAULT_PREFERENCES, isAppearancePersisted, redo, undo, updatePreferences, type AppearancePreferences } from '../../lib/appearance';
   import { ICON } from '../../lib/icons';
-  import { isPersonalizationPaused } from '../../lib/profile';
-  import { getRegionOverride } from '../../lib/region';
-  import { isTelemetryEnabled, subscribeTelemetry } from '../../lib/sentry';
   import { searchSettings, SETTINGS_SCHEMA, SETTINGS_SECTIONS, type SettingsSectionId } from '../../lib/settings-schema';
-  import { formatSectionSummary } from '../../lib/settings-summary';
   import { showToast } from '../../lib/toast';
   import { appearanceState } from '../../state/appearance.svelte';
-  import { profileState } from '../../state/profile.svelte';
   import { uiState } from '../../state/ui.svelte';
-  import { workspaceState } from '../../state/workspace.svelte';
   import Icon from '../ui/Icon.svelte';
   import SettingsNav from './SettingsNav.svelte';
   import SettingsPreviewStage from './SettingsPreviewStage.svelte';
@@ -28,103 +20,10 @@
   let dialogEl = $state<HTMLElement | null>(null);
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let mainColEl = $state<HTMLElement | null>(null);
-  let navDirection = $state<'forward' | 'back'>('forward');
-  let skipSectionTransition = $state(false);
-  let drillState = $state<'index' | 'open' | 'exiting'>(uiState.settingsInitial !== 'appearance' ? 'open' : 'index');
-  let drillExitTimer: number | null = null;
+  let mobileDrillIn = $state(uiState.settingsInitial !== 'appearance');
   let pulseTimer: number | null = null;
 
-  function motionDisabled(): boolean {
-    if (typeof document === 'undefined') return true;
-    if (document.documentElement.dataset.motion === 'off') return true;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  function easeSmooth(t: number): number {
-    return 1 - (1 - t) ** 3;
-  }
-
-  function stageIn(node: HTMLElement) {
-    node.removeAttribute('aria-hidden');
-    node.removeAttribute('data-exiting');
-    node.removeAttribute('inert');
-    if (motionDisabled() || skipSectionTransition) return { duration: 0 };
-    const dir = navDirection === 'forward' ? 1 : -1;
-    return {
-      duration: 220,
-      easing: easeSmooth,
-      css: (t: number) => `opacity: ${t}; transform: translateY(${(1 - t) * 12 * dir}px);`,
-    };
-  }
-
-  function stageOut(node: HTMLElement) {
-    if (motionDisabled() || skipSectionTransition) return { duration: 0 };
-    // Mark outgoing panel inert/hidden synchronously so screen readers, keyboard
-    // tabbing, and role queries only see the incoming section during crossfade.
-    node.setAttribute('aria-hidden', 'true');
-    node.setAttribute('data-exiting', 'true');
-    node.setAttribute('inert', '');
-    const dir = navDirection === 'forward' ? -1 : 1;
-    return {
-      duration: 220,
-      easing: easeSmooth,
-      css: (t: number) =>
-        `position: absolute; inset: 0 0 auto 0; width: 100%; pointer-events: none; opacity: ${t}; transform: translateY(${(1 - t) * 12 * dir}px);`,
-    };
-  }
-
-  function openMobileDrill() {
-    if (drillExitTimer !== null) {
-      window.clearTimeout(drillExitTimer);
-      drillExitTimer = null;
-    }
-    drillState = 'open';
-  }
-
-  function closeMobileDrill() {
-    if (drillExitTimer !== null) {
-      window.clearTimeout(drillExitTimer);
-      drillExitTimer = null;
-    }
-    const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches;
-    if (!narrow || motionDisabled()) {
-      drillState = 'index';
-      return;
-    }
-    drillState = 'exiting';
-    drillExitTimer = window.setTimeout(() => {
-      drillState = 'index';
-      drillExitTimer = null;
-    }, 200);
-  }
-
-  let aiModeState = $state<AiMode>(getAiMode());
-  let telemetryState = $state(isTelemetryEnabled());
   const p = $derived(appearanceState.prefs);
-  const sectionSummaries = $derived.by(() => {
-    const input = {
-      mode: p.mode,
-      palette: p.palette,
-      surfaceStyle: p.surfaceStyle,
-      navLayout: p.navLayout,
-      density: p.density,
-      textScale: p.textScale,
-      motion: p.motion,
-      contrast: p.contrast,
-      engineVersion: p.engineVersion,
-      region: getRegionOverride(),
-      familySafe: workspaceState.familySafeOnly,
-      explorationCount: workspaceState.explorationCount,
-      aiMode: aiModeState,
-      telemetryEnabled: telemetryState,
-      ratedCount: profileState.stats.ratedCount,
-      memoryPaused: isPersonalizationPaused(),
-      appVersion: APP_VERSION,
-    };
-    return Object.fromEntries(
-      SETTINGS_SECTIONS.map((s) => [s.id, formatSectionSummary(s.id, input)])
-    ) as Record<SettingsSectionId, string>;
-  });
   const persisted = $derived.by(() => {
     void p;
     return isAppearancePersisted();
@@ -151,33 +50,22 @@
       searchActiveIdx = 0;
       return;
     }
-    if (drillState === 'open' && typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches) {
-      closeMobileDrill();
+    if (mobileDrillIn && typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches) {
+      mobileDrillIn = false;
       return;
     }
     close();
   }
 
-  function selectSection(id: SettingsSectionId, fromKeyboard = false, opts?: { instant?: boolean }) {
-    const oldIdx = SETTINGS_SECTIONS.findIndex((s) => s.id === activeSection);
-    const newIdx = SETTINGS_SECTIONS.findIndex((s) => s.id === id);
-    if (oldIdx !== -1 && newIdx !== -1 && oldIdx !== newIdx) {
-      navDirection = newIdx > oldIdx ? 'forward' : 'back';
-    }
-    skipSectionTransition = Boolean(opts?.instant);
+  function selectSection(id: SettingsSectionId, fromKeyboard = false) {
     activeSection = id;
-    if (!fromKeyboard) openMobileDrill();
+    if (!fromKeyboard) mobileDrillIn = true;
     searchQuery = '';
     searchActiveIdx = 0;
-    if (skipSectionTransition) {
-      queueMicrotask(() => {
-        skipSectionTransition = false;
-      });
-    }
   }
 
   function jumpToSetting(section: SettingsSectionId, settingId: string) {
-    selectSection(section, false, { instant: true });
+    selectSection(section);
     recentlyChanged = settingId;
     pulseId = settingId;
     if (pulseTimer !== null) window.clearTimeout(pulseTimer);
@@ -243,8 +131,6 @@
   }
 
   onMount(() => {
-    const unsubAi = subscribeAiMode((m) => { aiModeState = m; });
-    const unsubTel = subscribeTelemetry((on) => { telemetryState = on; });
     const release = dialogEl
       ? trapFocus(dialogEl, {
           onEscape: handleEscape,
@@ -253,9 +139,6 @@
       : () => {};
     return () => {
       if (pulseTimer !== null) window.clearTimeout(pulseTimer);
-      if (drillExitTimer !== null) window.clearTimeout(drillExitTimer);
-      unsubAi();
-      unsubTel();
       release();
     };
   });
@@ -269,24 +152,21 @@
 >
   <div
     bind:this={dialogEl}
-    class={['stg-shell', drillState === 'open' && 'drill-in', drillState === 'exiting' && 'drill-exiting']}
+    class={['stg-shell', mobileDrillIn && 'drill-in']}
     role="dialog"
     aria-modal="true"
     aria-labelledby="stg-title"
   >
     <header class="stg-header">
       <div class="stg-header-left">
-        {#if drillState === 'open'}
-          <button type="button" class="btn-text stg-back-btn" onclick={closeMobileDrill}>
+        {#if mobileDrillIn}
+          <button type="button" class="btn-text stg-back-btn" onclick={() => (mobileDrillIn = false)}>
             ← Sections
           </button>
         {/if}
         <h2 id="stg-title">Settings</h2>
       </div>
       <div class="stg-search-wrap">
-        <span class="stg-search-icon" aria-hidden="true">
-          <Icon svg={ICON.search} size={15} />
-        </span>
         <input
           bind:this={searchInputEl}
           type="search"
@@ -321,48 +201,31 @@
 
     <div class="stg-grid">
       <div class="stg-nav-col">
-        <SettingsNav {activeSection} summaries={sectionSummaries} onSelect={selectSection} />
+        <SettingsNav {activeSection} onSelect={selectSection} />
       </div>
 
       <div bind:this={mainColEl} class="stg-main-col" role="tabpanel" aria-label={sectionMeta.label}>
-        <div class="stg-stage-host">
-          {#key activeSection}
-            <div
-              class="stg-section-stage"
-              data-direction={navDirection}
-              in:stageIn
-              out:stageOut
-              onintrostart={(e) => {
-                e.currentTarget.removeAttribute('aria-hidden');
-                e.currentTarget.removeAttribute('data-exiting');
-                e.currentTarget.removeAttribute('inert');
-              }}
-              onoutrostart={(e) => {
-                e.currentTarget.setAttribute('aria-hidden', 'true');
-                e.currentTarget.setAttribute('data-exiting', 'true');
-                e.currentTarget.setAttribute('inert', '');
-              }}
-            >
-              <div class="stg-section-head">
-                <div>
-                  <h3>{sectionMeta.label}</h3>
-                  <p>{sectionMeta.description}</p>
-                </div>
-                {#if hasPrefReset}
-                  <button type="button" class="btn-text stg-head-reset" onclick={resetSectionHeader}>
-                    Reset section defaults
-                  </button>
-                {/if}
-              </div>
-              <SettingsSectionView
-                section={activeSection}
-                {recentlyChanged}
-                {pulseId}
-                onMarkChanged={(id) => (recentlyChanged = id)}
-              />
-            </div>
-          {/key}
+        <div class="stg-section-head">
+          <div>
+            <h3>{sectionMeta.label}</h3>
+            <p>{sectionMeta.description}</p>
+          </div>
+          {#if hasPrefReset}
+            <button type="button" class="btn-text stg-head-reset" onclick={resetSectionHeader}>
+              Reset section defaults
+            </button>
+          {/if}
         </div>
+        {#key activeSection}
+          <div class="stg-section-stage">
+            <SettingsSectionView
+              section={activeSection}
+              {recentlyChanged}
+              {pulseId}
+              onMarkChanged={(id) => (recentlyChanged = id)}
+            />
+          </div>
+        {/key}
       </div>
 
       <div class="stg-preview-col">

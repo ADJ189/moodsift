@@ -199,11 +199,10 @@
     const space = workspaceState.activeSpace;
     const historySignals: RatingSignal[] = isPersonalizationPaused()
       ? []
-      : historyAsCatalogItems().map(({ item, rating, imported, ratedAt }) => ({
+      : historyAsCatalogItems().map(({ item, rating, imported }) => ({
           key: keyOf(item),
           value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
           source: imported ? 'letterboxd' : 'in-app',
-          timestampMs: ratedAt,
         }));
     const sessionRatings: RatingSignal[] = Object.entries(resultRatings).map(([key, value]) => ({
       key,
@@ -435,7 +434,7 @@
   async function onAiClick() {
     const status = getLlmStatus();
     if (status === 'disabled') {
-      uiState.openAppearancePanel('ai');
+      uiState.openAppearancePanel('ai-performance');
       return;
     }
     if (status === 'ready' || status === 'loading') return;
@@ -573,7 +572,7 @@
     <div class="state-message">
       <h2>TMDB isn’t configured yet</h2>
       <p>
-        Add a free TMDB API read token as VITE_TMDB_TOKEN in a local .env file, then restart the dev server. See README for the two-minute setup.
+        Add a free TMDB API read token as TMDB_TOKEN in a local .env file (or as a Cloudflare Worker secret), then restart the dev server. See README for the two-minute setup.
       </p>
       <button class="btn btn-ghost" type="button" onclick={() => appState.setScreen('landing')}>
         ← Back
@@ -835,7 +834,7 @@
                 />
               </div>
               <div class="featured-info">
-                <p class="search-hero-badge">Your top pick</p>
+                <p class="eyebrow">your top pick</p>
                 <h3 class="featured-title">{feat.title} ({feat.year})</h3>
                 <MatchMeter item={feat} size="lg" />
                 {#if feat.matchedTags.length > 0}

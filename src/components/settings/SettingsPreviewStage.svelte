@@ -16,7 +16,7 @@
     </div>
     <div class="stg-preview-body">
       <strong>Night Archive</strong>
-      <span class="stg-preview-meta">2024 / Thriller / {prefs.navLayout}</span>
+      <span class="stg-preview-meta">2024 · Thriller · {prefs.navLayout}</span>
       <p>Sample preview card reacting instantly without changing your saved ratings or rankings.</p>
     </div>
   </div>

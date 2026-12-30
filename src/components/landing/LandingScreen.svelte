@@ -68,9 +68,6 @@
     style={lockedMinHeight ? `min-height:${lockedMinHeight}` : undefined}
   >
     <div class="landing-content">
-      <p class="landing-mood-accent reveal" style="--reveal: 0">
-        Curated for tonight’s mood
-      </p>
       <h1 class="landing-title reveal" style="--reveal: 1" tabindex="-1">
         Find something you’ll actually like
       </h1>
@@ -85,7 +82,7 @@
           </span>
           <span>
             <strong>Welcome back, {p.displayName}</strong>
-            — {stats.ratedCount} title{stats.ratedCount === 1 ? '' : 's'} rated here so far. New picks build on all of it.
+            · {stats.ratedCount} title{stats.ratedCount === 1 ? '' : 's'} rated here so far. New picks build on all of it.
           </span>
         </p>
       {/if}
@@ -108,7 +105,7 @@
       </div>
 
       <p class="landing-trust reveal" style="--reveal: 4">
-        No account required. Your profile stays on this device, and it takes about a minute.
+        No account · your profile stays on this device · about a minute
       </p>
 
       {#if showVibeCard}
@@ -153,4 +150,10 @@
       <TopShelfHero onUnavailable={handleCarouselUnavailable} />
     {/if}
   </div>
+
+  <footer class="landing-attribution" aria-label="Data attribution">
+    <p data-tmdb-attribution="">
+      This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </p>
+  </footer>
 </div>

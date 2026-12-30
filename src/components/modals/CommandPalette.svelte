@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { trapFocus } from '../../lib/a11y';
-  import { randomizePalette, undo } from '../../lib/appearance';
+  import { effectiveMode, randomizePalette, toggleQuickMode, undo } from '../../lib/appearance';
   import { ICON } from '../../lib/icons';
   import { keyOf } from '../../lib/media-key';
   import { historyAsCatalogItems } from '../../lib/profile';
   import { parseNaturalQuery } from '../../lib/query-parser';
   import { highlightMatchRanges } from '../../lib/search-highlight';
-  import { getTheme, toggleTheme } from '../../lib/theme';
   import { searchMulti, searchPeople } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, PersonSummary } from '../../lib/types';
@@ -49,9 +48,9 @@
       {
         id: 'mode',
         group: 'Actions',
-        label: getTheme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
+        label: effectiveMode() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
         keywords: 'theme dark light toggle',
-        run: () => toggleTheme(),
+        run: () => toggleQuickMode(),
       },
       {
         id: 'surprise',
@@ -118,7 +117,7 @@
         id: `local-${keyOf(item)}`,
         group: 'Local History',
         label: item.title,
-        hint: `${item.year || '—'} / ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
+        hint: `${item.year || '—'} · ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
         run: () => appState.openInSearch({ kind: 'title', tmdbType: item.tmdbType, id: item.id }),
       }));
   });
@@ -134,7 +133,7 @@
       id: `title-${keyOf(item)}`,
       group: 'Titles',
       label: item.title,
-      hint: `${item.year || '—'} / ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
+      hint: `${item.year || '—'} · ${item.tmdbType === 'tv' ? 'TV' : 'Movie'}`,
       run: () => appState.openInSearch({ kind: 'title', tmdbType: item.tmdbType, id: item.id }),
     }));
 
@@ -251,7 +250,7 @@
   }}
 >
   <div bind:this={dialogEl} class="cmd-dialog" role="dialog" aria-modal="true" aria-label="Command menu">
-    <label class="cmd-bar">
+    <div class="cmd-bar">
       <Icon svg={ICON.command} size={18} className="cmd-icon" />
       <input
         bind:this={inputEl}
@@ -274,7 +273,7 @@
         onkeydown={onInputKeydown}
       />
       <kbd class="kbd">Esc</kbd>
-    </label>
+    </div>
 
     <ul bind:this={listEl} class="cmd-list" id="cmd-list" role="listbox" aria-label="Results">
       {#if items.length === 0}

@@ -100,7 +100,7 @@
           <span class={["quiz-dot", (i < step) && "done", (i === step) && "current"]}></span>
         {/each}
       </div>
-      <span class="quiz-step-label">Question {step + 1} of {total} / {stageLabel}</span>
+      <span class="quiz-step-label">Question {step + 1} of {total} · {stageLabel}</span>
     </div>
 
     {#key step}
