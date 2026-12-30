@@ -106,8 +106,8 @@
   justify-content: space-between;
   padding: 16px;
   background: var(--overlay);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(min(var(--profile-blur-px, 12px), 14px));
+  -webkit-backdrop-filter: blur(min(var(--profile-blur-px, 12px), 14px));
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
 }

@@ -207,8 +207,8 @@ p {
 :root[data-surface='glass'] .welcome-back,
 :root[data-surface='glass'] .hero-sample {
   background: color-mix(in srgb, var(--surface) 62%, transparent);
-  backdrop-filter: blur(12px) saturate(130%);
-  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(min(var(--profile-blur-px, 12px), 16px)) saturate(var(--profile-saturate-pct, 130%));
+  -webkit-backdrop-filter: blur(min(var(--profile-blur-px, 12px), 16px)) saturate(var(--profile-saturate-pct, 130%));
 }
 
 :root[data-transparency='reduced'][data-surface='glass'] .result-card,

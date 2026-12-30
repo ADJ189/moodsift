@@ -71,6 +71,18 @@
       #boot-loader img {
         animation: boot-pulse 1.6s ease-in-out infinite;
       }
+      :root[data-motion='off'] #boot-loader img {
+        animation: none;
+        opacity: 1;
+        transform: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-loader img {
+          animation: none;
+          opacity: 1;
+          transform: none;
+        }
+      }
       @keyframes boot-pulse {
         0%, 100% { opacity: 0.55; transform: scale(0.94); }
         50% { opacity: 1; transform: scale(1); }

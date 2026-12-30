@@ -4,8 +4,8 @@
   z-index: 40;
   width: 100%;
   height: var(--header-height);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(var(--profile-blur-px, 14px)) saturate(var(--profile-saturate-pct, 140%));
+  -webkit-backdrop-filter: blur(var(--profile-blur-px, 14px)) saturate(var(--profile-saturate-pct, 140%));
   background: color-mix(in srgb, var(--bg-0) 72%, transparent);
   border-bottom: 1px solid var(--border);
   animation: header-in var(--dur-slow) var(--ease-smooth);
