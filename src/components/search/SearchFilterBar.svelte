@@ -63,8 +63,9 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="sfb-wrap" onkeydown={onBarKeydown}>
+<svelte:window onkeydown={onBarKeydown} />
+
+<div class="sfb-wrap">
   <div class="sfb-bar" role="toolbar" aria-label="Search filters">
     <button
       type="button"

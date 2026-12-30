@@ -32,8 +32,9 @@
     e.stopPropagation();
     const btn = e.currentTarget as HTMLButtonElement;
     const rect = btn.getBoundingClientRect();
-    // Keyboard activation (detail === 0) selects full star; pointer left half selects n - 0.5
-    const isLeftHalf = e.detail > 0 && rect.width > 0 && (e.clientX - rect.left) < rect.width * 0.5;
+    // Keyboard activation (detail === 0) and center taps select full star;
+    // intentional left-edge pointer taps (< 40% width) select n - 0.5.
+    const isLeftHalf = e.detail > 0 && rect.width > 0 && (e.clientX - rect.left) < rect.width * 0.4;
     onRate(toHalfStar(isLeftHalf ? n - 0.5 : n));
   }
 
@@ -74,8 +75,9 @@
       class={["star", starFillState(n) === 'full' && "filled", starFillState(n) === 'half' && "half-filled"]}
       type="button"
       aria-label={includeTitleInLabel
-        ? `Rate ${n} star${n > 1 ? 's' : ''} (left half for ${n - 0.5}) \u2014 ${title}`
+        ? `Rate ${n} star${n > 1 ? 's' : ''} \u2014 ${title}`
         : `Rate ${n} star${n > 1 ? 's' : ''}`}
+      title={`Click left edge for ${n - 0.5}, center/right for ${n} (or use Arrow keys)`}
       aria-pressed={value === n || value === n - 0.5 ? 'true' : 'false'}
       onclick={(e) => handleStarClick(e, n)}
       onkeydown={(e) => handleKeyDown(e, n)}
