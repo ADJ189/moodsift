@@ -89,15 +89,35 @@ export function round(n, digits = 6) {
 export function hashJson(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
+const GIT_BINARIES =
+  process.platform === 'win32'
+    ? [
+        'C:\\Program Files\\Git\\cmd\\git.exe',
+        'C:\\Program Files\\Git\\bin\\git.exe',
+        'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
+      ]
+    : ['/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git'];
+
 /** Best-effort git provenance for machine reports (null when git is unavailable). */
 export function gitMetadata() {
-  try {
-    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    const status = execFileSync('git', ['status', '--porcelain'], { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return { commit: commit || null, dirty: status.length > 0 };
-  } catch {
-    return { commit: null, dirty: null };
+  for (const gitBin of GIT_BINARIES) {
+    try {
+      const commit = execFileSync(gitBin, ['rev-parse', 'HEAD'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      const status = execFileSync(gitBin, ['status', '--porcelain'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      return { commit: commit || null, dirty: status.length > 0 };
+    } catch {
+      // Try next fixed git installation path.
+    }
   }
+  return { commit: null, dirty: null };
 }
 
 export function loadConfig(configPath = DEFAULT_CONFIG_PATH) {
