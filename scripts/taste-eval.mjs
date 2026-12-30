@@ -122,7 +122,7 @@ function runPsychV3(catalog, vectorsByKey, train, quiz, opts = {}) {
   const sN = norm === 'rank' ? rankNormBatchTs(combined) : norm === 'zscore' ? zscoreBatchTs(combined) : combined;
   const scores = new Float64Array(v2.length);
   for (let i = 0; i < v2.length; i++) {
-    scores[i] = vectorsByKey.has(v2[i].key) ? blendV3Score(v2N[i], sN[i], weight) : v2N[i];
+    scores[i] = vectorsByKey.has(v2[i].key) ? blendV3Score(v2N[i], sN[i], weight, norm !== 'zscore') : v2N[i];
   }
 
   const order = opts.disableMmr
@@ -281,6 +281,7 @@ function runPersonas() {
 function runDataset() {
   const ratingsPath = args.get('--ratings');
   const catalogPath = args.get('--catalog');
+  const vectorsPath = args.get('--vectors');
   if (!ratingsPath || !catalogPath) {
     console.error('Usage: node scripts/taste-eval.mjs --mode=dataset --ratings=<csv|json> --catalog=<json> [--vectors=<json>]');
     process.exit(1);
@@ -288,9 +289,61 @@ function runDataset() {
   const rawRatings = readFileSync(resolve(ratingsPath), 'utf8');
   const catalog = JSON.parse(readFileSync(resolve(catalogPath), 'utf8'));
   const ratings = ratingsPath.endsWith('.csv')
-    ? parseLetterboxdCsv(rawRatings).rows.map((r) => ({ key: `title:${r.name}:${r.year}`, value: r.rating, source: 'letterboxd' }))
+    ? parseLetterboxdCsv(rawRatings).map((r) => ({ key: `title:${r.title}:${r.year}`, value: r.stars, source: 'letterboxd' }))
     : JSON.parse(rawRatings);
-  console.log(`Loaded ${catalog.length} catalog titles and ${ratings.length} ratings for local evaluation.`);
+
+  const strategy = ratings.every((r) => typeof r.timestampMs === 'number' && Number.isFinite(r.timestampMs))
+    ? 'temporal'
+    : 'stride';
+  const catalogKeys = new Set(catalog.map((c) => keyOf(c)));
+  const matchedRatings = ratings.filter((r) => catalogKeys.has(r.key));
+
+  if (matchedRatings.length < 4) {
+    console.log(`Loaded ${catalog.length} catalog titles and ${ratings.length} ratings (${matchedRatings.length} matched catalog keys).`);
+    console.log('At least 4 ratings matching catalog media keys (`movie:<id>` / `tv:<id>`) are required for holdout metrics.');
+    return;
+  }
+
+  let vectorsByKey = null;
+  if (vectorsPath) {
+    const rawVecs = JSON.parse(readFileSync(resolve(vectorsPath), 'utf8'));
+    vectorsByKey = new Map(
+      Object.entries(rawVecs).map(([k, arr]) => [k, Float32Array.from(arr)])
+    );
+  }
+
+  const splitIdx = Math.max(1, Math.min(matchedRatings.length - 1, Math.floor(matchedRatings.length * 0.75)));
+  const ordered = strategy === 'temporal'
+    ? [...matchedRatings].sort((a, b) => a.timestampMs - b.timestampMs)
+    : [...matchedRatings];
+  const trainSlice = strategy === 'temporal' ? ordered.slice(0, splitIdx) : matchedRatings.filter((_, i) => i % 4 !== 3);
+  const holdoutSlice = strategy === 'temporal' ? ordered.slice(splitIdx) : matchedRatings.filter((_, i) => i % 4 === 3);
+  const truth = new Map(holdoutSlice.map((r) => [r.key, r.value]));
+
+  const runners = {
+    'v2-fixed': (tr) =>
+      rankCandidatesV2(catalog, {
+        quiz: { era: 'any' },
+        ratings: tr,
+        nowMs: NOW,
+        sliceSize: catalog.length,
+        explorationCount: 0,
+      }).map((x) => ({ key: x.key, matchPct: x.matchPct })),
+  };
+  if (vectorsByKey && vectorsByKey.size > 0) {
+    runners['v3-adaptive-z'] = (tr) => runPsychV3(catalog, vectorsByKey, tr, { era: 'any' }, { adaptive: true, norm: 'zscore' });
+  }
+
+  console.log(`Dataset evaluation (${catalog.length} catalog, ${matchedRatings.length}/${ratings.length} matched ratings, ${strategy} split)`);
+  console.log('Engine            | PairAcc | H-NDCG@10 | H-P@10 | MAE   | ILD');
+  console.log('------------------|---------|-----------|--------|-------|------');
+  for (const [name, fn] of Object.entries(runners)) {
+    const m = evaluateHoldoutWith(matchedRatings, 10, fn, strategy);
+    const fullOrder = fn(trainSlice);
+    const pair = pairwiseAccuracy(fullOrder.map((x) => x.key), truth);
+    const ild = vectorsByKey ? intraListDiversity(fullOrder.slice(0, 10).map((x) => x.key), vectorsByKey) : 0;
+    console.log(`${name.padEnd(17)} | ${(pair * 100).toFixed(1).padStart(5)}% | ${m.ndcgAtK.toFixed(3).padStart(9)} | ${m.precisionAtK.toFixed(3).padStart(6)} | ${m.mae.toFixed(3)} | ${ild.toFixed(3)}`);
+  }
 }
 
 if (mode === 'dataset') runDataset();
