@@ -106,7 +106,8 @@ test.describe('profile codec', () => {
   test('bad input is rejected, never thrown', () => {
     expect(decodeProfileRecord('{"plain":"json"}')).toEqual({ ok: false, reason: 'not-a-record' });
     expect(decodeProfileRecord('MOODPROFILE|9|lz-utf16|abc')).toEqual({ ok: false, reason: 'unsupported-version' });
-    expect(decodeProfileRecord('MOODPROFILE|2|gzip|abc')).toEqual({ ok: false, reason: 'unsupported-codec' });
+    expect(decodeProfileRecord('MOODPROFILE|2|gzip|abc')).toEqual({ ok: false, reason: 'unsupported-version' });
+    expect(decodeProfileRecord('MOODPROFILE|3|gzip|abc')).toEqual({ ok: false, reason: 'unsupported-codec' });
     const rec = encodeProfileRecord(JSON.stringify(legacy(50)))!;
     const truncated = decodeProfileRecord(rec.slice(0, rec.length - 40));
     if (truncated.ok) expect(() => JSON.parse(truncated.json)).toThrow(); // never mistaken for a valid profile
@@ -114,60 +115,24 @@ test.describe('profile codec', () => {
   });
 });
 
-test.describe('profile persistence (v1 → v2)', () => {
-  test('first run writes only the compressed v2 record and reports Saved', async () => {
+test.describe('profile persistence (v3 plain JSON)', () => {
+  test('first run writes only the v2 key as a v3 plain-JSON record and reports Saved', async () => {
     const m = await fresh();
     m.getProfile();
     expect(storage.map.has(V2)).toBe(true);
+    expect(storage.map.get(V2)).toContain('MOODPROFILE|3|json|');
     expect(storage.map.has(V1)).toBe(false);
     expect(m.getPersistenceStatus()).toBe('saved');
   });
 
-  test('legacy v1 is migrated losslessly, verified by read-back, then removed', async () => {
-    const m = await fresh((s) => s.setItem(V1, JSON.stringify(legacy(120))));
+  test('legacy v1 key is no longer migrated and stays untouched', async () => {
+    const raw1 = JSON.stringify(legacy(120));
+    const m = await fresh((s) => s.setItem(V1, raw1));
     const p = m.getProfile();
-    expect(p.history).toHaveLength(120);
-    expect(storage.map.has(V1)).toBe(false);
+    expect(p.history).toHaveLength(0);
+    expect(storage.map.get(V1)).toBe(raw1);
     const decoded = decodeProfileRecord(storage.map.get(V2)!);
     expect(decoded.ok).toBe(true);
-    expect(JSON.parse((decoded as { json: string }).json).history).toHaveLength(120);
-    // survives a "reload"
-    m.__resetInMemoryStateForTests();
-    expect(m.getProfile().history.map((h) => h.title)).toEqual(p.history.map((h) => h.title));
-    const info = m.getTasteMemoryInfo();
-    expect(info.storedChars!).toBe(info.rawChars! + 'MOODPROFILE|3|json|'.length);
-  });
-
-  test('if the v2 write fails (full), v1 is kept, the app keeps working, and status says session-only', async () => {
-    const legacyJson = JSON.stringify(legacy(60));
-    const m = await fresh((s) => {
-      s.setItem(V1, legacyJson);
-      s.quota = legacyJson.length + V1.length + 20; // room for v1 only
-    });
-    const p = m.getProfile();
-    expect(p.history).toHaveLength(60);
-    expect(storage.map.get(V1)).toBe(legacyJson);
-    expect(storage.map.has(V2)).toBe(false);
-    expect(m.getPersistenceStatus()).toBe('session');
-  });
-
-  test('if the stored v2 copy does not read back identically, v1 is NOT deleted', async () => {
-    const m = await fresh((s) => {
-      s.setItem(V1, JSON.stringify(legacy(60)));
-      s.corruptKey = V2;
-    });
-    expect(m.getProfile().history).toHaveLength(60);
-    expect(storage.map.has(V1)).toBe(true);
-  });
-
-  test('unreadable v2 + intact v1: uses v1, sets the bad record aside, and says so', async () => {
-    const m = await fresh((s) => {
-      s.setItem(V1, JSON.stringify(legacy(10)));
-      s.setItem(V2, 'MOODPROFILE|2|lz-utf16|\u0001garbage');
-    });
-    expect(m.getProfile().history).toHaveLength(10);
-    expect(storage.map.get(UNREADABLE)).toBe('MOODPROFILE|2|lz-utf16|\u0001garbage');
-    expect(m.getTasteMemoryInfo().loadIssue).toMatch(/kept aside/);
   });
 
   test('unreadable v2 and nothing else: fresh profile, but the bad copy is preserved, not erased', async () => {
@@ -190,31 +155,27 @@ test.describe('profile persistence (v1 → v2)', () => {
   });
 
   for (const aside of [null, 'a different unreadable record']) {
-    test(`failed aside copy protects v2 and legacy data (${aside === null ? 'no aside' : 'different aside'})`, async () => {
+    test(`failed aside copy protects v2 data (${aside === null ? 'no aside' : 'different aside'})`, async () => {
       const raw2 = 'unreadable'.repeat(2000);
-      const raw1 = JSON.stringify(legacy(3));
       const m = await fresh((s) => {
         s.setItem(V2, raw2);
-        s.setItem(V1, raw1);
         if (aside !== null) s.setItem(UNREADABLE, aside);
-        // A new compressed profile would fit, but a second copy of raw2 cannot.
         s.quota = [...s.map].reduce((n, [k, v]) => n + k.length + v.length, 100);
       });
-      expect(m.getProfile().history).toHaveLength(3);
+      expect(m.getProfile().history).toHaveLength(0);
       expect(m.getPersistenceStatus()).toBe('session');
       expect(m.getTasteMemoryInfo().loadIssue).toMatch(/original data was left untouched/);
       expect(storage.map.get(V2)).toBe(raw2);
-      expect(storage.map.get(V1)).toBe(raw1);
       expect(storage.map.get(UNREADABLE) ?? null).toBe(aside);
 
       storage.quota = Infinity;
       m.recordRating(item(1), 4, 'result');
-      expect(m.getProfile().history).toHaveLength(4);
+      expect(m.getProfile().history).toHaveLength(1);
       expect(m.getPersistenceStatus()).toBe('session');
       expect(storage.map.get(V2)).toBe(raw2);
 
       m.__resetInMemoryStateForTests();
-      expect(m.getProfile().history).toHaveLength(3);
+      expect(m.getProfile().history).toHaveLength(0);
       // H-07: if an older aside exists, it stays intact and the new record is saved in a suffix key.
       const allUnreadable = [...storage.map.entries()]
         .filter(([k]) => k === UNREADABLE || k.startsWith(`${UNREADABLE}.`))
@@ -381,9 +342,8 @@ test.describe('taste memory controls', () => {
     expect(m.getProfile().watchlist.map((w) => w.id)).toContain(50);
   });
 
-  test('erase removes every storage key, resets in-memory state, and starts fresh', async () => {
+  test('erase removes v2, unreadable copy, and pause flag, resets in-memory state, and starts fresh', async () => {
     const m = await fresh((s) => {
-      s.setItem(V1, JSON.stringify(legacy(5)));
       s.setItem(UNREADABLE, 'x');
     });
     m.recordRating(item(1), 5, 'result');

@@ -24,9 +24,9 @@ async function openSearch(page: Page) {
 }
 
 test.describe('preferences', () => {
-  test('defaults apply and legacy searchType=compact migrates to density=compact', async ({ page, mock }) => {
+  test('defaults apply and explicit density persists', async ({ page, mock }) => {
     void mock;
-    await seed(page, { palette: 'forest', searchType: 'compact' });
+    await seed(page, { palette: 'forest', density: 'compact' });
     await page.goto('/');
     await expect(html(page)).toHaveAttribute('data-palette', 'forest');
     await expect(html(page)).toHaveAttribute('data-card-type', 'interactive');
@@ -148,7 +148,7 @@ test.describe('unified SearchStage', () => {
     await searchInput(page).fill('midnight');
     await searchInput(page).press('Enter');
     await expect(page.locator('#search-stage-results')).toBeVisible();
-    await expect(page.locator('.search-top-shelf', { hasText: 'The Midnight Reel' })).toContainText('7.8');
+    await expect(page.locator('.search-tile', { hasText: 'The Midnight Reel' })).toContainText('7.8');
     await expect(page.locator('.search-tile', { hasText: 'Midnight Express Lane' })).not.toContainText('7.8');
     await page.locator('.search-person-card', { hasText: 'Mira Calloway' }).click();
     await expect(page.locator('.search-detail-view')).toBeVisible();

@@ -6,12 +6,15 @@ const keys = (mode: Parameters<typeof buildCandidates>[0], r: ResourceSnapshot) 
 
 test.describe('local AI policy (pure)', () => {
   test('pinned revisions and approximate sizes match the policy', () => {
-    expect(MODELS['qwen3-0.6b'].revision).toBe('79346d370dfae34801d26993fda9ae2372900fd0');
-    expect(MODELS['lfm2.5-350m'].revision).toBe('7dd4999565b0342c381ba90a3d8fc467d6df19c4');
-    expect(MODELS['qwen3-0.6b'].webgpu).toEqual({ dtype: 'q4f16', approxMb: 570 });
-    expect(MODELS['qwen3-0.6b'].wasm).toEqual({ dtype: 'q8', approxMb: 618 });
-    expect(MODELS['lfm2.5-350m'].webgpu.approxMb).toBe(255);
-    expect(MODELS['lfm2.5-350m'].wasm.approxMb).toBe(510);
+    expect(MODELS['qwen2.5-0.5b'].revision).toBe('516c8d04add8a80c5228f32102b57953b8d421a9');
+    expect(MODELS['smollm2-360m'].revision).toBe('fe7c7db4c8921c9e3fa1c65cfd296fb3b1b1a8f9');
+    expect(MODELS['smollm2-135m'].revision).toBe('b8a5c0f183b78c55955a5364f610c36668b5e681');
+    expect(MODELS['qwen2.5-0.5b'].webgpu).toEqual({ dtype: 'q4f16', approxMb: 483 });
+    expect(MODELS['qwen2.5-0.5b'].wasm).toEqual({ dtype: 'q8', approxMb: 512 });
+    expect(MODELS['smollm2-360m'].webgpu.approxMb).toBe(272);
+    expect(MODELS['smollm2-360m'].wasm.approxMb).toBe(363);
+    expect(MODELS['smollm2-135m'].webgpu.approxMb).toBe(117);
+    expect(MODELS['smollm2-135m'].wasm.approxMb).toBe(136);
   });
 
   test('lightweight never yields a candidate', () => {
@@ -19,9 +22,9 @@ test.describe('local AI policy (pure)', () => {
   });
 
   test('mode priority order', () => {
-    expect(keys('best', strong).slice(0, 2)).toEqual(['qwen3-0.6b:webgpu', 'lfm2.5-350m:webgpu']);
-    expect(keys('balanced', strong)[0]).toBe('lfm2.5-350m:webgpu');
-    expect(keys('fastest', strong)[0]).toBe('lfm2.5-350m:webgpu');
+    expect(keys('best', strong).slice(0, 3)).toEqual(['qwen2.5-0.5b:webgpu', 'smollm2-360m:webgpu', 'smollm2-135m:webgpu']);
+    expect(keys('balanced', strong)[0]).toBe('smollm2-360m:webgpu');
+    expect(keys('fastest', strong)[0]).toBe('smollm2-135m:webgpu');
   });
 
   test('low-resource or unknown-memory devices never attempt Qwen', () => {
@@ -38,7 +41,7 @@ test.describe('local AI policy (pure)', () => {
 
   test('constrained devices only get the smallest model', () => {
     const phone = { ...strong, mobile: true, webgpuAdapter: false };
-    expect(keys('balanced', phone)).toEqual(['lfm2.5-350m:wasm']);
+    expect(keys('balanced', phone)).toEqual(['smollm2-135m:wasm']);
   });
 
   test('explanations: accepts one short sentence, rejects the rest', () => {

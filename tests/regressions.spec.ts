@@ -109,7 +109,7 @@ test.describe('settings toast undo & person credits', () => {
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'ember');
     await selectSettingsTab(page, 'About & Advanced');
     await page.getByRole('button', { name: 'Reset all appearance' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-palette', 'graphite');
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'aurora');
     await page.locator('.toast-action', { hasText: 'Undo' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-palette', 'ember');
   });

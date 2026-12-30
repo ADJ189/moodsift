@@ -17,13 +17,15 @@ test.describe('Worker static assets & security headers', () => {
     expect(res.headers.get('Cross-Origin-Embedder-Policy')).toBe('credentialless');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=');
+    expect(res.headers.get('Permissions-Policy')).toContain('camera=()');
     const csp = res.headers.get('Content-Security-Policy') ?? '';
     expect(csp).toContain("frame-ancestors 'self'");
     expect(csp).not.toContain('https://api.themoviedb.org');
     expect(csp).not.toContain('https://image.tmdb.org');
     expect(csp).not.toContain('https://www.omdbapi.com');
+    expect(csp).not.toContain('https://huggingface.co');
     for (const host of [
-      'https://huggingface.co',
       'https://esm.sh',
       'https://cdn.jsdelivr.net',
       'https://unpkg.com',

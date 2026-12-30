@@ -15,7 +15,7 @@ import {
 } from '../src/lib/ai-diagnostics';
 
 const strong: ResourceSnapshot = { deviceMemoryGb: 8, cores: 8, mobile: false, webgpuAdapter: true, crossOriginIsolated: true };
-const fail = (over: Partial<AttemptRecord>): AttemptRecord => ({ key: 'lfm2.5-350m:webgpu', label: 'LFM2.5-350M', ok: false, stage: 'initialization', kind: 'unknown', ...over });
+const fail = (over: Partial<AttemptRecord>): AttemptRecord => ({ key: 'smollm2-360m:webgpu', label: 'SmolLM2-360M', ok: false, stage: 'initialization', kind: 'unknown', ...over });
 
 test.describe('failure classification', () => {
   test('distinguishes offline, timeout, CORS, HTTP, network, module, WASM, memory, integrity', () => {
@@ -43,12 +43,12 @@ test.describe('failure classification', () => {
 
   test('summaries name every failed attempt, not just the last', () => {
     const text = summarizeFailures([
-      fail({ label: 'Qwen3-0.6B', backend: 'webgpu', stage: 'download', kind: 'network', host: 'huggingface.co' }),
-      fail({ label: 'LFM2.5-350M', backend: 'wasm', stage: 'initialization', kind: 'memory' }),
+      fail({ label: 'Qwen2.5-0.5B', backend: 'webgpu', stage: 'download', kind: 'network', host: 'huggingface.co' }),
+      fail({ label: 'SmolLM2-360M', backend: 'wasm', stage: 'initialization', kind: 'memory' }),
     ]);
-    expect(text).toContain('Qwen3-0.6B (WebGPU): download');
+    expect(text).toContain('Qwen2.5-0.5B (WebGPU): download');
     expect(text).toContain('at huggingface.co');
-    expect(text).toContain('LFM2.5-350M (WASM): initialization');
+    expect(text).toContain('SmolLM2-360M (WASM): initialization');
     expect(describeAttempt(fail({ stage: 'integrity', kind: 'integrity' }))).toMatch(/checksum/);
   });
 });
@@ -58,11 +58,9 @@ test.describe('recommendation policy', () => {
   const f135 = buildCandidates('fastest', strong)[0]!;
 
   test('recommends only after a fallback worked, only a different mode, and only if that mode would start with the working model', () => {
-    const qFail = fail({ key: 'qwen3-0.6b:webgpu', label: 'Qwen3-0.6B' });
-    const bal = buildCandidates('balanced', strong)[0]!;
-    const r = recommendMode('best', [qFail, { key: bal.key, label: bal.label, ok: true }], bal, strong);
-    expect(r).toEqual({ mode: 'balanced', message: 'Qwen3-0.6B could not start. We recommend Balanced (LFM2.5-350M) on this device.' });
-    expect(recommendMode('balanced', [qFail, { key: bal.key, label: bal.label, ok: true }], bal, strong)).toBeNull(); // already there
+    const r = recommendMode('balanced', [fail({}), { key: f135.key, label: f135.label, ok: true }], f135, strong);
+    expect(r).toEqual({ mode: 'fastest', message: 'SmolLM2-360M could not start. We recommend Fastest (SmolLM2-135M) on this device.' });
+    expect(recommendMode('fastest', [fail({}), { key: f135.key, label: f135.label, ok: true }], f135, strong)).toBeNull(); // already there
     expect(recommendMode('balanced', [{ key: cands[0]!.key, label: cands[0]!.label, ok: true }], cands[0]!, strong)).toBeNull(); // no failure
   });
 
@@ -74,12 +72,11 @@ test.describe('recommendation policy', () => {
 
   test('a working fallback gives no mode advice for network-only failures, but mixed failures still qualify', () => {
     const kinds = ['offline', 'timeout', 'cors', 'http', 'network', 'module', 'wasm'] as const;
-    const qFail = (over: Partial<AttemptRecord>) => fail({ key: 'qwen3-0.6b:webgpu', label: 'Qwen3-0.6B', ...over });
     for (const kind of kinds) {
-      expect(recommendMode('best', [qFail({ kind })], f135, strong)).toBeNull();
+      expect(recommendMode('balanced', [fail({ kind })], f135, strong)).toBeNull();
     }
-    expect(recommendMode('best', kinds.map((kind) => qFail({ kind })), f135, strong)).toBeNull();
-    expect(recommendMode('best', [qFail({ kind: 'network' }), qFail({ kind: 'memory' })], f135, strong)?.mode).toBe('balanced');
+    expect(recommendMode('balanced', kinds.map((kind) => fail({ kind })), f135, strong)).toBeNull();
+    expect(recommendMode('balanced', [fail({ kind: 'network' }), fail({ kind: 'memory' })], f135, strong)?.mode).toBe('fastest');
   });
 
   test('a recommendation is only ever a local mode (never a cloud service)', () => {
@@ -99,21 +96,21 @@ test.describe('recommendation policy', () => {
 
   test('eligible list mirrors policy for the device', () => {
     expect(eligibleLabels('lightweight', strong)).toEqual([]);
-    expect(eligibleLabels('fastest', strong)[0]).toMatch(/^LFM2\.5-350M \(WebGPU, about \d+ MB\)$/);
+    expect(eligibleLabels('fastest', strong)[0]).toMatch(/^SmolLM2-135M \(WebGPU, about \d+ MB\)$/);
   });
 });
 
 test.describe('diagnostic report (privacy)', () => {
   const result: DiagnosticResult = {
     outcome: 'passed-fallback',
-    mode: 'best',
-    model: { label: 'LFM2.5-350M', family: 'lfm2.5-350m', backend: 'wasm', dtype: 'q8', revision: '7dd4999565b0342c381ba90a3d8fc467d6df19c4', approxMb: 510 },
+    mode: 'balanced',
+    model: { label: 'SmolLM2-135M', family: 'smollm2-135m', backend: 'wasm', dtype: 'q8', revision: 'b8a5c0f183b78c55955a5364f610c36668b5e681', approxMb: 136 },
     integrity: { state: 'not-verified', reason: 'no-manifest', detail: 'No checksum manifest is available for this model revision yet.', verifiedFiles: 0, totalFiles: 0 },
     resources: { deviceMemoryGb: 4, cores: 4, mobile: true, webgpuAdapter: false, crossOriginIsolated: false, webgpuApi: true },
-    eligible: ['LFM2.5-350M (WASM, about 510 MB)'],
-    attempts: [fail({ stage: 'download', kind: 'network', url: 'https://huggingface.co/x/resolve/abc/config.json', host: 'huggingface.co', message: 'NetworkError', backend: 'wasm', dtype: 'q8', revision: '7dd4999565b0342c381ba90a3d8fc467d6df19c4' })],
+    eligible: ['SmolLM2-135M (WASM, about 136 MB)'],
+    attempts: [fail({ stage: 'download', kind: 'network', url: 'https://huggingface.co/x/resolve/abc/config.json', host: 'huggingface.co', message: 'NetworkError', backend: 'wasm', dtype: 'q8', revision: 'b8a5c0f183b78c55955a5364f610c36668b5e681' })],
     startupMs: 4200,
-    recommendation: { mode: 'balanced', message: 'x' },
+    recommendation: { mode: 'fastest', message: 'x' },
     summary: 's',
   };
   const text = buildReport(result, { browser: 'Chrome 126', appVersion: '1.13.5' });

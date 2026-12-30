@@ -20,26 +20,14 @@ test.describe('appearance', () => {
     void mock;
     await page.addInitScript((k) => localStorage.setItem(k, '{{{not json'), KEY);
     await page.goto('/');
-    await expect(page.locator('html')).toHaveAttribute('data-palette', 'graphite');
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'aurora');
     await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ version: 1, palette: '"><img src=x onerror=alert(1)>', fontPreset: 'https://evil.example/f.css', textScale: 9999, customAccent: 'red;background:url(x)' })), KEY);
     await page.reload();
     const html = page.locator('html');
-    await expect(html).toHaveAttribute('data-palette', 'graphite');
+    await expect(html).toHaveAttribute('data-palette', 'aurora');
     await expect(html).toHaveAttribute('data-font', 'default');
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--text-scale'))).toBe('1');
     await expect(html).not.toHaveAttribute('data-accent', 'custom');
-  });
-
-  test('legacy cinematch-theme value migrates once', async ({ page, mock }) => {
-    void mock;
-    await page.addInitScript(() => {
-      if (!localStorage.getItem('migrated-flag')) {
-        localStorage.setItem('cinematch-theme', 'light');
-        localStorage.setItem('migrated-flag', '1');
-      }
-    });
-    await page.goto('/');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
   test('reset appearance never touches ratings or watchlist', async ({ page, mock }) => {
@@ -47,19 +35,18 @@ test.describe('appearance', () => {
     await page.addInitScript(() => {
       if (!localStorage.getItem('seeded')) {
         localStorage.setItem('seeded', '1');
-        localStorage.setItem('cinematch.profile.v1', JSON.stringify({ version: 1, id: 'p1', displayName: 'Tester', avatarColor: '#aaa', history: [{ id: 5, title: 'Keep me', year: 2000, type: 'movie', tmdbType: 'movie', posterPath: null, rating: 5, source: 'result', genres: [], vibe: [], at: 1 }], watchlist: [] }));
+        const profile = { version: 1, id: 'p1', displayName: 'Tester', avatarColor: '#aaaaaa', createdAt: 1, lastVisitAt: 1, history: [{ id: 5, title: 'Keep me', year: 2000, type: 'movie', tmdbType: 'movie', posterPath: null, rating: 5, source: 'result', genres: [], vibe: [], ratedAt: 1 }], watchlist: [] };
+        localStorage.setItem('cinematch.profile.v2', `MOODPROFILE|3|json|${JSON.stringify(profile)}`);
       }
     });
     await page.goto('/');
-    // The legacy v1 seed is migrated to the versioned v3 plain-JSON record on first load;
-    // appearance changes must leave that stored record byte-for-byte alone.
     const before = await page.evaluate(() => localStorage.getItem('cinematch.profile.v2'));
     expect(before).toContain('MOODPROFILE|3|json|');
     await openSettings(page, 'Appearance');
     await page.getByRole('radio', { name: /Velvet Rose/ }).click();
     await selectSettingsTab(page, 'About & Advanced');
     await page.getByRole('button', { name: 'Reset all appearance' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-palette', 'graphite');
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'aurora');
     expect(await page.evaluate(() => localStorage.getItem('cinematch.profile.v2'))).toBe(before);
   });
 
