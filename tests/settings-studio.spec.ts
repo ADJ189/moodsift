@@ -32,7 +32,7 @@ test.describe('settings shell', () => {
     const wide = (page.viewportSize()?.width ?? 1280) > 960;
     for (const name of SECTIONS) {
       await selectSettingsTab(page, name);
-      const head = page.locator('.stg-section-head');
+      const head = page.locator('.stg-section-head').filter({ has: page.getByRole('heading', { level: 3, name, exact: true }) });
       await expect(head).toBeVisible();
       await expect(head.locator('h3')).toHaveText(name);
       await expect(head.locator('p')).not.toBeEmpty();

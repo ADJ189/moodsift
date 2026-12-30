@@ -143,8 +143,14 @@ test('CSS floor compliance: focus-visible, reduced-motion, no transition: all', 
     .join('\n');
 
   assert.ok(combined.includes(':focus-visible'), 'CSS must define :focus-visible rings');
+  assert.ok(combined.includes('textarea:focus-visible'), 'global CSS must style textarea:focus-visible');
   assert.ok(combined.includes('prefers-reduced-motion: reduce'), 'CSS must respect prefers-reduced-motion');
   assert.ok(!combined.includes('transition: all'), 'CSS must never use transition: all');
+
+  const searchCss = read('src/styles/search.css');
+  for (const dead of ['.search-bar', '.search-field', '.search-box-wrap', '.search-panel', '.search-hero-inner', '.search-similar-section']) {
+    assert.equal(searchCss.includes(dead), false, `dead selector "${dead}" must stay removed from src/styles/search.css`);
+  }
 });
 
 test('worker hygiene: /api/recommend removed, proxy routes & COOP/COEP headers preserved', () => {
