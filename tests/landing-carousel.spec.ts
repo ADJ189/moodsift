@@ -342,7 +342,9 @@ test.describe('landing gallery — gestures', () => {
   });
 
   test('a fast flick commits even when short; a short slow drag snaps back', async ({ page }) => {
-    await gesture(page, { dx: -44, steps: 2, gapMs: 20 });
+    // Stay strictly under COMMIT_RATIO (0.22) on every viewport while keeping
+    // velocity headroom above COMMIT_VELOCITY (0.45 px/ms) under CI WebKit timer jitter.
+    await gesture(page, { dxFraction: -0.18, steps: 1, gapMs: 16 });
     await expect(title(page)).toHaveText('Show 1');
     await gesture(page, { dxFraction: -0.08, steps: 4, gapMs: 60 });
     await expect(title(page)).toHaveText('Show 1');
