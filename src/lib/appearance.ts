@@ -7,9 +7,7 @@
 // every read, persisted under one versioned key, applied through whitelisted
 // data-* attributes + CSS variables, and never stored with (or sent
 // alongside) ratings, watchlists or any other personal movie data.
-//
-// src/lib/theme.ts is a thin facade over this module, so there is exactly
-// one place that touches `data-theme`.
+// This module is the single place that touches `data-theme`.
 
 import {
   applyBrowserProfileDom,
@@ -149,7 +147,6 @@ export const DEFAULT_PREFERENCES: AppearancePreferences = {
 };
 
 const STORAGE_KEY = 'cinematch-appearance:v1';
-const LEGACY_THEME_KEY = 'cinematch-theme';
 const HISTORY_CAP = 20;
 
 // ── Validation ────────────────────────────────────────────────────────
@@ -224,11 +221,6 @@ export function sanitizePreferences(raw: unknown): AppearancePreferences {
     } else {
       out[key] = oneOf(r[key], FIELD_OPTIONS[key] as readonly (string | number)[], d[key] as string | number);
     }
-  }
-  // Legacy v1.14.2 migration: searchType 'compact' maps to browsing density 'compact'
-  // when no explicit density preference was recorded.
-  if (r.density === undefined && r.searchType === 'compact') {
-    out.density = 'compact';
   }
   const prefs = out as unknown as AppearancePreferences;
   if (isValidHex(r.customAccent)) prefs.customAccent = r.customAccent.toLowerCase();
@@ -317,10 +309,6 @@ function load(): AppearancePreferences {
       return { ...DEFAULT_PREFERENCES };
     }
   }
-  // First run of the new system: carry the old explicit light/dark choice
-  // over once. The legacy key is never read again once new prefs exist.
-  const legacy = safeGet(LEGACY_THEME_KEY);
-  if (legacy === 'dark' || legacy === 'light') return { ...DEFAULT_PREFERENCES, mode: legacy };
   return { ...DEFAULT_PREFERENCES };
 }
 

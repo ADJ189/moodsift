@@ -20,15 +20,12 @@ import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
 import { safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
 import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
 import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key.ts';
+import { clearEmbeddingCache } from './taste/embedding-cache.ts';
 
 /** Anything with a TMDB id + media type identifies a title. */
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
 
-// Storage keys. v2 holds the versioned profile record (profile-codec.ts:
-// plain JSON v3 writes with legacy LZ-String v2 dual-read);
-// v1 is the legacy plain-JSON profile, read once for migration and removed
-// only after the v2 copy has been written, read back and verified.
-const KEY_V1 = 'cinematch.profile.v1';
+// Storage keys. v2 holds the versioned plain-JSON v3 profile record (profile-codec.ts).
 const KEY_V2 = 'cinematch.profile.v2';
 /** An unreadable v2 record is copied here before anything overwrites it. */
 const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
@@ -228,14 +225,14 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
 
 // ── persistence ─────────────────────────────────────────────────────────
 //
-// ONE write path (writeProfile) serialises → compresses → stores, and its
+// ONE write path (writeProfile) serialises → stores plain JSON v3, and its
 // result is what the UI reports. Storage can be blocked entirely (private
 // browsing) or full; both degrade to session-only behaviour without crashing,
 // and the status says so honestly instead of assuming the last change saved.
 
 interface Loaded {
   profile: LocalProfile | null;
-  source: 'v2' | 'v1' | 'none';
+  source: 'v2' | 'none';
   issue: string | null;
 }
 
@@ -248,9 +245,9 @@ function parseProfileText(json: string): LocalProfile | null {
   }
 }
 
-/** Prefers readable v2 storage, then legacy v1, returning its source and any
- * load issue. Saves unreadable v2 data aside unless an identical copy exists;
- * if copying fails, blocks v2 writes for the session to protect the original.
+/** Reads v2 storage (plain JSON v3 record), returning its source and any load
+ * issue. Saves unreadable v2 data aside unless an identical copy exists; if
+ * copying fails, blocks v2 writes for the session to protect the original.
  * Storage read failures are treated as missing data. */
 function loadStored(): Loaded {
   let issue: string | null = null;
@@ -288,12 +285,6 @@ function loadStored(): Loaded {
       ? 'Saved taste memory could not be read. The unreadable data was kept aside and not deleted.'
       : 'Saved taste memory could not be read or copied aside. The original data was left untouched; changes are session only.';
   }
-  const raw1 = safeGet(KEY_V1);
-  if (raw1) {
-    const profile = parseProfileText(raw1);
-    if (profile) return { profile, source: 'v1', issue };
-    issue = issue ?? 'Your earlier saved profile could not be read. It was left untouched.';
-  }
   return { profile: null, source: 'none', issue };
 }
 
@@ -317,11 +308,11 @@ function notifyMemory(): void {
   }
 }
 
-/** Compresses and stores the profile, updates the last-write status and notifies
- * subscribers. Returns false on serialization, compression or storage failure,
- * or while writes are blocked to protect an unreadable stored record.
- * Compression is a storage optimization, not encryption: same-origin script
- * can still read the profile. */
+/** Serializes and stores the profile as a plain JSON v3 record, updates the
+ * last-write status and notifies subscribers. Returns false on serialization
+ * or storage failure, or while writes are blocked to protect an unreadable
+ * stored record. The version marker is not encryption: same-origin script can
+ * still read the profile. */
 function writeProfile(profile: LocalProfile): boolean {
   if (v2WriteBlocked) {
     lastWriteOk = false;
@@ -332,8 +323,6 @@ function writeProfile(profile: LocalProfile): boolean {
   try {
     const json = JSON.stringify(profile);
     const record = encodeProfileRecord(json);
-    // If compression ever fails we do NOT fall back to rewriting the legacy v1
-    // key: the loader prefers v2, so that would leave a stale copy on top.
     if (record && safeSet(KEY_V2, record)) {
       ok = true;
       lastSizes = { raw: json.length, stored: record.length };
@@ -344,18 +333,6 @@ function writeProfile(profile: LocalProfile): boolean {
   lastWriteOk = ok;
   notifyMemory();
   return ok;
-}
-
-/** v1 → v2. The legacy key is removed ONLY after the compressed copy has been
- * written, read back, decoded, sanitised and found identical. Any failure
- * leaves v1 exactly as it was and the app keeps working from memory. */
-function migrateFromV1(profile: LocalProfile): void {
-  if (!writeProfile(profile)) return;
-  const raw = safeGet(KEY_V2);
-  const decoded = raw ? decodeProfileRecord(raw) : null;
-  const back = decoded?.ok ? parseProfileText(decoded.json) : null;
-  const normalise = (p: LocalProfile | null) => (p ? JSON.stringify(sanitizeProfile(JSON.parse(JSON.stringify(p)))) : '');
-  if (back && normalise(back) === normalise(profile)) safeRemove(KEY_V1);
 }
 
 /** Test seam: forgets all in-memory state so a test can start from a chosen storage state. */
@@ -369,7 +346,7 @@ export function __resetInMemoryStateForTests(): void {
 }
 
 /** Returns the shared mutable profile, loading or creating it on first access.
- * That first access updates the visit time and attempts to save/migrate storage;
+ * That first access updates the visit time and attempts to save storage;
  * failed storage writes leave the profile usable for this session. */
 export function getProfile(): LocalProfile {
   if (cached) return cached;
@@ -378,8 +355,7 @@ export function getProfile(): LocalProfile {
   if (loaded.profile) {
     cached = loaded.profile;
     cached.lastVisitAt = Date.now();
-    if (loaded.source === 'v1') migrateFromV1(cached);
-    else writeProfile(cached);
+    writeProfile(cached);
   } else {
     cached = freshProfile();
     writeProfile(cached);
@@ -832,12 +808,14 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
 }
 
 /** Explicit, user-initiated only — the one destructive action in this module.
- * Attempts to delete the profile in every storage format, the unreadable-data
- * copy and the pause flag, then returns a fresh in-memory profile and attempts
- * to save it. Storage failures are ignored, so old records may remain. It does
- * not (and cannot) touch browser backups, sync copies or exported files. */
+ * Attempts to delete the profile record, the unreadable-data copy, the pause
+ * flag, and cached Taste v3 embeddings, then returns a fresh in-memory profile
+ * and attempts to save it. Storage failures are ignored, so old records may
+ * remain. It does not (and cannot) touch browser backups, sync copies or
+ * exported files. */
 export function eraseTasteMemory(): LocalProfile {
-  for (const k of [KEY_V1, KEY_V2, KEY_UNREADABLE, KEY_MEMORY]) safeRemove(k);
+  for (const k of [KEY_V2, KEY_UNREADABLE, KEY_MEMORY]) safeRemove(k);
+  void clearEmbeddingCache();
   v2WriteBlocked = false;
   paused = false;
   loadIssue = null;

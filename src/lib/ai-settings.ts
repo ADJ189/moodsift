@@ -13,7 +13,7 @@
 // model order, resource guardrails and loading is in ai-policy.ts (pure) and
 // ai-worker.ts (execution); see Moodsift-Local-AI-Engine-Policy.md.
 
-import { safeGet, safeSet } from './storage';
+import { safeGet, safeSet } from './storage.ts';
 
 export type AiMode = 'best' | 'balanced' | 'fastest' | 'lightweight';
 
@@ -123,10 +123,12 @@ export function subscribeAiMode(fn: (mode: AiMode) => void): () => void {
 
 // Another tab changed the mode: adopt it so every tab follows the stored
 // choice, and let the engine reset itself.
-window.addEventListener('storage', (e) => {
-  if ((e as { key?: string }).key !== AI_MODE_KEY) return;
-  const next = readStored();
-  if (next === getAiMode()) return;
-  current = next;
-  notify(next);
-});
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if ((e as { key?: string }).key !== AI_MODE_KEY) return;
+    const next = readStored();
+    if (next === getAiMode()) return;
+    current = next;
+    notify(next);
+  });
+}
