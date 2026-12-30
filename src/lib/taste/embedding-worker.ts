@@ -17,6 +17,7 @@ import {
   manifestFor,
   type ManifestFileShape,
 } from '../ai-integrity.ts';
+import { resolveBrowserProfile } from '../browser-profile.ts';
 import { EMBEDDING_MODEL } from './embeddings.ts';
 
 const TRANSFORMERS_VERSION = '4.3.1';
@@ -36,8 +37,16 @@ export interface EmbedRequest {
 }
 
 export type EmbedResponse =
-  | { id: number; ok: true; dims: number; vectors: Float32Array[] }
-  | { id: number; ok: false; error: string };
+  | {
+      id: number;
+      ok: true;
+      dims: number;
+      vectors: Float32Array[];
+      backend: 'webgpu' | 'wasm';
+      shaderF16: boolean;
+    }
+  | { id: number; ok: false; error: string; backend?: 'webgpu' | 'wasm' | null; shaderF16?: boolean }
+  | { id: number; kind: 'status'; state: 'downloading' | 'ready' | 'fallback'; backend: 'webgpu' | 'wasm' | null; shaderF16: boolean };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type ExtractorPipeline = ((texts: string[], opts: Record<string, unknown>) => Promise<any>) & {
@@ -49,7 +58,20 @@ interface RuntimeModule {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-let extractorPromise: Promise<ExtractorPipeline | null> | null = null;
+let extractorPromise: Promise<{ pipe: ExtractorPipeline; backend: 'webgpu' | 'wasm'; shaderF16: boolean } | null> | null = null;
+
+async function probeWebGpu(): Promise<{ available: boolean; shaderF16: boolean }> {
+  try {
+    const gpu = (typeof navigator !== 'undefined' ? (navigator as unknown as { gpu?: { requestAdapter?: () => Promise<{ features?: { has?: (f: string) => boolean } } | null> } }).gpu : undefined);
+    if (!gpu || typeof gpu.requestAdapter !== 'function') return { available: false, shaderF16: false };
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) return { available: false, shaderF16: false };
+    const shaderF16 = typeof adapter.features?.has === 'function' ? adapter.features.has('shader-f16') : false;
+    return { available: true, shaderF16 };
+  } catch {
+    return { available: false, shaderF16: false };
+  }
+}
 
 function l2Normalize(vec: Float32Array): Float32Array {
   let normSq = 0;
@@ -77,7 +99,12 @@ async function importRuntime(): Promise<RuntimeModule> {
   throw new Error('runtime-import-failed');
 }
 
-async function getExtractor(origin: string, crossOriginIsolated: boolean, caches?: CacheStorage): Promise<ExtractorPipeline | null> {
+async function getExtractor(
+  origin: string,
+  crossOriginIsolated: boolean,
+  caches: CacheStorage | undefined,
+  onStatus?: (state: 'downloading' | 'ready' | 'fallback', backend: 'webgpu' | 'wasm' | null, shaderF16: boolean) => void
+): Promise<{ pipe: ExtractorPipeline; backend: 'webgpu' | 'wasm'; shaderF16: boolean } | null> {
   if (!extractorPromise) {
     extractorPromise = (async () => {
       const modelHost = `${origin}/models/`;
@@ -107,21 +134,46 @@ async function getExtractor(origin: string, crossOriginIsolated: boolean, caches
       mod.env.remotePathTemplate = '{model}/resolve/{revision}/';
       mod.env.fetch = tracker.fetch;
       if (mod.env.backends?.onnx?.wasm) {
-        mod.env.backends.onnx.wasm.numThreads = crossOriginIsolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency || 1)) : 1;
+        const profile = resolveBrowserProfile('auto');
+        const hwThreads = Math.max(1, navigator.hardwareConcurrency || 1);
+        mod.env.backends.onnx.wasm.numThreads = crossOriginIsolated
+          ? Math.min(profile.compute.wasmMaxThreads, hwThreads)
+          : 1;
       }
 
-      const pipe = (await mod.pipeline('feature-extraction', EMBEDDING_MODEL.repo, {
-        revision: EMBEDDING_MODEL.revision,
-        dtype: EMBEDDING_MODEL.dtype,
-        device: 'wasm',
-      })) as ExtractorPipeline;
+      // WebGPU-first probe with automatic WASM fallback (never overrides wasmPaths).
+      const gpuInfo = await probeWebGpu();
+      const candidates: Array<'webgpu' | 'wasm'> = gpuInfo.available ? ['webgpu', 'wasm'] : ['wasm'];
+      let pipe: ExtractorPipeline | null = null;
+      let activeBackend: 'webgpu' | 'wasm' = 'wasm';
+
+      for (const device of candidates) {
+        onStatus?.('downloading', device, device === 'webgpu' && gpuInfo.shaderF16);
+        try {
+          pipe = (await mod.pipeline('feature-extraction', EMBEDDING_MODEL.repo, {
+            revision: EMBEDDING_MODEL.revision,
+            dtype: EMBEDDING_MODEL.dtype,
+            device,
+          })) as ExtractorPipeline;
+          activeBackend = device;
+          break;
+        } catch {
+          if (device === 'webgpu') {
+            onStatus?.('fallback', 'wasm', false);
+          }
+        }
+      }
+
+      if (!pipe) return null;
 
       const report = await tracker.finalize();
       if (report.state === 'failed') {
         await pipe.dispose?.();
         return null;
       }
-      return pipe;
+      const shaderF16 = activeBackend === 'webgpu' && gpuInfo.shaderF16;
+      onStatus?.('ready', activeBackend, shaderF16);
+      return { pipe, backend: activeBackend, shaderF16 };
     })().catch(() => null);
   }
   const resolved = await extractorPromise;
@@ -159,16 +211,18 @@ if (
     const texts = msg.texts.map((t) => (typeof t === 'string' ? t.slice(0, MAX_TEXT_CHARS) : ''));
 
     void (async () => {
-      const pipe = await getExtractor(origin, isolated, workerScope.caches);
-      if (!pipe) {
-        workerScope.postMessage({ id: msg.id, ok: false, error: 'embedder-unavailable' });
+      const loaded = await getExtractor(origin, isolated, workerScope.caches, (state, backend, shaderF16) => {
+        workerScope.postMessage({ id: msg.id, kind: 'status', state, backend, shaderF16 });
+      });
+      if (!loaded) {
+        workerScope.postMessage({ id: msg.id, ok: false, error: 'embedder-unavailable', backend: null, shaderF16: false });
         return;
       }
-      const out = await pipe(texts, { pooling: 'mean', normalize: true });
+      const out = await loaded.pipe(texts, { pooling: 'mean', normalize: true });
       const data = out?.data;
       const dims = EMBEDDING_MODEL.dims;
       if (!(data instanceof Float32Array) || data.length < texts.length * dims) {
-        workerScope.postMessage({ id: msg.id, ok: false, error: 'unexpected-tensor-shape' });
+        workerScope.postMessage({ id: msg.id, ok: false, error: 'unexpected-tensor-shape', backend: loaded.backend, shaderF16: loaded.shaderF16 });
         return;
       }
       const vectors: Float32Array[] = [];
@@ -178,7 +232,10 @@ if (
         vectors.push(slice);
         transfer.push(slice.buffer);
       }
-      workerScope.postMessage({ id: msg.id, ok: true, dims, vectors }, transfer);
+      workerScope.postMessage(
+        { id: msg.id, ok: true, dims, vectors, backend: loaded.backend, shaderF16: loaded.shaderF16 },
+        transfer
+      );
     })().catch(() => {
       workerScope.postMessage({ id: msg.id, ok: false, error: 'embed-exception' });
     });

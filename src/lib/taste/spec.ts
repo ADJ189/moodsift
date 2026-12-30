@@ -9,7 +9,7 @@
 //   - Composite media keys (`movie:123` / `tv:123`) everywhere
 //   - Exploration slice is explicitly labelled (default ~2 of 24 picks)
 
-import type { CatalogItem, Era, QuizAnswers, RatingValue } from '../types.ts';
+import type { CatalogItem, Era, QuizAnswers } from '../types.ts';
 
 export const TASTE_ENGINE_V2_VERSION = 2;
 
@@ -93,21 +93,46 @@ export interface RichCatalogItem extends Omit<CatalogItem, 'genres' | 'vibe'> {
 
 export interface RatingSignal {
   key: string;
-  value: RatingValue; // 0.5–5
+  /** Half-star precision 0.5–5.0 (finite). */
+  value: number;
   timestampMs?: number;
   source?: 'in-app' | 'letterboxd' | 'imdb';
+}
+
+export type TasteV3Normalization = 'raw' | 'zscore' | 'rank';
+export type EmbeddingTextTemplate = 'full' | 'overview-only' | 'genres-overview' | 'no-title';
+
+export interface TasteV3Options {
+  normalization?: TasteV3Normalization;
+  weight?: number;
+  adaptiveBlend?: boolean;
+  useNegativeCentroid?: boolean;
+  negWeight?: number;
+  useMultiInterest?: boolean;
+  multiInterestTopK?: number;
+  recencyHalfLifeDays?: number | null;
+  profileCutoff?: number | 'centered';
+  template?: EmbeddingTextTemplate;
+  disableMmr?: boolean;
 }
 
 export interface TasteUserContext {
   quiz: QuizAnswers;
   ratings: RatingSignal[];
+  /** Separate profile catalog (history/watched/seed items) so engines train
+   * on rated titles even when those titles are excluded from `candidates`. */
+  profileCatalog?: readonly RichCatalogItem[];
   watchlistKeys?: string[];
+  watchedKeys?: string[];
   dismissedKeys?: string[]; // "Not for me"
+  /** Session-only impression counts (never persisted/uploaded) for gentle fatigue. */
+  shownCounts?: Readonly<Record<string, number>>;
   favoritePeopleIds?: number[];
   nowMs?: number;
   sessionSeed?: number;
   explorationCount?: number;
   sliceSize?: number;
+  disableMmr?: boolean;
   spaceIntent?: {
     label: string;
     boostedGenres?: ExpandedGenre[];

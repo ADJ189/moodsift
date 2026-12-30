@@ -194,10 +194,12 @@ export function rankCandidatesV2(
 ): ScoredV2Item[] {
   const eraFilter = ctx.spaceIntent?.eraOverride ?? ctx.quiz.era;
   const dismissed = new Set(ctx.dismissedKeys ?? []);
+  const watched = new Set(ctx.watchedKeys ?? []);
   const ratedKeys = new Set(ctx.ratings.map((r) => r.key));
+  const shownCounts = ctx.shownCounts;
   const sessionVec = buildSessionVector(ctx.quiz, ctx.spaceIntent);
 
-  // Deduplicate by composite media key & build feature index in a single pass
+  // Deduplicate candidates by composite media key & build feature index
   const deduped = new Map<string, { item: RichCatalogItem; vec: TasteFeatureVector; primaryGenre: string | undefined; genreNorm: number }>();
   for (const item of candidates) {
     if (!item || typeof item.id !== 'number' || !Number.isSafeInteger(item.id)) continue;
@@ -209,16 +211,31 @@ export function rankCandidatesV2(
     deduped.set(key, { item: normalizedItem, vec, primaryGenre, genreNorm });
   }
 
-  const profile = buildLongTermProfile(deduped, ctx);
+  // Merge separate profileCatalog so ratings/watchlist/dismissals train the
+  // profile even when excluded from the unrated discovery candidate pool.
+  const profileMap = new Map(deduped);
+  if (Array.isArray(ctx.profileCatalog)) {
+    for (const item of ctx.profileCatalog) {
+      if (!item || typeof item.id !== 'number' || !Number.isSafeInteger(item.id)) continue;
+      const tmdbType: 'movie' | 'tv' = item.tmdbType === 'tv' ? 'tv' : 'movie';
+      const key = keyOf({ id: item.id, tmdbType });
+      if (profileMap.has(key)) continue;
+      const normalizedItem: RichCatalogItem = item.tmdbType === tmdbType ? item : { ...item, tmdbType };
+      const { vec, primaryGenre, genreNorm } = extractFeatureVectorWithMeta(normalizedItem);
+      profileMap.set(key, { item: normalizedItem, vec, primaryGenre, genreNorm });
+    }
+  }
+
+  const profile = buildLongTermProfile(profileMap, ctx);
   const sessionNorm = vectorNorm(sessionVec);
   const profileNorm = vectorNorm(profile.genreWeights);
   const useSession = sessionNorm > 1e-6;
   const useProfile = profileNorm > 1e-6 && profile.confidence > 0;
 
-  // Score eligible candidates (era is a HARD filter)
+  // Score eligible candidates (era is a HARD filter; exclude rated, watched, dismissed)
   const scored: { entry: ScoredV2Item; genres: Float64Array; genreNorm: number }[] = [];
   for (const [key, { item, vec, primaryGenre, genreNorm }] of deduped) {
-    if (dismissed.has(key) || ratedKeys.has(key)) continue;
+    if (dismissed.has(key) || ratedKeys.has(key) || watched.has(key)) continue;
     if (eraFilter && eraFilter !== 'any' && item.era !== eraFilter) continue;
 
     // Session alignment weighted higher for the current session
@@ -245,7 +262,11 @@ export function rankCandidatesV2(
     if (ctx.quiz.language === 'english' && item.language && item.language !== 'en') langPenalty = -0.2;
     if (ctx.quiz.language === 'subtitles' && item.language === 'en') langPenalty = -0.1;
 
-    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + peopleBonus + formatBonus + langPenalty;
+    // Gentle YouTube-style impression fatigue (session-only memory, never persisted/uploaded)
+    const shown = shownCounts?.[key] ?? 0;
+    const fatiguePenalty = shown >= 2 ? -Math.min(0.18, (shown - 1) * 0.06) : 0;
+
+    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + peopleBonus + formatBonus + langPenalty + fatiguePenalty;
     const matchPct = calibrateMatchV2(rawScore);
 
     const reasons: string[] = [];
@@ -295,47 +316,51 @@ export function rankCandidatesV2(
   const oneMinusLambda = 1 - lambda;
   const selected: ScoredV2Item[] = [];
   const remaining = scored;
-  const maxSims = new Float64Array(remaining.length);
-  let lastGenres: Float64Array | null = null;
-  let lastNorm = 0;
+  if (ctx.disableMmr) {
+    for (let i = 0; i < mainTarget; i++) selected.push(remaining.shift()!.entry);
+  } else {
+    const maxSims = new Float64Array(remaining.length);
+    let lastGenres: Float64Array | null = null;
+    let lastNorm = 0;
 
-  while (selected.length < mainTarget && remaining.length > 0) {
-    let bestIdx = 0;
-    if (lastGenres !== null) {
-      let bestMmr = -Infinity;
-      let bestMaxSim = 0;
-      for (let i = 0; i < remaining.length; i++) {
-        const cand = remaining[i]!;
-        let maxSim = maxSims[i]!;
-        if (lastNorm > 0 && cand.genreNorm > 0) {
-          const sim = dot(cand.genres, lastGenres) / (cand.genreNorm * lastNorm);
-          if (sim > maxSim) {
-            maxSim = sim;
-            maxSims[i] = sim;
+    while (selected.length < mainTarget && remaining.length > 0) {
+      let bestIdx = 0;
+      if (lastGenres !== null) {
+        let bestMmr = -Infinity;
+        let bestMaxSim = 0;
+        for (let i = 0; i < remaining.length; i++) {
+          const cand = remaining[i]!;
+          let maxSim = maxSims[i]!;
+          if (lastNorm > 0 && cand.genreNorm > 0) {
+            const sim = dot(cand.genres, lastGenres) / (cand.genreNorm * lastNorm);
+            if (sim > maxSim) {
+              maxSim = sim;
+              maxSims[i] = sim;
+            }
+          }
+          const mmr = lambda * cand.entry.rawScore - oneMinusLambda * maxSim;
+          const isTie = Number.isFinite(bestMmr) && Math.abs(mmr - bestMmr) <= FLOAT_EPS;
+          if (mmr > bestMmr + FLOAT_EPS || (isTie && cand.entry.key < remaining[bestIdx]!.entry.key)) {
+            bestMmr = mmr;
+            bestIdx = i;
+            bestMaxSim = maxSim;
           }
         }
-        const mmr = lambda * cand.entry.rawScore - oneMinusLambda * maxSim;
-        const isTie = Number.isFinite(bestMmr) && Math.abs(mmr - bestMmr) <= FLOAT_EPS;
-        if (mmr > bestMmr + FLOAT_EPS || (isTie && cand.entry.key < remaining[bestIdx]!.entry.key)) {
-          bestMmr = mmr;
-          bestIdx = i;
-          bestMaxSim = maxSim;
-        }
+        remaining[bestIdx]!.entry.evidence.diversityPenalty = oneMinusLambda * bestMaxSim;
       }
-      remaining[bestIdx]!.entry.evidence.diversityPenalty = oneMinusLambda * bestMaxSim;
-    }
 
-    const chosen = remaining[bestIdx]!;
-    selected.push(chosen.entry);
-    lastGenres = chosen.genres;
-    lastNorm = chosen.genreNorm;
+      const chosen = remaining[bestIdx]!;
+      selected.push(chosen.entry);
+      lastGenres = chosen.genres;
+      lastNorm = chosen.genreNorm;
 
-    const lastIdx = remaining.length - 1;
-    if (bestIdx !== lastIdx) {
-      remaining[bestIdx] = remaining[lastIdx]!;
-      maxSims[bestIdx] = maxSims[lastIdx]!;
+      const lastIdx = remaining.length - 1;
+      if (bestIdx !== lastIdx) {
+        remaining[bestIdx] = remaining[lastIdx]!;
+        maxSims[bestIdx] = maxSims[lastIdx]!;
+      }
+      remaining.pop();
     }
-    remaining.pop();
   }
 
   // Seeded, deterministic, explicitly labelled exploration slice (~2 of 24)

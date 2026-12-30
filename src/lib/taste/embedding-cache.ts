@@ -5,7 +5,7 @@
 // invalidate stale vectors cleanly and movie/TV numeric ID collisions never occur.
 // Gracefully degrades to a no-op when IndexedDB is unavailable or blocked.
 
-import { EMBEDDING_MODEL } from './embeddings.ts';
+import { EMBEDDING_MODEL, EMBEDDING_TEXT_VERSION } from './embeddings.ts';
 
 const DB_NAME = 'moodsift-embeddings';
 const STORE_NAME = 'vectors';
@@ -15,13 +15,26 @@ const MAX_ENTRIES = 600;
 interface CachedVectorRecord {
   key: string;
   revision: string;
+  textVersion?: number;
   dims: number;
   data: ArrayBuffer;
   updatedAt: number;
 }
 
-function makeCacheKey(mediaKey: string, revision = EMBEDDING_MODEL.revision): string {
-  return `${revision}:${mediaKey}`;
+function makeCacheKey(
+  mediaKey: string,
+  revision = EMBEDDING_MODEL.revision,
+  textVersion = EMBEDDING_TEXT_VERSION
+): string {
+  return `${revision}:${textVersion}:${mediaKey}`;
+}
+
+function isValidVector(vec: Float32Array): boolean {
+  if (vec.length !== EMBEDDING_MODEL.dims) return false;
+  for (let i = 0; i < vec.length; i++) {
+    if (!Number.isFinite(vec[i])) return false;
+  }
+  return true;
 }
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -54,11 +67,29 @@ export async function getCachedEmbedding(mediaKey: string): Promise<Float32Array
       const req = tx.objectStore(STORE_NAME).get(makeCacheKey(mediaKey));
       req.onsuccess = () => {
         const rec = req.result as CachedVectorRecord | undefined;
-        if (!rec || rec.revision !== EMBEDDING_MODEL.revision || !(rec.data instanceof ArrayBuffer)) {
+        if (
+          !rec ||
+          rec.revision !== EMBEDDING_MODEL.revision ||
+          rec.textVersion !== EMBEDDING_TEXT_VERSION ||
+          rec.dims !== EMBEDDING_MODEL.dims ||
+          !(rec.data instanceof ArrayBuffer)
+        ) {
           resolve(null);
           return;
         }
-        resolve(new Float32Array(rec.data.slice(0)));
+        const vec = new Float32Array(rec.data.slice(0));
+        if (!isValidVector(vec)) {
+          // Evict corrupted vector silently so caller recomputes cleanly.
+          try {
+            const delTx = db.transaction(STORE_NAME, 'readwrite');
+            delTx.objectStore(STORE_NAME).delete(makeCacheKey(mediaKey));
+          } catch {
+            // ignore
+          }
+          resolve(null);
+          return;
+        }
+        resolve(vec);
       };
       req.onerror = () => resolve(null);
     });
@@ -77,6 +108,7 @@ export async function setCachedEmbedding(mediaKey: string, vector: Float32Array)
     const record: CachedVectorRecord = {
       key: makeCacheKey(mediaKey),
       revision: EMBEDDING_MODEL.revision,
+      textVersion: EMBEDDING_TEXT_VERSION,
       dims: vector.length,
       data: copy,
       updatedAt: Date.now(),
