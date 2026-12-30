@@ -59,6 +59,14 @@ type WorkerRequest =
       kind: 'fuzzy-batch';
       query: string;
       candidates: string[];
+    }
+  | {
+      id: number;
+      kind: 'cosine-batch';
+      nItems: number;
+      dims: number;
+      matrix: Float64Array;
+      query: Float64Array;
     };
 
 let corePromise: Promise<WorkerCoreExports | null> | null = null;
@@ -217,6 +225,64 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         if (qualityPtr) core.moodsift_free(qualityPtr, itemBytes);
         if (profilePtr) core.moodsift_free(profilePtr, vecBytes);
         if (sessionPtr) core.moodsift_free(sessionPtr, vecBytes);
+        if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
+      }
+      return;
+    }
+
+    if (msg.kind === 'cosine-batch') {
+      const { nItems, dims, matrix, query } = msg;
+      if (
+        !isPosSafeInt(nItems) ||
+        !isPosSafeInt(dims) ||
+        nItems > MAX_BATCH_ITEMS ||
+        dims > MAX_BATCH_DIMS ||
+        !(matrix instanceof Float64Array) ||
+        !(query instanceof Float64Array)
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-cosine-payload' });
+        return;
+      }
+      const expectedMatrixLen = nItems * dims;
+      if (
+        !Number.isSafeInteger(expectedMatrixLen) ||
+        matrix.length !== expectedMatrixLen ||
+        query.length !== dims
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'cosine-length-mismatch' });
+        return;
+      }
+      const matrixBytes = expectedMatrixLen * 8;
+      const vecBytes = dims * 8;
+      const itemBytes = nItems * 8;
+      if (matrixBytes > MAX_ALLOC_BYTES || vecBytes > MAX_ALLOC_BYTES || itemBytes > MAX_ALLOC_BYTES) {
+        self.postMessage({ id: msg.id, ok: false, error: 'cosine-payload-too-large' });
+        return;
+      }
+
+      let matrixPtr = 0;
+      let queryPtr = 0;
+      let outPtr = 0;
+      try {
+        matrixPtr = core.moodsift_alloc(matrixBytes);
+        queryPtr = core.moodsift_alloc(vecBytes);
+        outPtr = core.moodsift_alloc(itemBytes);
+        if (
+          !inMemoryBounds(core.memory, matrixPtr, matrixBytes) ||
+          !inMemoryBounds(core.memory, queryPtr, vecBytes) ||
+          !inMemoryBounds(core.memory, outPtr, itemBytes)
+        ) {
+          self.postMessage({ id: msg.id, ok: false, error: 'wasm-alloc-failed' });
+          return;
+        }
+        new Float64Array(core.memory.buffer, matrixPtr, matrix.length).set(matrix);
+        new Float64Array(core.memory.buffer, queryPtr, query.length).set(query);
+        core.moodsift_cosine_batch(nItems, dims, matrixPtr, queryPtr, outPtr);
+        const scores = new Float64Array(core.memory.buffer, outPtr, nItems).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, scores }, [scores.buffer]);
+      } finally {
+        if (outPtr) core.moodsift_free(outPtr, itemBytes);
+        if (queryPtr) core.moodsift_free(queryPtr, vecBytes);
         if (matrixPtr) core.moodsift_free(matrixPtr, matrixBytes);
       }
       return;
