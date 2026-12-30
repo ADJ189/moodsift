@@ -243,6 +243,19 @@ export function rankCandidatesV2(
     const longTermRaw = useProfile && genreNorm > 0 ? dot(vec.genres, profile.genreWeights) / (genreNorm * profileNorm) : 0;
     const longTermScore = longTermRaw * profile.confidence;
     const qualityBonus = (vec.bayesianQuality - 0.5) * 0.7;
+    // Secondary signal from OMDb (Rotten Tomatoes / Metacritic / IMDb) when OMDB_KEY is configured
+    let externalBonus = 0;
+    const ext = (item as { externalRatings?: { rottenTomatoes?: number; metacritic?: number; imdbRating?: number } }).externalRatings;
+    if (ext) {
+      const norms: number[] = [];
+      if (typeof ext.rottenTomatoes === 'number' && Number.isFinite(ext.rottenTomatoes)) norms.push(ext.rottenTomatoes / 100);
+      if (typeof ext.metacritic === 'number' && Number.isFinite(ext.metacritic)) norms.push(ext.metacritic / 100);
+      if (typeof ext.imdbRating === 'number' && Number.isFinite(ext.imdbRating)) norms.push(ext.imdbRating / 10);
+      if (norms.length > 0) {
+        const avg = norms.reduce((s, v) => s + v, 0) / norms.length;
+        externalBonus = (avg - 0.65) * 0.25;
+      }
+    }
 
     let peopleBonus = 0;
     if (Array.isArray(item.peopleIds) && profile.likedPeople.size > 0) {
@@ -266,7 +279,7 @@ export function rankCandidatesV2(
     const shown = shownCounts?.[key] ?? 0;
     const fatiguePenalty = shown >= 2 ? -Math.min(0.18, (shown - 1) * 0.06) : 0;
 
-    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + peopleBonus + formatBonus + langPenalty + fatiguePenalty;
+    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + externalBonus + peopleBonus + formatBonus + langPenalty + fatiguePenalty;
     const matchPct = calibrateMatchV2(rawScore);
 
     const reasons: string[] = [];
