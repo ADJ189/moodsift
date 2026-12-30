@@ -791,6 +791,9 @@ export function recordSeedRating(
   rating: RatingValue
 ): void {
   const p = getProfile();
+  const k = keyOf(seed);
+  const existingHist = p.history.find((h) => keyOf(h) === k);
+  const savedMeta = existingHist ? sanitizeRichMeta(existingHist) : {};
   const entry: HistoryEntry = {
     id: seed.id,
     tmdbType: seed.tmdbType,
@@ -806,8 +809,9 @@ export function recordSeedRating(
     rating,
     ratedAt: Date.now(),
     source: 'calibration',
+    ...savedMeta,
   };
-  p.history = p.history.filter((h) => keyOf(h) !== keyOf(seed));
+  p.history = p.history.filter((h) => keyOf(h) !== k);
   p.history.push(entry);
   if (p.history.length > MAX_HISTORY) p.history = p.history.slice(p.history.length - MAX_HISTORY);
   writeProfile(p);
