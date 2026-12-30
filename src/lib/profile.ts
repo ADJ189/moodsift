@@ -180,6 +180,57 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
 
+type RichMetaFields = {
+  genreIds?: number[];
+  overview?: string;
+  keywords?: string[];
+  voteCount?: number;
+  peopleIds?: number[];
+};
+
+const normalizeOverview = (v: unknown): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS);
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
+const sanitizeRichMeta = (raw: {
+  overview?: unknown;
+  genreIds?: unknown;
+  keywords?: unknown;
+  peopleIds?: unknown;
+  voteCount?: unknown;
+}): RichMetaFields => {
+  const overview = normalizeOverview(raw.overview);
+  const genreIds = sanitizeNumList(raw.genreIds, 10);
+  const keywords = sanitizeStrList(raw.keywords, MAX_KEYWORDS);
+  const peopleIds = sanitizeNumList(raw.peopleIds, MAX_PEOPLE_IDS);
+  const voteCount =
+    typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) && raw.voteCount > 0
+      ? Math.trunc(raw.voteCount)
+      : undefined;
+  return {
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(voteCount !== undefined ? { voteCount } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
+  };
+};
+
+const applyMetaBackfill = (row: RichMetaFields, meta: RichMetaFields): boolean => {
+  let changed = false;
+  if (meta.overview && !row.overview) { row.overview = meta.overview; changed = true; }
+  if (meta.keywords && (!row.keywords || row.keywords.length === 0)) { row.keywords = meta.keywords; changed = true; }
+  if (meta.genreIds && (!row.genreIds || row.genreIds.length === 0)) { row.genreIds = meta.genreIds; changed = true; }
+  if (meta.peopleIds && (!row.peopleIds || row.peopleIds.length === 0)) { row.peopleIds = meta.peopleIds; changed = true; }
+  if (meta.voteCount !== undefined && !row.voteCount) { row.voteCount = meta.voteCount; changed = true; }
+  return changed;
+};
+
+const filterAllowed = (v: unknown, allowed: Set<string>): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
+
 /** Rebuilds a stored rating with bounded/defaulted fields and recognized import
  * metadata; returns null for an invalid id, media type or integer 1–5 rating. */
 function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
@@ -188,15 +239,6 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
   const rating = num(raw.rating, 0);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
   if (!Number.isSafeInteger(id) || id < 0 || !tmdbType || !isValidRating(rating)) return null;
-  const list = (v: unknown, allowed: Set<string>) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
-  const overview = typeof raw.overview === 'string' && raw.overview.trim().length > 0
-    ? raw.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS)
-    : undefined;
-  const genreIds = sanitizeNumList(raw.genreIds, 10);
-  const keywords = sanitizeStrList(raw.keywords, MAX_KEYWORDS);
-  const peopleIds = sanitizeNumList(raw.peopleIds, MAX_PEOPLE_IDS);
-  const voteCount = typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) && raw.voteCount >= 0 ? Math.trunc(raw.voteCount) : undefined;
   const watchedAt = typeof raw.watchedAt === 'number' && Number.isFinite(raw.watchedAt) ? raw.watchedAt : undefined;
   return {
     id,
@@ -204,8 +246,8 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     title: str(raw.title, 'Untitled').slice(0, 200),
     year: num(raw.year),
     posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
-    genres: list(raw.genres, GENRE_VALUES) as Genre[],
-    vibe: list(raw.vibe, VIBE_VALUES) as Vibe[],
+    genres: filterAllowed(raw.genres, GENRE_VALUES) as Genre[],
+    vibe: filterAllowed(raw.vibe, VIBE_VALUES) as Vibe[],
     language: str(raw.language, 'en').slice(0, 8),
     era: (ERA_VALUES.has(str(raw.era)) ? raw.era : 'any') as Era,
     voteAverage: num(raw.voteAverage),
@@ -225,11 +267,7 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
-    ...(genreIds ? { genreIds } : {}),
-    ...(overview ? { overview } : {}),
-    ...(keywords ? { keywords } : {}),
-    ...(voteCount !== undefined ? { voteCount } : {}),
-    ...(peopleIds ? { peopleIds } : {}),
+    ...sanitizeRichMeta(raw),
   };
 }
 
@@ -238,33 +276,20 @@ function sanitizeWatchedEntry(raw: unknown): WatchedEntry | null {
   const id = num(raw.id, -1);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
   if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
-  const list = (v: unknown, allowed: Set<string>) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
-  const overview = typeof raw.overview === 'string' && raw.overview.trim().length > 0
-    ? raw.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS)
-    : undefined;
-  const genreIds = sanitizeNumList(raw.genreIds, 10);
-  const keywords = sanitizeStrList(raw.keywords, MAX_KEYWORDS);
-  const peopleIds = sanitizeNumList(raw.peopleIds, MAX_PEOPLE_IDS);
-  const voteCount = typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) && raw.voteCount >= 0 ? Math.trunc(raw.voteCount) : undefined;
   return {
     id,
     tmdbType,
     title: str(raw.title, 'Untitled').slice(0, 200),
     year: num(raw.year),
     posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
-    genres: list(raw.genres, GENRE_VALUES) as Genre[],
-    vibe: list(raw.vibe, VIBE_VALUES) as Vibe[],
+    genres: filterAllowed(raw.genres, GENRE_VALUES) as Genre[],
+    vibe: filterAllowed(raw.vibe, VIBE_VALUES) as Vibe[],
     language: str(raw.language, 'en').slice(0, 8),
     era: (ERA_VALUES.has(str(raw.era)) ? raw.era : 'any') as Era,
     watchedAt: num(raw.watchedAt, Date.now()),
     ...(typeof raw.voteAverage === 'number' && Number.isFinite(raw.voteAverage) ? { voteAverage: raw.voteAverage } : {}),
     ...(typeof raw.popularity === 'number' && Number.isFinite(raw.popularity) ? { popularity: raw.popularity } : {}),
-    ...(genreIds ? { genreIds } : {}),
-    ...(overview ? { overview } : {}),
-    ...(keywords ? { keywords } : {}),
-    ...(voteCount !== undefined ? { voteCount } : {}),
-    ...(peopleIds ? { peopleIds } : {}),
+    ...sanitizeRichMeta(raw),
   };
 }
 
@@ -495,15 +520,28 @@ export function setAvatar(color: string, emoji: string | undefined): void {
   writeProfile(p);
 }
 
+const toWatchedEntry = (item: CatalogItem, watchedAt: number, meta = sanitizeRichMeta(item)): WatchedEntry => ({
+  id: item.id,
+  tmdbType: item.tmdbType,
+  title: item.title,
+  year: item.year,
+  posterPath: item.posterPath,
+  genres: item.genres,
+  vibe: item.vibe,
+  language: item.language,
+  era: item.era,
+  watchedAt,
+  voteAverage: item.voteAverage,
+  popularity: item.popularity,
+  ...meta,
+});
+
 /** Replaces this title's rating, marks it watched, persists optional rich
  * semantic metadata for Taste v2/v3, and attempts to save. */
 export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
   const p = getProfile();
   const now = Date.now();
-  const overview = item.overview ? item.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS) : undefined;
-  const genreIds = sanitizeNumList(item.genreIds, 10);
-  const keywords = sanitizeStrList(item.keywords, MAX_KEYWORDS);
-  const peopleIds = sanitizeNumList(item.peopleIds, MAX_PEOPLE_IDS);
+  const meta = sanitizeRichMeta(item);
   const entry: HistoryEntry = {
     id: item.id,
     tmdbType: item.tmdbType,
@@ -521,11 +559,7 @@ export function recordRating(item: CatalogItem, rating: RatingValue, source: 'ca
     ratedAt: now,
     watchedAt: now,
     source,
-    ...(genreIds ? { genreIds } : {}),
-    ...(overview ? { overview } : {}),
-    ...(keywords ? { keywords } : {}),
-    ...(Number.isFinite(item.voteCount) && item.voteCount > 0 ? { voteCount: Math.trunc(item.voteCount) } : {}),
-    ...(peopleIds ? { peopleIds } : {}),
+    ...meta,
   };
   const k = keyOf(item);
   // Replace any earlier verdict on the same title rather than duplicating it.
@@ -533,27 +567,8 @@ export function recordRating(item: CatalogItem, rating: RatingValue, source: 'ca
   p.history.push(entry);
   if (p.history.length > MAX_HISTORY) p.history = p.history.slice(p.history.length - MAX_HISTORY);
   // Rating implies the title was watched; keep watched[] synchronized.
-  const watchedList = p.watched ?? [];
-  const nextWatched: WatchedEntry = {
-    id: item.id,
-    tmdbType: item.tmdbType,
-    title: item.title,
-    year: item.year,
-    posterPath: item.posterPath,
-    genres: item.genres,
-    vibe: item.vibe,
-    language: item.language,
-    era: item.era,
-    watchedAt: now,
-    voteAverage: item.voteAverage,
-    popularity: item.popularity,
-    ...(genreIds ? { genreIds } : {}),
-    ...(overview ? { overview } : {}),
-    ...(keywords ? { keywords } : {}),
-    ...(Number.isFinite(item.voteCount) && item.voteCount > 0 ? { voteCount: Math.trunc(item.voteCount) } : {}),
-    ...(peopleIds ? { peopleIds } : {}),
-  };
-  p.watched = [...watchedList.filter((w) => keyOf(w) !== k), nextWatched].slice(-MAX_WATCHED);
+  const nextWatched = toWatchedEntry(item, now, meta);
+  p.watched = [...(p.watched ?? []).filter((w) => keyOf(w) !== k), nextWatched].slice(-MAX_WATCHED);
   writeProfile(p);
 }
 
@@ -578,29 +593,7 @@ export function isWatched(ref: TitleRef): boolean {
 export function markWatched(item: CatalogItem): void {
   const p = getProfile();
   const k = keyOf(item);
-  const overview = item.overview ? item.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS) : undefined;
-  const genreIds = sanitizeNumList(item.genreIds, 10);
-  const keywords = sanitizeStrList(item.keywords, MAX_KEYWORDS);
-  const peopleIds = sanitizeNumList(item.peopleIds, MAX_PEOPLE_IDS);
-  const entry: WatchedEntry = {
-    id: item.id,
-    tmdbType: item.tmdbType,
-    title: item.title,
-    year: item.year,
-    posterPath: item.posterPath,
-    genres: item.genres,
-    vibe: item.vibe,
-    language: item.language,
-    era: item.era,
-    watchedAt: Date.now(),
-    voteAverage: item.voteAverage,
-    popularity: item.popularity,
-    ...(genreIds ? { genreIds } : {}),
-    ...(overview ? { overview } : {}),
-    ...(keywords ? { keywords } : {}),
-    ...(Number.isFinite(item.voteCount) && item.voteCount > 0 ? { voteCount: Math.trunc(item.voteCount) } : {}),
-    ...(peopleIds ? { peopleIds } : {}),
-  };
+  const entry = toWatchedEntry(item, Date.now());
   p.watched = [...(p.watched ?? []).filter((w) => keyOf(w) !== k), entry].slice(-MAX_WATCHED);
   writeProfile(p);
 }
@@ -643,29 +636,13 @@ export function enrichProfileEntry(
 ): void {
   const p = getProfile();
   const k = keyOf(ref);
-  const overview = meta.overview ? meta.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS) : undefined;
-  const keywords = sanitizeStrList(meta.keywords, MAX_KEYWORDS);
-  const genreIds = sanitizeNumList(meta.genreIds, 10);
-  const peopleIds = sanitizeNumList(meta.peopleIds, MAX_PEOPLE_IDS);
-  const voteCount = typeof meta.voteCount === 'number' && Number.isFinite(meta.voteCount) && meta.voteCount >= 0 ? Math.trunc(meta.voteCount) : undefined;
+  const clean = sanitizeRichMeta(meta);
   let changed = false;
 
   const h = p.history.find((row) => keyOf(row) === k);
-  if (h) {
-    if (overview && !h.overview) { h.overview = overview; changed = true; }
-    if (keywords && (!h.keywords || h.keywords.length === 0)) { h.keywords = keywords; changed = true; }
-    if (genreIds && (!h.genreIds || h.genreIds.length === 0)) { h.genreIds = genreIds; changed = true; }
-    if (peopleIds && (!h.peopleIds || h.peopleIds.length === 0)) { h.peopleIds = peopleIds; changed = true; }
-    if (voteCount !== undefined && !h.voteCount) { h.voteCount = voteCount; changed = true; }
-  }
+  if (h && applyMetaBackfill(h, clean)) changed = true;
   const w = p.watched?.find((row) => keyOf(row) === k);
-  if (w) {
-    if (overview && !w.overview) { w.overview = overview; changed = true; }
-    if (keywords && (!w.keywords || w.keywords.length === 0)) { w.keywords = keywords; changed = true; }
-    if (genreIds && (!w.genreIds || w.genreIds.length === 0)) { w.genreIds = genreIds; changed = true; }
-    if (peopleIds && (!w.peopleIds || w.peopleIds.length === 0)) { w.peopleIds = peopleIds; changed = true; }
-    if (voteCount !== undefined && !w.voteCount) { w.voteCount = voteCount; changed = true; }
-  }
+  if (w && applyMetaBackfill(w, clean)) changed = true;
   if (changed) writeProfile(p);
 }
 
