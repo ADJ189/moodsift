@@ -36,7 +36,6 @@ import {
   EMBEDDING_MODEL,
   EMBEDDING_TEXT_VERSION,
   explainNearestLiked,
-  mmrSelectTs,
   multiInterestMaxSimTs,
   rankNormBatchTs,
   rocchioCentroidTs,
@@ -136,7 +135,7 @@ export function terminateEmbeddingWorker(): void {
 }
 
 function getWorker(): Worker | null {
-  if (typeof Worker === 'undefined') return null;
+  if (typeof Worker === 'undefined' || typeof location === 'undefined') return null;
   clearIdleTimer();
   if (!worker) {
     try {
