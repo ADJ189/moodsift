@@ -1,8 +1,7 @@
 // Unit test (Node `node --test` / Bun `bun test`): the storage codec
-// writes plain versioned JSON (v3) and dual-reads legacy LZ-String (v2) records.
+// writes and reads plain versioned JSON (v3) records only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import LZString from 'lz-string';
 import { decodeProfileRecord, encodeProfileRecord, RECORD_MARKER } from '../../src/lib/profile-codec.ts';
 
 test('profile record round-trips typical, Unicode and emoji JSON as plain v3 JSON', () => {
@@ -19,23 +18,6 @@ test('profile record round-trips typical, Unicode and emoji JSON as plain v3 JSO
     const decoded = decodeProfileRecord(record!);
     assert.deepEqual(decoded, { ok: true, json });
   }
-});
-
-test('dual-read decodes legacy v2 lz-utf16 records and re-encodes as plain v3 json', () => {
-  const sample = JSON.stringify({
-    version: 1,
-    displayName: 'Test Viewer',
-    history: [{ id: 603, tmdbType: 'movie', title: 'The Matrix', rating: 5 }],
-    watchlist: [{ id: 1399, tmdbType: 'tv', title: 'Game of Thrones' }],
-    dismissedKeys: ['movie:999'],
-  });
-  const legacyV2 = `MOODPROFILE|2|lz-utf16|${LZString.compressToUTF16(sample)}`;
-  const decoded = decodeProfileRecord(legacyV2);
-  assert.deepEqual(decoded, { ok: true, json: sample });
-
-  const migratedV3 = encodeProfileRecord(decoded.ok ? decoded.json : '');
-  assert.equal(migratedV3, `MOODPROFILE|3|json|${sample}`);
-  assert.deepEqual(decodeProfileRecord(migratedV3!), { ok: true, json: sample });
 });
 
 test('max-size profile JSON stays well under a 5 MB localStorage budget', () => {
@@ -69,17 +51,17 @@ test('max-size profile JSON stays well under a 5 MB localStorage budget', () => 
     dismissedKeys: Array.from({ length: 500 }, (_, i) => `movie:${10000 + i}`),
   };
   const record = encodeProfileRecord(JSON.stringify(maxProfile))!;
-  // Typical localStorage limit is ~5M UTF-16 chars; worst-case should stay < 1M chars.
   assert.ok(record.length < 1_000_000, `max profile record ${record.length} chars exceeded 1M headroom`);
 });
 
-test('decode reports a specific reason instead of throwing', () => {
+test('decode accepts only v3 json and rejects legacy v2/v1 records cleanly', () => {
   assert.deepEqual(decodeProfileRecord('{"plain":true}'), { ok: false, reason: 'not-a-record' });
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|1|lz-utf16|abc'), { ok: false, reason: 'unsupported-version' });
-  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|json|abc'), { ok: false, reason: 'unsupported-codec' });
-  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|lz-utf16|'), { ok: false, reason: 'corrupt' });
+  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|lz-utf16|abc'), { ok: false, reason: 'unsupported-version' });
+  assert.deepEqual(decodeProfileRecord('MOODPROFILE|2|json|abc'), { ok: false, reason: 'unsupported-version' });
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|lz-utf16|abc'), { ok: false, reason: 'unsupported-codec' });
   assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|json|'), { ok: false, reason: 'corrupt' });
+  assert.deepEqual(decodeProfileRecord('MOODPROFILE|3|json|{broken'), { ok: false, reason: 'corrupt' });
 });
 
 test('H-07: loading two distinct corrupt v2 payloads preserves both backups', async () => {

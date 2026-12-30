@@ -182,3 +182,15 @@ test('CI & schema hygiene: duplicate matrix spec absent, graphite default in sch
   const schemaSrc = read('src/lib/settings-schema.ts');
   assert.ok(schemaSrc.includes("defaultValue: 'graphite'"), 'settings-schema palette default must match Cinema Graphite');
 });
+
+test('v1.15.0 legacy removal gate: lz-string, theme facade, PosterShelf, SIMD wasm, and LEGACY_MAP absent', () => {
+  const pkg = JSON.parse(read('package.json')) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  assert.equal({ ...pkg.dependencies, ...pkg.devDependencies }['lz-string'], undefined, 'lz-string must be removed');
+  assert.equal(existsSync(resolve(ROOT, 'src/lib/theme.ts')), false, 'src/lib/theme.ts facade must be deleted');
+  assert.equal(existsSync(resolve(ROOT, 'src/components/cards/PosterShelf.svelte')), false, 'orphaned PosterShelf.svelte must be deleted');
+  assert.equal(existsSync(resolve(ROOT, 'public/wasm/moodsift_core_simd.wasm')), false, 'duplicate SIMD wasm must be deleted');
+  assert.equal(read('src/state/ui.svelte.ts').includes('LEGACY_MAP'), false, 'LEGACY_MAP must stay removed from ui.svelte.ts');
+});
