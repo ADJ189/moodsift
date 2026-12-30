@@ -110,3 +110,23 @@ export async function setCachedEmbedding(mediaKey: string, vector: Float32Array)
     db.close();
   }
 }
+
+/** Clears all cached Taste v3 embeddings (called when erasing Taste Memory).
+ * Best-effort no-op when IndexedDB is unavailable or blocked. */
+export async function clearEmbeddingCache(): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // Cache cleanup is strictly best-effort
+  } finally {
+    db.close();
+  }
+}

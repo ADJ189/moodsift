@@ -1,0 +1,186 @@
+// src/lib/taste/embedding-worker.ts
+//
+// Dedicated Web Worker for Taste Engine v3 local content embeddings
+// (`Xenova/bge-small-en-v1.5`, q8 ~34 MB, 384-d, MIT).
+//
+// Follows the exact security & integrity contract in Moodsift-Local-AI-Engine-Policy.md:
+//   - Pinned 40-char commit SHA via same-origin `/models/` relay
+//   - `pinModelRequestUrl()` rewrites Transformers.js discovery probes
+//   - SHA-256 verification against `src/data/ai-manifest.json`
+//   - Never overrides `wasmPaths`; multi-threaded WASM only when crossOriginIsolated
+//   - Strictly checks `event.origin` (DedicatedWorkerGlobalScope rule)
+
+import manifest from '../../data/ai-manifest.json' with { type: 'json' };
+import {
+  cacheStore,
+  createIntegrityTracker,
+  manifestFor,
+  type ManifestFileShape,
+} from '../ai-integrity.ts';
+import { EMBEDDING_MODEL } from './embeddings.ts';
+
+const TRANSFORMERS_VERSION = '4.3.1';
+const JS_CDN_SOURCES = [
+  `https://esm.sh/@huggingface/transformers@${TRANSFORMERS_VERSION}`,
+  `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TRANSFORMERS_VERSION}/+esm`,
+  `https://unpkg.com/@huggingface/transformers@${TRANSFORMERS_VERSION}?module`,
+];
+
+const MAX_BATCH_TEXTS = 64;
+const MAX_TEXT_CHARS = 600;
+
+export interface EmbedRequest {
+  id: number;
+  kind: 'embed-batch';
+  texts: string[];
+}
+
+export type EmbedResponse =
+  | { id: number; ok: true; dims: number; vectors: Float32Array[] }
+  | { id: number; ok: false; error: string };
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type ExtractorPipeline = ((texts: string[], opts: Record<string, unknown>) => Promise<any>) & {
+  dispose?: () => Promise<void> | void;
+};
+interface RuntimeModule {
+  pipeline: any;
+  env: any;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+let extractorPromise: Promise<ExtractorPipeline | null> | null = null;
+
+function l2Normalize(vec: Float32Array): Float32Array {
+  let normSq = 0;
+  for (let i = 0; i < vec.length; i++) {
+    const v = vec[i] ?? 0;
+    normSq += v * v;
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm <= 1e-9) return vec;
+  const out = new Float32Array(vec.length);
+  for (let i = 0; i < vec.length; i++) out[i] = (vec[i] ?? 0) / norm;
+  return out;
+}
+
+async function importRuntime(): Promise<RuntimeModule> {
+  for (const src of JS_CDN_SOURCES) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const mod: any = await import(/* @vite-ignore */ src);
+      if (mod?.pipeline && mod?.env) return mod as RuntimeModule;
+    } catch {
+      // Try next pinned CDN mirror
+    }
+  }
+  throw new Error('runtime-import-failed');
+}
+
+async function getExtractor(origin: string, crossOriginIsolated: boolean, caches?: CacheStorage): Promise<ExtractorPipeline | null> {
+  if (!extractorPromise) {
+    extractorPromise = (async () => {
+      const modelHost = `${origin}/models/`;
+      const mod = await importRuntime();
+      const cand = {
+        family: EMBEDDING_MODEL.family,
+        dtype: EMBEDDING_MODEL.dtype,
+        repo: EMBEDDING_MODEL.repo,
+        revision: EMBEDDING_MODEL.revision,
+      };
+      const entry = manifestFor(cand, manifest as ManifestFileShape);
+      if (!entry) return null;
+
+      const tracker = createIntegrityTracker({
+        repo: EMBEDDING_MODEL.repo,
+        revision: EMBEDDING_MODEL.revision,
+        entry,
+        baseFetch: (input, init) => fetch(input, init),
+        store: cacheStore(caches),
+        remoteHost: modelHost,
+      });
+
+      mod.env.allowLocalModels = false;
+      mod.env.allowRemoteModels = true;
+      mod.env.useBrowserCache = Boolean(caches);
+      mod.env.remoteHost = modelHost;
+      mod.env.remotePathTemplate = '{model}/resolve/{revision}/';
+      mod.env.fetch = tracker.fetch;
+      if (mod.env.backends?.onnx?.wasm) {
+        mod.env.backends.onnx.wasm.numThreads = crossOriginIsolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency || 1)) : 1;
+      }
+
+      const pipe = (await mod.pipeline('feature-extraction', EMBEDDING_MODEL.repo, {
+        revision: EMBEDDING_MODEL.revision,
+        dtype: EMBEDDING_MODEL.dtype,
+        device: 'wasm',
+      })) as ExtractorPipeline;
+
+      const report = await tracker.finalize();
+      if (report.state === 'failed') {
+        await pipe.dispose?.();
+        return null;
+      }
+      return pipe;
+    })().catch(() => null);
+  }
+  const resolved = await extractorPromise;
+  if (!resolved) extractorPromise = null;
+  return resolved;
+}
+
+const workerScope = (typeof self !== 'undefined' ? self : undefined) as unknown as {
+  location?: { origin?: string };
+  crossOriginIsolated?: boolean;
+  caches?: CacheStorage;
+  DedicatedWorkerGlobalScope?: abstract new (...args: never[]) => unknown;
+  postMessage(message: EmbedResponse, transfer?: Transferable[]): void;
+  addEventListener(type: 'message', listener: (ev: MessageEvent<EmbedRequest>) => void): void;
+} | undefined;
+
+if (
+  workerScope &&
+  typeof workerScope.DedicatedWorkerGlobalScope === 'function' &&
+  workerScope instanceof workerScope.DedicatedWorkerGlobalScope &&
+  workerScope.location?.origin
+) {
+  const origin = workerScope.location.origin;
+  const isolated = workerScope.crossOriginIsolated === true;
+
+  workerScope.addEventListener('message', (event: MessageEvent<EmbedRequest>) => {
+    if (event.origin !== origin && event.origin !== '') return;
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object' || msg.kind !== 'embed-batch' || typeof msg.id !== 'number') return;
+    if (!Array.isArray(msg.texts) || msg.texts.length === 0 || msg.texts.length > MAX_BATCH_TEXTS) {
+      workerScope.postMessage({ id: msg.id, ok: false, error: 'invalid-embed-batch' });
+      return;
+    }
+
+    const texts = msg.texts.map((t) => (typeof t === 'string' ? t.slice(0, MAX_TEXT_CHARS) : ''));
+
+    void (async () => {
+      const pipe = await getExtractor(origin, isolated, workerScope.caches);
+      if (!pipe) {
+        workerScope.postMessage({ id: msg.id, ok: false, error: 'embedder-unavailable' });
+        return;
+      }
+      const out = await pipe(texts, { pooling: 'mean', normalize: true });
+      const data = out?.data;
+      const dims = EMBEDDING_MODEL.dims;
+      if (!(data instanceof Float32Array) || data.length < texts.length * dims) {
+        workerScope.postMessage({ id: msg.id, ok: false, error: 'unexpected-tensor-shape' });
+        return;
+      }
+      const vectors: Float32Array[] = [];
+      const transfer: Transferable[] = [];
+      for (let i = 0; i < texts.length; i++) {
+        const slice = l2Normalize(data.slice(i * dims, (i + 1) * dims));
+        vectors.push(slice);
+        transfer.push(slice.buffer);
+      }
+      workerScope.postMessage({ id: msg.id, ok: true, dims, vectors }, transfer);
+    })().catch(() => {
+      workerScope.postMessage({ id: msg.id, ok: false, error: 'embed-exception' });
+    });
+  });
+}
