@@ -9,7 +9,7 @@ and need one, write one for your deployment.
 
 Nothing about you is stored on any server this project runs. Everything
 Moodsift "remembers" about you lives in your browser's `localStorage` (and
-optional IndexedDB for Taste v3 embedding vectors if enabled in a future build),
+optional IndexedDB for Taste v3 embedding vectors),
 on your device only. Network calls go through Moodsift's own Cloudflare Worker
 relays — plus, only if you opt into on-device AI, public CDN runtime fetches.
 
@@ -57,7 +57,7 @@ session-only mode and says so plainly.
   from Hugging Face server-side:
   - Rewording: **Qwen3-0.6B-ONNX** and **LFM2.5-350M-ONNX** (`Qwen2.5`,
     `SmolLM2`, and `Gemma-3-270M` were removed).
-  - Taste v3 embeddings (active selectable `Taste v3` / `Auto` mode; auto-downloads in Balanced/Best AI modes, never in Lightweight/data-saver; WebGPU-first with WASM fallback; IndexedDB cache keyed by `revision:textVersion:mediaKey`):
+  - Taste v3 embeddings (shadow-only evaluation with no visible reordering; auto-downloads in Balanced/Fastest/Best AI modes, never in Lightweight/data-saver; WebGPU-first with WASM fallback; IndexedDB cache keyed by `revision:textVersion:mediaKey`):
     **Xenova/bge-small-en-v1.5** (`q8` ~34 MB, MIT), cached locally via
     bounded IndexedDB (`src/lib/taste/embedding-cache.ts`, cleared on Erase
     Taste Memory). Zero downloads or cache access in **Lightweight / data saver**

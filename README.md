@@ -61,7 +61,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 - **Rate right on the card.** Inline star rows re-curate the grid using session + profile ratings (debounced ~1.6 s). Recently rated cards stay visible with stars filled while the rest adjusts around them.
 - **Watched & half-star rating UX.** Mark any movie or TV show as **Watched** (unrated exposure) or rate it **0.5–5 stars** from result cards, the detail modal (`Not for me` dismissal included), Search, or the **Log watched & rated titles** modal in **Settings → Profile & Taste** (live TMDB search + trending starter grid with automatic metadata enrichment).
-- **Taste Engine v1 + v2 + v3 (Rust/WASM ABI v5 + WebGPU-first).** Selectable `Auto (v3/v2) | Taste v3 | Taste v2 | v1 fallback` in **Settings → Discovery**. Fixed profile starvation across all engines with separate `profileCatalog`, added YouTube-style Stage-1 multi-source recall (`discoverMultiSourceCandidates`), session-only impression fatigue, Meta-style multi-interest soft max-sim, asymmetric negative Rocchio centroid, 180-day recency decay, adaptive blend gating, z-score/rank fusion, and MMR diversity. See [docs/Taste-Engine-Benchmark.md](./docs/Taste-Engine-Benchmark.md) for synthetic benchmark results (`v3-adaptive-z` `72.9%` pairwise accuracy, `0.761` H-NDCG@10 vs `v2-fixed` `68.7%` / `0.698` and `v1-fixed` `61.3%` / `0.655`).
+- **Taste Engine v1 + v2 + v3 shadow evaluation (Rust/WASM ABI v5 + WebGPU-first).** Selectable `Auto (v1/v2) | Taste v2 | v1 fallback | v3 shadow` in **Settings → Discovery**. Taste v3 runs in **shadow-only evaluation** with no visible reordering of Results; promotion remains on the roadmap. Fixed profile starvation across all engines with separate `profileCatalog`, added YouTube-style Stage-1 multi-source recall (`discoverMultiSourceCandidates`), session-only impression fatigue, Meta-style multi-interest soft max-sim, asymmetric negative Rocchio centroid, 180-day recency decay, adaptive blend gating, z-score/rank fusion, and MMR diversity. See [docs/Taste-Engine-Benchmark.md](./docs/Taste-Engine-Benchmark.md) for synthetic benchmark results (`v3-adaptive-z` `72.9%` pairwise accuracy, `0.761` H-NDCG@10 vs `v2-fixed` `68.7%` / `0.698` and `v1-fixed` `61.3%` / `0.655`).
 - **"Give me another."** Pulls a fresh unseen batch from TMDB with `ensureBatch()` escalation (ignore "shown" → later TMDB page → drop Precise floor → labeled repeat) so narrow filters never leave a blank screen.
 
 ### Appearance & Settings
@@ -75,7 +75,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 - Turns each result's rule-based reasons into one natural sentence inside a Web Worker (`@huggingface/transformers` v4). Ranking stays strictly deterministic.
 - **Pinned compact lineup:** **LFM2.5-350M** (`q4f16` ~255 MB WebGPU / `q8` ~510 MB WASM, default for Balanced & Fastest — `license=other`, confirm before commercial use) and **Qwen3-0.6B** (`q4f16` ~570 MB WebGPU / `q8` ~618 MB WASM, Apache-2.0, `/no_think` soft switch for Best quality). Earlier `Qwen2.5-0.5B`, `SmolLM2-360M`, `SmolLM2-135M`, and `Gemma-3-270M` tiers were dropped.
-- **Taste v3 embedding runtime (`bge-small-en-v1.5`):** `Xenova/bge-small-en-v1.5` (`q8` ~34 MB, 384-d, 512 ctx, MIT) is pinned, allowlisted in `/models/`, backed by a bounded IndexedDB cache (`src/lib/taste/embedding-cache.ts`, keyed by `revision:textVersion:mediaKey`, cleared on Erase Taste Memory), and runs **WebGPU-first with automatic WASM fallback** via `embedding-worker.ts` + `v3-client.ts` behind `defaultResourceGuard` with idle unload. Auto-downloads on **Balanced / Best** AI modes only with a subtle status banner — never in **Lightweight / data saver** mode.
+- **Taste v3 embedding runtime (`bge-small-en-v1.5`):** `Xenova/bge-small-en-v1.5` (`q8` ~34 MB, 384-d, 512 ctx, MIT) is pinned, allowlisted in `/models/`, backed by a bounded IndexedDB cache (`src/lib/taste/embedding-cache.ts`, keyed by `revision:textVersion:mediaKey`, cleared on Erase Taste Memory), and runs **WebGPU-first with automatic WASM fallback** via `embedding-worker.ts` + `v3-client.ts` behind `defaultResourceGuard` with idle unload. Auto-downloads on **Balanced / Fastest / Best** AI modes only with a subtle status banner — never in **Lightweight / data saver** mode.
 - **Same-origin `/models/` relay.** `worker/model-proxy.ts` accepts only exact repos and 40-char commit SHAs from `src/lib/ai-policy.ts` and `src/lib/taste/embeddings.ts`, follows HTTPS Hugging Face redirects server-side (max 5 hops), relays `GET`/`HEAD`/`Range`, and streams bodies back. **Test on this device** exercises the same load path and produces a privacy-safe copyable report.
 
 ### Privacy
@@ -104,13 +104,13 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ## Tech stack
 
-Svelte 5 + Strict TypeScript 7 (`strict: true`) + Vite 8 (Rolldown / Oxc, Rust). Pure domain logic stays framework-agnostic in `src/lib/`, with SHA-256-verified Rust/WASM compute (`crates/moodsift-core/`, ABI v4: 27,035 B raw / 13,127 B gzip baseline, 26,048 B raw / 12,710 B gzip SIMD) and seamless TypeScript fallback.
+Svelte 5 + Strict TypeScript 7 (`strict: true`) + Vite 8 (Rolldown / Oxc, Rust). Pure domain logic stays framework-agnostic in `src/lib/`, with SHA-256-verified Rust/WASM compute (`crates/moodsift-core/`, ABI v5 single canonical binary: 46,609 B raw / 20,162 B gzip) and seamless TypeScript fallback.
 
 | | |
 |---|---|
 | **UI** | Svelte 5 (runes mode, 45 components; Top Bar default, optional Sidebar / Compact dock) |
 | **Language** | TypeScript 7, `strict: true` + `svelte-check` |
-| **Compute** | Deterministic TS engine (`engine.ts`), Taste Engine v2 (`src/lib/taste/`), pure-Cargo Rust/WASM ABI v4 (`crates/moodsift-core/`) |
+| **Compute** | Deterministic TS engine (`engine.ts`), Taste Engine v2 (`src/lib/taste/`), pure-Cargo Rust/WASM ABI v5 (`crates/moodsift-core/`) |
 | **Build** | Vite 8 (Rolldown / Oxc, Rust) |
 | **Lint** | oxlint (Rust, 96 rules incl. `import` plugin) |
 | **Data** | [TMDB](https://www.themoviedb.org/documentation/api) (required, proxied), [OMDb](https://www.omdbapi.com/) (optional, proxied) |
@@ -207,25 +207,25 @@ src/
     tmdb.ts          proxied catalog client (/api/tmdb/*, /api/img/*), genreMatch 'any'|'all'
     engine.ts        deterministic scoring engine (quiz + ratings → matchPct + reasons; era is HARD filter)
     taste/           Taste Engine v2 + v3 foundation (spec, features, reference-v2, eval, shadow, embeddings, embedding-cache)
-    wasm/            verifiedWasm.ts, wasmChecksums.ts, coreBridge.ts, engine-worker.ts (ABI v4)
+    wasm/            verifiedWasm.ts, wasmChecksums.ts, coreBridge.ts, engine-worker.ts (ABI v5)
     browser-profile.ts  6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe
     sentry.ts, sentry-privacy.ts  optional crash-only Sentry + strict allowlist & structural loopback parser
     router.ts        History API router (deferred Jellyfin /library & /collections routes removed)
     resource-guard.ts, catalog-cache.ts, content-filters.ts, link-resolver.ts, query-parser.ts
     mood-spaces.ts, up-next.ts, adaptive-theme.ts, settings-schema.ts, settings-summary.ts
     omdb.ts, letterboxd.ts, imdb.ts, profile.ts, profile-codec.ts, storage.ts, media-key.ts, region.ts
-    appearance.ts, fonts.ts, theme.ts, icons.ts, toast.ts, a11y.ts, artwork.ts, fx.ts, ambient.ts
+    appearance.ts, fonts.ts, icons.ts, toast.ts, a11y.ts, artwork.ts, fx.ts, ambient.ts
     health.ts, card-format.ts, search-highlight.ts, app-version.ts, store.ts, types.ts
     llm.ts, ai-worker.ts, ai-policy.ts, ai-settings.ts, ai-engine.ts, ai-integrity.ts, sha256.ts, ai-diagnostics.ts
   data/              quiz questions, rating seed titles, ai-manifest.json (26 SHA-256 entries)
 crates/
-  moodsift-core/     pure-Cargo Rust/WASM crate (ABI v4: score, rank, eval, import, artwork, search, cosine batch)
+  moodsift-core/     pure-Cargo Rust/WASM crate (ABI v5: score, cosine, zscore, rank_norm, rocchio, multi-interest, MMR, fuzzy search)
 scripts/
   bun-preload.ts, build-wasm.mjs, build-e2e-nokey.mjs, generate-ai-manifest.mjs
 worker/
   index.ts           Cloudflare Worker entry (ASSETS, relays, /wasm/*.wasm, COOP/COEP + enforced CSP, .map block)
   cors.ts, rate-limit.ts, tmdb-proxy.ts, omdb-proxy.ts, image-proxy.ts, model-proxy.ts, dev-proxy.ts
-public/wasm/         moodsift_core.wasm (13.1 KB gz) & moodsift_core_simd.wasm (12.7 KB gz)
+public/wasm/         moodsift_core.wasm (46,609 B / 20,162 B gz; single canonical ABI v5 binary)
 tests/               23 Playwright specs (8 pure-Node in `logic` + 15 UI specs)
 tests/unit/          20 pure-logic suites (116 tests): engine, taste-v2, taste-v3-client, chaos-monkey, perf-budgets, hallmark, privacy
 .github/workflows/   ci.yml, e2e.yml, codeql.yml, lighthouse.yml

@@ -160,11 +160,11 @@ src/
     # Scoring & Taste engines
     engine.ts                   deterministic Taste v1 engine; era is HARD filter
     taste/                      spec, features, reference-v2, eval, shadow (profileCatalog + v1/v2/v3 comparator), embeddings (bge-small-en-v1.5 + ABI v5 TS fallbacks), embedding-cache, embedding-worker (WebGPU-first), v3-client, v3-status
-    wasm/                       verifiedWasm, wasmChecksums, coreBridge, engine-worker (ABI v4)
+    wasm/                       verifiedWasm, wasmChecksums, coreBridge, engine-worker (ABI v5)
     # Local persistence & imports
     storage.ts                  safe localStorage wrappers
     profile.ts                  local profile, HistoryEntry.source ('calibration'|'result'|'search'|'import'), ratedAt, dismissedKeys
-    profile-codec.ts            MOODPROFILE|3|json|… writes with legacy MOODPROFILE|2|lz-utf16|… dual-read
+    profile-codec.ts            MOODPROFILE|3|json|… only (rejects non-v3 records)
     letterboxd.ts, imdb.ts      CSV importers sharing parseCsv()
     # Domain helpers
     resource-guard.ts, catalog-cache.ts, content-filters.ts, link-resolver.ts, query-parser.ts
@@ -248,7 +248,7 @@ Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-En
 - **Same-origin `/models/` relay** (`worker/model-proxy.ts`, mirrored in `worker/dev-proxy.ts`): allow-listed repos and 40-char commit SHAs only; GET/HEAD/Range only; HTTPS Hugging Face redirects (max 5); streamed body; never forward client credentials/query strings; reject `main`/branches/tags.
 - **Do not override `wasmPaths`** in `src/lib/ai-worker.ts`. Multi-threaded WASM only when `self.crossOriginIsolated`; WebGPU only after `navigator.gpu.requestAdapter()` with `shader-f16`.
 - **Manifest & checksums:** generate `src/data/ai-manifest.json` (currently 26 files) via `npm run ai:manifest`, never hand-edit.
-- **Hybrid compute:** keep neural inference in `ort-web` (`Transformers.js`), deterministic math / cosine batching / ranking / MMR / fuzzy search in `crates/moodsift-core` (Rust WASM ABI v4).
+- **Hybrid compute:** keep neural inference in `ort-web` (`Transformers.js`), deterministic math / cosine batching / ranking / MMR / fuzzy search in `crates/moodsift-core` (Rust WASM ABI v5).
 
 ## Worker & security invariants
 

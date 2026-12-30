@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
@@ -35,18 +36,10 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 
 function readDevVars(filePath: string): Record<string, string> {
   if (!existsSync(filePath)) return {};
+  const parsed = parseEnv(readFileSync(filePath, 'utf8'));
   const out: Record<string, string> = {};
-  for (const line of readFileSync(filePath, 'utf8').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    let val = trimmed.slice(eq + 1).trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    out[key] = val;
+  for (const [key, val] of Object.entries(parsed)) {
+    if (typeof val === 'string') out[key] = val;
   }
   return out;
 }
@@ -107,6 +100,9 @@ export default defineConfig(({ command, mode }) => {
     },
     server: {
       port: 5173,
+      fs: {
+        deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '.dev.vars'],
+      },
     },
     preview: {
       port: 4173,
