@@ -53,7 +53,7 @@ if (isDeploy) {
 
 const sentryEnv = {
   SENTRY_ORG: process.env.SENTRY_ORG || 'adj189',
-  SENTRY_PROJECT: process.env.SENTRY_PROJECT || 'moodsift-worker',
+  SENTRY_PROJECT: process.env.SENTRY_PROJECT || 'moodsift',
 };
 
 if (isCheck) {
