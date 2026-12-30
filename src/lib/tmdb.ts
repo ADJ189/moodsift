@@ -1000,3 +1000,131 @@ export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSi
   }
   return combined;
 }
+
+export interface TitleEnrichment {
+  overview?: string;
+  keywords: string[];
+  genreIds: number[];
+  peopleIds: number[];
+  voteCount: number;
+}
+
+interface TmdbEnrichmentRaw {
+  overview?: string;
+  vote_count?: number;
+  genres?: { id: number; name: string }[];
+  keywords?: {
+    keywords?: { id: number; name: string }[];
+    results?: { id: number; name: string }[];
+  };
+  credits?: {
+    cast?: { id: number; name: string }[];
+    crew?: { id: number; job?: string }[];
+  };
+  created_by?: { id: number }[];
+}
+
+/** Fetches bounded keywords, top cast/director peopleIds, overview, genreIds,
+ * and voteCount via already-allowlisted `append_to_response=keywords,credits`. */
+export async function getTitleEnrichment(
+  id: number,
+  tmdbType: 'movie' | 'tv',
+  signal?: AbortSignal
+): Promise<TitleEnrichment | null> {
+  try {
+    const raw = await tmdbFetch<TmdbEnrichmentRaw>(
+      `/${tmdbType}/${id}`,
+      { append_to_response: 'keywords,credits' },
+      signal
+    );
+    const kwList = tmdbType === 'tv' ? (raw.keywords?.results ?? []) : (raw.keywords?.keywords ?? []);
+    const keywords = [...new Set(kwList.map((k) => k.name?.trim()).filter((n): n is string => Boolean(n)))].slice(0, 12);
+    const genreIds = (raw.genres ?? []).map((g) => g.id).filter((g) => Number.isSafeInteger(g)).slice(0, 10);
+    const directors = tmdbType === 'tv'
+      ? (raw.created_by ?? []).map((p) => p.id)
+      : (raw.credits?.crew ?? []).filter((c) => c.job === 'Director').map((c) => c.id);
+    const cast = (raw.credits?.cast ?? []).slice(0, 6).map((c) => c.id);
+    const peopleIds = [...new Set([...directors, ...cast].filter((p) => Number.isSafeInteger(p) && p >= 0))].slice(0, 8);
+    const overview = typeof raw.overview === 'string' && raw.overview.trim().length > 0
+      ? raw.overview.replace(/\s+/g, ' ').trim().slice(0, 600)
+      : undefined;
+    const voteCount = Number.isFinite(raw.vote_count) ? Math.max(0, Math.trunc(raw.vote_count!)) : 0;
+    return { overview, keywords, genreIds, peopleIds, voteCount };
+  } catch {
+    return null;
+  }
+}
+
+/** Popular trending titles for the Watched & Rated quick logger starter grid. */
+export async function getTrendingStarter(limit = 20, signal?: AbortSignal): Promise<CatalogItem[]> {
+  try {
+    const data = await tmdbFetch<{ results?: (TmdbRawResult & { media_type?: string })[] }>(
+      '/trending/all/week',
+      {},
+      signal
+    );
+    const out: CatalogItem[] = [];
+    const seen = new Set<string>();
+    for (const r of data.results ?? []) {
+      if (r.media_type !== 'movie' && r.media_type !== 'tv') continue;
+      const item = toCatalogItem(r, r.media_type);
+      if (!item) continue;
+      const k = mediaKey(item.tmdbType, item.id);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export interface MultiSourceRecallOptions {
+  pageOffset?: number;
+  topHistoryGenres?: readonly Genre[];
+  lovedSeeds?: readonly { id: number; tmdbType: 'movie' | 'tv' }[];
+}
+
+/** YouTube-style Stage-1 multi-source recall combining:
+ *   1. Primary quiz `/discover` query
+ *   2. Up to 2 top genres from Taste Memory (skipped when paused/empty)
+ *   3. `/similar` for up to 2 highest-rated recent titles
+ * Deduplicates by composite media key and respects `era` hard filter. */
+export async function discoverMultiSourceCandidates(
+  filters: DiscoverFilters,
+  opts: MultiSourceRecallOptions = {}
+): Promise<CatalogItem[]> {
+  const pageOffset = opts.pageOffset ?? 0;
+  const primary = await discoverCandidates(filters, pageOffset);
+  const extraJobs: Promise<CatalogItem[]>[] = [];
+
+  const tasteGenres = (opts.topHistoryGenres ?? [])
+    .filter((g) => g !== filters.mood)
+    .slice(0, 2);
+  for (const g of tasteGenres) {
+    extraJobs.push(
+      discoverCandidates({ ...filters, mood: g }, pageOffset).catch(() => [])
+    );
+  }
+
+  for (const seed of (opts.lovedSeeds ?? []).slice(0, 2)) {
+    extraJobs.push(
+      getSimilarTitles(seed.id, seed.tmdbType).catch(() => [])
+    );
+  }
+
+  if (extraJobs.length === 0) return primary;
+  const extras = await Promise.all(extraJobs);
+  const seen = new Set<string>();
+  const combined: CatalogItem[] = [];
+  for (const item of [...primary, ...extras.flat()]) {
+    if (filters.era && filters.era !== 'any' && item.era !== filters.era) continue;
+    const k = mediaKey(item.tmdbType, item.id);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    combined.push(item);
+  }
+  return combined;
+}

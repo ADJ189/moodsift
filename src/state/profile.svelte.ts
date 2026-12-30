@@ -1,16 +1,21 @@
 // src/state/profile.svelte.ts — Svelte 5 runes bridge over src/lib/profile.ts.
 
 import {
+  clearRating,
+  enrichProfileEntry,
   getProfile,
   getStats,
+  getWatchedKeys,
   historyRatingFor,
   isPersistenceAvailable,
+  isWatched,
   recordRating,
   removeFromWatchlist,
   resetProfile,
   setAvatar,
   setDisplayName,
   subscribeTasteMemory,
+  toggleWatched,
   toggleWatchlist,
   type LocalProfile,
 } from '../lib/profile';
@@ -59,6 +64,30 @@ function createProfileBridge() {
     ratingFor(item: { id: number; tmdbType: 'movie' | 'tv' }): RatingValue | undefined {
       void version;
       return historyRatingFor(item);
+    },
+    isWatched(item: { id: number; tmdbType: 'movie' | 'tv' }): boolean {
+      void version;
+      return isWatched(item);
+    },
+    get watchedKeys(): Set<string> {
+      void version;
+      return new Set(getWatchedKeys());
+    },
+    toggleWatchedItem(item: CatalogItem): boolean {
+      const added = toggleWatched(item);
+      version += 1;
+      return added;
+    },
+    unrateItem(item: { id: number; tmdbType: 'movie' | 'tv' }): void {
+      clearRating(item);
+      version += 1;
+    },
+    enrichItem(
+      ref: { id: number; tmdbType: 'movie' | 'tv' },
+      meta: { overview?: string; keywords?: string[]; genreIds?: number[]; peopleIds?: number[]; voteCount?: number }
+    ): void {
+      enrichProfileEntry(ref, meta);
+      version += 1;
     },
     rateItem(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
       recordRating(item, rating, source);

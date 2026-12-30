@@ -16,6 +16,7 @@
 //      very first batch is already informed by everything they've told
 //      the app before, not a cold start every time.
 
+import type { RichCatalogItem } from './taste/spec.ts';
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
 import { safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
 import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
@@ -31,6 +32,25 @@ const KEY_V2 = 'cinematch.profile.v2';
 const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
 const KEY_MEMORY = 'cinematch.taste-memory:v1';
 const MAX_HISTORY = 1000; // oldest entries drop off past this — plenty for scoring, bounded for storage
+const MAX_WATCHED = 1500;
+const MAX_OVERVIEW_CHARS = 600;
+const MAX_KEYWORDS = 12;
+const MAX_PEOPLE_IDS = 8;
+
+const sanitizeNumList = (v: unknown, max: number): number[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out = [...new Set(v.filter((x): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0))].slice(0, max);
+  return out.length > 0 ? out : undefined;
+};
+
+const sanitizeStrList = (v: unknown, max: number): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out = [...new Set(v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((s) => s.trim().slice(0, 48)))].slice(0, max);
+  return out.length > 0 ? out : undefined;
+};
+
+const isValidRating = (r: number): r is RatingValue =>
+  Number.isFinite(r) && r >= 0.5 && r <= 5 && Math.abs(Math.round(r * 2) - r * 2) < 1e-6;
 
 /** Where an imported rating came from. Imports without this field predate it and are Letterboxd. */
 export type ImportProvider = 'letterboxd-csv' | 'imdb-csv';
@@ -52,6 +72,7 @@ export interface HistoryEntry {
   /** Exact 0.5-5 rating when it came from an import (rating is its rounded 1-5 form). */
   stars?: number;
   ratedAt: number;
+  watchedAt?: number;
   source: 'calibration' | 'result' | 'search' | 'import';
   /** Imports only: which file format produced this rating. */
   provider?: ImportProvider;
@@ -59,6 +80,32 @@ export interface HistoryEntry {
   rawRating?: number;
   /** …and that source's scale maximum, so an export or audit never has to guess. */
   ratingScaleMax?: 5 | 10;
+  /** Optional bounded semantic metadata for Taste v2/v3 profile catalogs. */
+  genreIds?: number[];
+  overview?: string;
+  keywords?: string[];
+  voteCount?: number;
+  peopleIds?: number[];
+}
+
+export interface WatchedEntry {
+  id: number;
+  tmdbType: 'movie' | 'tv';
+  title: string;
+  year: number;
+  posterPath: string | null;
+  genres: Genre[];
+  vibe: Vibe[];
+  language: string;
+  era: Era;
+  watchedAt: number;
+  voteAverage?: number;
+  popularity?: number;
+  genreIds?: number[];
+  overview?: string;
+  keywords?: string[];
+  voteCount?: number;
+  peopleIds?: number[];
 }
 
 export interface WatchlistEntry {
@@ -83,6 +130,7 @@ export interface LocalProfile {
   lastVisitAt: number;
   history: HistoryEntry[];
   watchlist: WatchlistEntry[];
+  watched?: WatchedEntry[];
   dismissedKeys?: string[];
 }
 
@@ -139,9 +187,17 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
   const id = num(raw.id, -1);
   const rating = num(raw.rating, 0);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType || !Number.isInteger(rating) || rating < 1 || rating > 5) return null;
+  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType || !isValidRating(rating)) return null;
   const list = (v: unknown, allowed: Set<string>) =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
+  const overview = typeof raw.overview === 'string' && raw.overview.trim().length > 0
+    ? raw.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS)
+    : undefined;
+  const genreIds = sanitizeNumList(raw.genreIds, 10);
+  const keywords = sanitizeStrList(raw.keywords, MAX_KEYWORDS);
+  const peopleIds = sanitizeNumList(raw.peopleIds, MAX_PEOPLE_IDS);
+  const voteCount = typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) && raw.voteCount >= 0 ? Math.trunc(raw.voteCount) : undefined;
+  const watchedAt = typeof raw.watchedAt === 'number' && Number.isFinite(raw.watchedAt) ? raw.watchedAt : undefined;
   return {
     id,
     tmdbType,
@@ -157,6 +213,7 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     rating: rating as RatingValue,
     stars: typeof raw.stars === 'number' && raw.stars >= 0.5 && raw.stars <= 5 ? raw.stars : undefined,
     ratedAt: num(raw.ratedAt, Date.now()),
+    ...(watchedAt !== undefined ? { watchedAt } : {}),
     source:
       raw.source === 'calibration'
         ? 'calibration'
@@ -168,6 +225,46 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(voteCount !== undefined ? { voteCount } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
+  };
+}
+
+function sanitizeWatchedEntry(raw: unknown): WatchedEntry | null {
+  if (!isObj(raw)) return null;
+  const id = num(raw.id, -1);
+  const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
+  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
+  const list = (v: unknown, allowed: Set<string>) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && allowed.has(x)) : [];
+  const overview = typeof raw.overview === 'string' && raw.overview.trim().length > 0
+    ? raw.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS)
+    : undefined;
+  const genreIds = sanitizeNumList(raw.genreIds, 10);
+  const keywords = sanitizeStrList(raw.keywords, MAX_KEYWORDS);
+  const peopleIds = sanitizeNumList(raw.peopleIds, MAX_PEOPLE_IDS);
+  const voteCount = typeof raw.voteCount === 'number' && Number.isFinite(raw.voteCount) && raw.voteCount >= 0 ? Math.trunc(raw.voteCount) : undefined;
+  return {
+    id,
+    tmdbType,
+    title: str(raw.title, 'Untitled').slice(0, 200),
+    year: num(raw.year),
+    posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
+    genres: list(raw.genres, GENRE_VALUES) as Genre[],
+    vibe: list(raw.vibe, VIBE_VALUES) as Vibe[],
+    language: str(raw.language, 'en').slice(0, 8),
+    era: (ERA_VALUES.has(str(raw.era)) ? raw.era : 'any') as Era,
+    watchedAt: num(raw.watchedAt, Date.now()),
+    ...(typeof raw.voteAverage === 'number' && Number.isFinite(raw.voteAverage) ? { voteAverage: raw.voteAverage } : {}),
+    ...(typeof raw.popularity === 'number' && Number.isFinite(raw.popularity) ? { popularity: raw.popularity } : {}),
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(voteCount !== undefined ? { voteCount } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
   };
 }
 
@@ -209,6 +306,9 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
   const dismissedKeys = Array.isArray(raw.dismissedKeys)
     ? [...new Set(raw.dismissedKeys.filter((k): k is string => typeof k === 'string' && parseMediaKey(k) !== null))].slice(-500)
     : [];
+  const watched = Array.isArray(raw.watched)
+    ? raw.watched.map(sanitizeWatchedEntry).filter((w): w is WatchedEntry => w !== null)
+    : [];
   return {
     version: 1,
     id: str(raw.id) || base.id,
@@ -219,6 +319,7 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     lastVisitAt: num(raw.lastVisitAt, base.lastVisitAt),
     history: dedupe(history).slice(-MAX_HISTORY),
     watchlist: dedupe(watchlist),
+    ...(watched.length > 0 ? { watched: dedupe(watched).slice(-MAX_WATCHED) } : {}),
     ...(dismissedKeys.length > 0 ? { dismissedKeys } : {}),
   };
 }
@@ -394,10 +495,15 @@ export function setAvatar(color: string, emoji: string | undefined): void {
   writeProfile(p);
 }
 
-/** Replaces this title's rating, appends it as the newest history row and attempts
- * to save. Drops leading history rows beyond the 1,000-entry cap. */
+/** Replaces this title's rating, marks it watched, persists optional rich
+ * semantic metadata for Taste v2/v3, and attempts to save. */
 export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
   const p = getProfile();
+  const now = Date.now();
+  const overview = item.overview ? item.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS) : undefined;
+  const genreIds = sanitizeNumList(item.genreIds, 10);
+  const keywords = sanitizeStrList(item.keywords, MAX_KEYWORDS);
+  const peopleIds = sanitizeNumList(item.peopleIds, MAX_PEOPLE_IDS);
   const entry: HistoryEntry = {
     id: item.id,
     tmdbType: item.tmdbType,
@@ -411,14 +517,156 @@ export function recordRating(item: CatalogItem, rating: RatingValue, source: 'ca
     voteAverage: item.voteAverage,
     popularity: item.popularity,
     rating,
-    ratedAt: Date.now(),
+    stars: rating,
+    ratedAt: now,
+    watchedAt: now,
     source,
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(Number.isFinite(item.voteCount) && item.voteCount > 0 ? { voteCount: Math.trunc(item.voteCount) } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
   };
+  const k = keyOf(item);
   // Replace any earlier verdict on the same title rather than duplicating it.
-  p.history = p.history.filter((h) => keyOf(h) !== keyOf(item));
+  p.history = p.history.filter((h) => keyOf(h) !== k);
   p.history.push(entry);
   if (p.history.length > MAX_HISTORY) p.history = p.history.slice(p.history.length - MAX_HISTORY);
+  // Rating implies the title was watched; keep watched[] synchronized.
+  const watchedList = p.watched ?? [];
+  const nextWatched: WatchedEntry = {
+    id: item.id,
+    tmdbType: item.tmdbType,
+    title: item.title,
+    year: item.year,
+    posterPath: item.posterPath,
+    genres: item.genres,
+    vibe: item.vibe,
+    language: item.language,
+    era: item.era,
+    watchedAt: now,
+    voteAverage: item.voteAverage,
+    popularity: item.popularity,
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(Number.isFinite(item.voteCount) && item.voteCount > 0 ? { voteCount: Math.trunc(item.voteCount) } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
+  };
+  p.watched = [...watchedList.filter((w) => keyOf(w) !== k), nextWatched].slice(-MAX_WATCHED);
   writeProfile(p);
+}
+
+/** Removes an explicit rating for `ref` while leaving optional watched status intact. */
+export function clearRating(ref: TitleRef): void {
+  const p = getProfile();
+  const k = keyOf(ref);
+  const before = p.history.length;
+  p.history = p.history.filter((h) => keyOf(h) !== k);
+  if (p.history.length !== before) writeProfile(p);
+}
+
+/** True when the title is explicitly marked watched OR has a saved rating. */
+export function isWatched(ref: TitleRef): boolean {
+  const k = keyOf(ref);
+  const p = getProfile();
+  if (p.history.some((h) => keyOf(h) === k)) return true;
+  return (p.watched ?? []).some((w) => keyOf(w) === k);
+}
+
+/** Marks a title as watched (without requiring a rating). */
+export function markWatched(item: CatalogItem): void {
+  const p = getProfile();
+  const k = keyOf(item);
+  const overview = item.overview ? item.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS) : undefined;
+  const genreIds = sanitizeNumList(item.genreIds, 10);
+  const keywords = sanitizeStrList(item.keywords, MAX_KEYWORDS);
+  const peopleIds = sanitizeNumList(item.peopleIds, MAX_PEOPLE_IDS);
+  const entry: WatchedEntry = {
+    id: item.id,
+    tmdbType: item.tmdbType,
+    title: item.title,
+    year: item.year,
+    posterPath: item.posterPath,
+    genres: item.genres,
+    vibe: item.vibe,
+    language: item.language,
+    era: item.era,
+    watchedAt: Date.now(),
+    voteAverage: item.voteAverage,
+    popularity: item.popularity,
+    ...(genreIds ? { genreIds } : {}),
+    ...(overview ? { overview } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(Number.isFinite(item.voteCount) && item.voteCount > 0 ? { voteCount: Math.trunc(item.voteCount) } : {}),
+    ...(peopleIds ? { peopleIds } : {}),
+  };
+  p.watched = [...(p.watched ?? []).filter((w) => keyOf(w) !== k), entry].slice(-MAX_WATCHED);
+  writeProfile(p);
+}
+
+export function removeWatched(ref: TitleRef): void {
+  const p = getProfile();
+  const k = keyOf(ref);
+  if (!p.watched || p.watched.length === 0) return;
+  const next = p.watched.filter((w) => keyOf(w) !== k);
+  if (next.length !== p.watched.length) {
+    p.watched = next;
+    writeProfile(p);
+  }
+}
+
+/** Toggles watched membership. Returns the new watched state. */
+export function toggleWatched(item: CatalogItem): boolean {
+  if (isWatched(item)) {
+    removeWatched(item);
+    return false;
+  }
+  markWatched(item);
+  return true;
+}
+
+/** Composite media keys for every watched OR rated title. */
+export function getWatchedKeys(): string[] {
+  const p = getProfile();
+  const keys = new Set<string>();
+  for (const w of p.watched ?? []) keys.add(keyOf(w));
+  for (const h of p.history) keys.add(keyOf(h));
+  return [...keys];
+}
+
+/** Backfills rich TMDB semantic metadata onto an existing history/watched row
+ * without altering `ratedAt` or `watchedAt`. */
+export function enrichProfileEntry(
+  ref: TitleRef,
+  meta: { overview?: string; keywords?: string[]; genreIds?: number[]; peopleIds?: number[]; voteCount?: number }
+): void {
+  const p = getProfile();
+  const k = keyOf(ref);
+  const overview = meta.overview ? meta.overview.replace(/\s+/g, ' ').trim().slice(0, MAX_OVERVIEW_CHARS) : undefined;
+  const keywords = sanitizeStrList(meta.keywords, MAX_KEYWORDS);
+  const genreIds = sanitizeNumList(meta.genreIds, 10);
+  const peopleIds = sanitizeNumList(meta.peopleIds, MAX_PEOPLE_IDS);
+  const voteCount = typeof meta.voteCount === 'number' && Number.isFinite(meta.voteCount) && meta.voteCount >= 0 ? Math.trunc(meta.voteCount) : undefined;
+  let changed = false;
+
+  const h = p.history.find((row) => keyOf(row) === k);
+  if (h) {
+    if (overview && !h.overview) { h.overview = overview; changed = true; }
+    if (keywords && (!h.keywords || h.keywords.length === 0)) { h.keywords = keywords; changed = true; }
+    if (genreIds && (!h.genreIds || h.genreIds.length === 0)) { h.genreIds = genreIds; changed = true; }
+    if (peopleIds && (!h.peopleIds || h.peopleIds.length === 0)) { h.peopleIds = peopleIds; changed = true; }
+    if (voteCount !== undefined && !h.voteCount) { h.voteCount = voteCount; changed = true; }
+  }
+  const w = p.watched?.find((row) => keyOf(row) === k);
+  if (w) {
+    if (overview && !w.overview) { w.overview = overview; changed = true; }
+    if (keywords && (!w.keywords || w.keywords.length === 0)) { w.keywords = keywords; changed = true; }
+    if (genreIds && (!w.genreIds || w.genreIds.length === 0)) { w.genreIds = genreIds; changed = true; }
+    if (peopleIds && (!w.peopleIds || w.peopleIds.length === 0)) { w.peopleIds = peopleIds; changed = true; }
+    if (voteCount !== undefined && !w.voteCount) { w.voteCount = voteCount; changed = true; }
+  }
+  if (changed) writeProfile(p);
 }
 
 /** True when the person rated this title themselves in the app (calibration
@@ -553,9 +801,8 @@ export function historyRatingFor(ref: TitleRef): RatingValue | undefined {
   return getProfile().history.find((h) => keyOf(h) === k)?.rating;
 }
 
-/** Reconstructs a minimal CatalogItem from a history entry — just enough
- * for engine.processResultRating(), which only reads genres/vibe/
- * language/voteAverage/popularity/id off it. */
+/** Reconstructs CatalogItems (with any stored rich semantic metadata) from
+ * profile history so v1, v2, and v3 all learn from rated titles. */
 export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean; ratedAt: number }[] {
   return getProfile().history.map((h) => ({
     rating: h.stars ?? h.rating,
@@ -569,17 +816,52 @@ export function historyAsCatalogItems(): { item: CatalogItem; rating: number; im
       tmdbType: h.tmdbType,
       posterPath: h.posterPath,
       backdropPath: null,
-      genreIds: [],
+      genreIds: h.genreIds ?? [],
       genres: h.genres,
       vibe: h.vibe,
       language: h.language,
       era: h.era,
       voteAverage: h.voteAverage,
-      voteCount: 0,
+      voteCount: h.voteCount ?? 0,
       popularity: h.popularity,
-      overview: '',
+      overview: h.overview ?? '',
+      ...(h.keywords ? { keywords: h.keywords } : {}),
+      ...(h.peopleIds ? { peopleIds: h.peopleIds } : {}),
     },
   }));
+}
+
+/** Deduped RichCatalogItems across history + watched for Taste v2/v3 profile catalogs. */
+export function getProfileCatalogItems(): RichCatalogItem[] {
+  const byKey = new Map<string, RichCatalogItem>();
+  for (const { item } of historyAsCatalogItems()) {
+    byKey.set(keyOf(item), item as unknown as RichCatalogItem);
+  }
+  for (const w of getProfile().watched ?? []) {
+    const k = keyOf(w);
+    if (byKey.has(k)) continue;
+    byKey.set(k, {
+      id: w.id,
+      title: w.title,
+      year: w.year,
+      type: w.tmdbType === 'tv' ? 'series' : 'movie',
+      tmdbType: w.tmdbType,
+      posterPath: w.posterPath,
+      backdropPath: null,
+      genreIds: w.genreIds ?? [],
+      genres: w.genres,
+      vibe: w.vibe,
+      language: w.language,
+      era: w.era,
+      voteAverage: w.voteAverage ?? 6.8,
+      voteCount: w.voteCount ?? 0,
+      popularity: w.popularity ?? 0,
+      overview: w.overview ?? '',
+      ...(w.keywords ? { keywords: w.keywords } : {}),
+      ...(w.peopleIds ? { peopleIds: w.peopleIds } : {}),
+    });
+  }
+  return [...byKey.values()];
 }
 
 export function isInWatchlist(ref: TitleRef): boolean {
@@ -802,6 +1084,11 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
     const have = new Set(cur.watchlist.map((w) => keyOf(w)));
     cur.history = capHistory([...byKey.values()]);
     cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))];
+    const haveWatched = new Set((cur.watched ?? []).map((w) => keyOf(w)));
+    const incomingWatched = (incoming.watched ?? []).filter((w) => !haveWatched.has(keyOf(w)));
+    if (incomingWatched.length > 0) {
+      cur.watched = [...(cur.watched ?? []), ...incomingWatched].slice(-MAX_WATCHED);
+    }
     cur.lastVisitAt = Date.now();
   }
   return writeProfile(cached!);
