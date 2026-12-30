@@ -2,7 +2,8 @@
    density, and the soft-glass surface option. */
 
 :root {
-  /* Minimum interactive size — density never shrinks below this. */
+  /* Touch / coarse-pointer and primary-control floor; dense desktop chips stay
+     36–38px unless expanded via ::after. */
   --hit: 44px;
 }
 
@@ -218,11 +219,31 @@ p {
   background: var(--surface);
 }
 
-/* Touch targets: header icon buttons and stars keep a usable hit area. */
+/* Touch targets: coarse-pointer controls keep at least a 44px hit area. */
 @media (pointer: coarse) {
   .theme-toggle,
-  .header-search-btn {
+  .header-search-btn,
+  .modal-close,
+  .sidebar-collapse-btn {
     min-width: var(--hit);
+    min-height: var(--hit);
+  }
+  .chip-btn,
+  .btn-text,
+  .btn-text-danger,
+  .toast-action,
+  .sfb-chip,
+  .sfb-sort,
+  .sfb-seg,
+  .sfb-genre-chip,
+  .ssf-token,
+  .facet-input,
+  .facet-select,
+  .facet-suggestion-btn,
+  .region-select,
+  .stg-search,
+  .stg-seg-btn,
+  .profile-name-input {
     min-height: var(--hit);
   }
 }

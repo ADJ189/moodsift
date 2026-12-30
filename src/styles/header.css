@@ -169,8 +169,8 @@
 }
 
 .avatar-swatch {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-pill);
   border: 2px solid transparent;
   transition: transform var(--dur-fast) var(--ease-spring);
@@ -185,8 +185,8 @@
 }
 
 .avatar-emoji-choice {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -194,6 +194,20 @@
   border-radius: var(--radius-sm);
   background: var(--bg-1);
   transition: background var(--dur-fast), transform var(--dur-fast) var(--ease-spring);
+}
+
+@media (pointer: coarse) {
+  .avatar-picker-row {
+    gap: 8px;
+  }
+  .avatar-swatch {
+    width: 32px;
+    height: 32px;
+  }
+  .avatar-emoji-choice {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 .avatar-emoji-choice:hover {
@@ -277,7 +291,6 @@
 }
 
 .profile-name-input:focus {
-  outline: none;
   border-color: var(--violet);
 }
 
@@ -348,8 +361,21 @@
 .watchlist-row-remove {
   color: var(--text-muted);
   font-size: 0.75rem;
+  min-width: 32px;
+  min-height: 32px;
   padding: 4px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+}
+
+@media (pointer: coarse) {
+  .watchlist-row-remove {
+    min-width: var(--hit);
+    min-height: var(--hit);
+  }
 }
 
 .watchlist-row-remove svg {

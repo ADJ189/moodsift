@@ -249,9 +249,8 @@
 
 @media (pointer: coarse) {
   .result-quick-btn {
-    width: 44px;
-    height: 44px;
-    height: 40px;
+    width: var(--hit);
+    height: var(--hit);
   }
 }
 
@@ -443,8 +442,8 @@
 
 @media (pointer: coarse) {
   :root[data-card-type='compact'] .result-actions .watchlist-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--hit);
+    height: var(--hit);
   }
 }
 

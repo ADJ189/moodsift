@@ -757,15 +757,16 @@
 /* Touch targets: 44px minimum for the small controls. */
 @media (pointer: coarse) {
   .star {
+    position: relative;
     min-width: 28px;
-    min-height: 36px;
+    min-height: var(--hit);
   }
   .modal-card .star {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: var(--hit);
+    min-height: var(--hit);
   }
   .watchlist-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--hit);
+    height: var(--hit);
   }
 }

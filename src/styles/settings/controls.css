@@ -94,9 +94,11 @@
   flex-shrink: 0;
 }
 
-.stg-switch:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
+/* Vertical expansion reaches 44px height while preserving the compact switch pill. */
+.stg-switch::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
 }
 
 .stg-switch.on {
@@ -144,11 +146,6 @@
   border-color: var(--border-strong);
 }
 
-.stg-seg-btn:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-
 .stg-seg-btn.active {
   background: var(--violet);
   border-color: var(--violet);
@@ -194,12 +191,6 @@
   border-color: var(--border-strong);
 }
 
-.stg-swatch-card:focus-visible,
-.stg-option-card:focus-visible {
-  outline: 2px solid var(--violet);
-  outline-offset: 2px;
-}
-
 .stg-swatch-card.active,
 .stg-option-card.active {
   border-color: var(--violet);
@@ -217,6 +208,12 @@
   height: 14px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+@media (pointer: coarse) {
+  .stg-slider {
+    min-height: var(--hit);
+  }
 }
 
 @media (max-width: 640px) {

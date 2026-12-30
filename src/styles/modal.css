@@ -62,6 +62,13 @@
   transition: transform var(--dur-fast) var(--ease-spring), background var(--dur-fast);
 }
 
+/* Invisible expansion reaches 44×44px without enlarging the visual circle. */
+.modal-close::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
 .modal-close svg {
   width: 15px;
   height: 15px;
