@@ -14,15 +14,12 @@ const REQUEST_TIMEOUT_MS = 9_000;
 export interface TmdbProxyEnv extends CorsEnv {
   TMDB_TOKEN?: string;
   TMDB_KEY?: string;
-  /** Legacy runtime secret names supported if migrated from Build variables. */
-  VITE_TMDB_TOKEN?: string;
-  VITE_TMDB_KEY?: string;
 }
 
 export function resolveTmdbAuth(env: TmdbProxyEnv): { token: string; apiKey: string } {
   return {
-    token: env.TMDB_TOKEN?.trim() || env.VITE_TMDB_TOKEN?.trim() || '',
-    apiKey: env.TMDB_KEY?.trim() || env.VITE_TMDB_KEY?.trim() || '',
+    token: env.TMDB_TOKEN?.trim() || '',
+    apiKey: env.TMDB_KEY?.trim() || '',
   };
 }
 
