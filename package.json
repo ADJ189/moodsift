@@ -38,6 +38,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@huggingface/transformers": "4.4.0",
     "@playwright/test": "1.66.1",
     "@sentry/bundler-plugins": "^11.30.0",
     "@sveltejs/ts-content-mapper": "^0.2.2",
@@ -54,20 +55,20 @@
     "sharp": "0.35.6"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "6.0.2",
-    "@fontsource-variable/dm-sans": "6.0.1",
-    "@fontsource-variable/fraunces": "6.0.2",
-    "@fontsource-variable/geist": "^6.0.1",
-    "@fontsource-variable/geist-mono": "^6.0.1",
-    "@fontsource-variable/inter": "6.0.1",
+    "@fontsource-variable/bricolage-grotesque": "6.0.3",
+    "@fontsource-variable/dm-sans": "6.0.2",
+    "@fontsource-variable/fraunces": "6.0.3",
+    "@fontsource-variable/geist": "^6.0.2",
+    "@fontsource-variable/geist-mono": "^6.0.2",
+    "@fontsource-variable/inter": "6.0.2",
     "@fontsource-variable/manrope": "6.0.0",
-    "@fontsource-variable/plus-jakarta-sans": "6.0.1",
-    "@fontsource-variable/sora": "6.0.1",
-    "@fontsource-variable/space-grotesk": "6.0.1",
-    "@fontsource/ibm-plex-mono": "6.0.1",
-    "@fontsource/ibm-plex-sans": "6.0.1",
-    "@fontsource/instrument-serif": "^6.0.0",
+    "@fontsource-variable/plus-jakarta-sans": "6.0.2",
+    "@fontsource-variable/sora": "6.0.2",
+    "@fontsource-variable/space-grotesk": "6.0.2",
+    "@fontsource/ibm-plex-mono": "6.0.2",
+    "@fontsource/ibm-plex-sans": "6.0.2",
+    "@fontsource/instrument-serif": "^6.0.1",
     "@sentry/svelte": "^11.30.0",
-    "svelte": "^5.63.1"
+    "svelte": "^5.64.0"
   }
 }

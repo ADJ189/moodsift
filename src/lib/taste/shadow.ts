@@ -8,7 +8,7 @@
 import { RecommendationEngine } from '../engine.ts';
 import { keyOf } from '../media-key.ts';
 import type { CatalogItem, QuizAnswers, ScoredItem } from '../types.ts';
-import { evaluateHoldout, evaluateHoldoutWith } from './eval.ts';
+import { evaluateHoldout, evaluateHoldoutWith, type HoldoutSplitStrategy } from './eval.ts';
 import { rankCandidatesV2 } from './reference-v2.ts';
 import type { HoldoutMetrics, RatingSignal, RichCatalogItem, ScoredV2Item, TasteUserContext } from './spec.ts';
 
@@ -54,7 +54,8 @@ export function evaluateV1Holdout(
   ratings: readonly RatingSignal[],
   baseQuiz: QuizAnswers,
   k = 10,
-  profileCatalog?: readonly RichCatalogItem[]
+  profileCatalog?: readonly RichCatalogItem[],
+  strategy: HoldoutSplitStrategy = 'stride'
 ): HoldoutMetrics {
   const fullPool = mergeCatalogs(catalog, profileCatalog);
   const catalogByKey = new Map<string, CatalogItem>();
@@ -62,18 +63,23 @@ export function evaluateV1Holdout(
     catalogByKey.set(keyOf(item), item);
   }
 
-  return evaluateHoldoutWith(ratings, k, (train) => {
-    const eng = new RecommendationEngine();
-    eng.processQuiz({ ...baseQuiz, era: 'any' });
-    for (const r of train) {
-      const cat = catalogByKey.get(r.key);
-      if (cat) eng.processResultRating(cat, r.value, r.source && r.source !== 'in-app' ? 0.7 : 1);
-    }
-    return eng.getResults([...fullPool], {}).map((item) => ({
-      key: keyOf(item),
-      matchPct: item.matchPct,
-    }));
-  });
+  return evaluateHoldoutWith(
+    ratings,
+    k,
+    (train) => {
+      const eng = new RecommendationEngine();
+      eng.processQuiz({ ...baseQuiz, era: 'any' });
+      for (const r of train) {
+        const cat = catalogByKey.get(r.key);
+        if (cat) eng.processResultRating(cat, r.value, r.source && r.source !== 'in-app' ? 0.7 : 1);
+      }
+      return eng.getResults([...fullPool], {}).map((item) => ({
+        key: keyOf(item),
+        matchPct: item.matchPct,
+      }));
+    },
+    strategy
+  );
 }
 
 /** Converts a ScoredV2Item into ScoredItem so UI shelves remain unified. */

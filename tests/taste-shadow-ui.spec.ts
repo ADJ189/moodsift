@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { completeQuiz, mockTmdb, openSettings, toResults } from './fixtures';
+import {
+  AI_MODE_KEY,
+  PROFILE_STORAGE_KEY,
+  aiModeRecord,
+  buildSeededProfile,
+  profileRecord,
+} from './taste-catalog';
 
 test('Watched toggle, half-star rating, and Settings batch logger persist cleanly', async ({ page }) => {
   await mockTmdb(page);
@@ -74,6 +81,32 @@ test('Lightweight mode performs zero /models/ requests and shows no download ban
   await page.addInitScript(() => {
     window.localStorage.setItem('cinematch-local-ai:v1', JSON.stringify({ version: 1, mode: 'lightweight' }));
   });
+
+  await page.goto('/');
+  await completeQuiz(page);
+  await toResults(page);
+  await expect(page.locator('.result-card').first()).toBeVisible();
+  await expect(page.locator('[data-taste-banner]')).toHaveCount(0);
+  expect(modelRequests).toHaveLength(0);
+});
+
+test('Seeded lightweight mode performs zero /models/ requests and shows no download banner', async ({ page }) => {
+  const modelRequests: string[] = [];
+  await mockTmdb(page);
+  await page.route('**/models/**', async (route) => {
+    modelRequests.push(route.request().url());
+    await route.fulfill({ status: 404, body: 'blocked' });
+  });
+
+  const seeded = profileRecord(buildSeededProfile({ persona: 'genre-loyal' }));
+  const modeVal = aiModeRecord('lightweight');
+  await page.addInitScript(
+    ({ profileKey, profileValue, aiKey, aiValue }) => {
+      window.localStorage.setItem(profileKey, profileValue);
+      window.localStorage.setItem(aiKey, aiValue);
+    },
+    { profileKey: PROFILE_STORAGE_KEY, profileValue: seeded, aiKey: AI_MODE_KEY, aiValue: modeVal }
+  );
 
   await page.goto('/');
   await completeQuiz(page);

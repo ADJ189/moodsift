@@ -1,0 +1,1521 @@
+{
+  "format": "moodsift-taste-ratings-fixture",
+  "formatVersion": 1,
+  "synthetic": true,
+  "note": "Synthetic persona ratings for harness tests only; never real accuracy evidence.",
+  "generatedAt": "2026-12-30T00:00:00.000Z",
+  "ratings": [
+    {
+      "key": "tv:1",
+      "value": 2.5,
+      "timestampMs": 1792800000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:6",
+      "value": 4.5,
+      "timestampMs": 1794700800000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:10",
+      "value": 5,
+      "timestampMs": 1795564800000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:13",
+      "value": 3.5,
+      "timestampMs": 1776384000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:17",
+      "value": 4.5,
+      "timestampMs": 1768348800000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:19",
+      "value": 1.5,
+      "timestampMs": 1770854400000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:22",
+      "value": 4,
+      "timestampMs": 1782259200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:27",
+      "value": 3,
+      "timestampMs": 1795737600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:30",
+      "value": 3,
+      "timestampMs": 1786147200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:33",
+      "value": 2.5,
+      "timestampMs": 1774569600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:37",
+      "value": 2.5,
+      "timestampMs": 1797120000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:39",
+      "value": 3.5,
+      "timestampMs": 1788393600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:43",
+      "value": 3,
+      "timestampMs": 1788998400000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:46",
+      "value": 5,
+      "timestampMs": 1794873600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:51",
+      "value": 5,
+      "timestampMs": 1773360000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:55",
+      "value": 4,
+      "timestampMs": 1774396800000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:58",
+      "value": 5,
+      "timestampMs": 1781827200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:62",
+      "value": 4.5,
+      "timestampMs": 1767571200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:64",
+      "value": 3.5,
+      "timestampMs": 1792886400000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:68",
+      "value": 3.5,
+      "timestampMs": 1780963200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:71",
+      "value": 1,
+      "timestampMs": 1780790400000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:74",
+      "value": 3.5,
+      "timestampMs": 1787011200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:79",
+      "value": 4,
+      "timestampMs": 1771977600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:82",
+      "value": 4,
+      "timestampMs": 1786233600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:86",
+      "value": 3.5,
+      "timestampMs": 1777766400000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:88",
+      "value": 1,
+      "timestampMs": 1782345600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:92",
+      "value": 2,
+      "timestampMs": 1792800000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:97",
+      "value": 4.5,
+      "timestampMs": 1791763200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:100",
+      "value": 3,
+      "timestampMs": 1779667200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:104",
+      "value": 5,
+      "timestampMs": 1775174400000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:106",
+      "value": 4,
+      "timestampMs": 1772064000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:110",
+      "value": 2.5,
+      "timestampMs": 1768089600000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:113",
+      "value": 5,
+      "timestampMs": 1796256000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "tv:118",
+      "value": 2.5,
+      "timestampMs": 1788048000000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:120",
+      "value": 4,
+      "timestampMs": 1776988800000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:5",
+      "value": 3,
+      "timestampMs": 1793923200000,
+      "source": "in-app",
+      "persona": "genre-loyal"
+    },
+    {
+      "key": "movie:21",
+      "value": 4.5,
+      "timestampMs": 1770249600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:24",
+      "value": 4.5,
+      "timestampMs": 1788393600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:28",
+      "value": 3,
+      "timestampMs": 1791072000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:30",
+      "value": 4,
+      "timestampMs": 1775001600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:33",
+      "value": 4,
+      "timestampMs": 1775174400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:37",
+      "value": 4,
+      "timestampMs": 1773360000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:41",
+      "value": 4,
+      "timestampMs": 1767916800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:45",
+      "value": 5,
+      "timestampMs": 1787875200000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:49",
+      "value": 2.5,
+      "timestampMs": 1793059200000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:51",
+      "value": 3,
+      "timestampMs": 1776902400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:56",
+      "value": 3.5,
+      "timestampMs": 1797379200000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:59",
+      "value": 3,
+      "timestampMs": 1794268800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:62",
+      "value": 3,
+      "timestampMs": 1785196800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:66",
+      "value": 4.5,
+      "timestampMs": 1795651200000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:70",
+      "value": 5,
+      "timestampMs": 1787270400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:73",
+      "value": 1.5,
+      "timestampMs": 1787788800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:77",
+      "value": 4,
+      "timestampMs": 1768694400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:81",
+      "value": 1.5,
+      "timestampMs": 1782000000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:82",
+      "value": 4,
+      "timestampMs": 1767657600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:86",
+      "value": 4,
+      "timestampMs": 1772841600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:90",
+      "value": 3.5,
+      "timestampMs": 1788134400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:93",
+      "value": 2.5,
+      "timestampMs": 1795305600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:97",
+      "value": 4,
+      "timestampMs": 1768089600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:101",
+      "value": 4,
+      "timestampMs": 1776038400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:105",
+      "value": 2,
+      "timestampMs": 1773187200000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:108",
+      "value": 4.5,
+      "timestampMs": 1784505600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:112",
+      "value": 4,
+      "timestampMs": 1788652800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:114",
+      "value": 3.5,
+      "timestampMs": 1794960000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:118",
+      "value": 5,
+      "timestampMs": 1768694400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:3",
+      "value": 3.5,
+      "timestampMs": 1795305600000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:6",
+      "value": 3,
+      "timestampMs": 1781136000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:9",
+      "value": 3,
+      "timestampMs": 1786492800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:12",
+      "value": 4,
+      "timestampMs": 1783036800000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:17",
+      "value": 3,
+      "timestampMs": 1788134400000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:20",
+      "value": 1.5,
+      "timestampMs": 1779840000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "movie:22",
+      "value": 2,
+      "timestampMs": 1785456000000,
+      "source": "in-app",
+      "persona": "eclectic"
+    },
+    {
+      "key": "tv:38",
+      "value": 4.5,
+      "timestampMs": 1797552000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:41",
+      "value": 5,
+      "timestampMs": 1776211200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:45",
+      "value": 2.5,
+      "timestampMs": 1789430400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:50",
+      "value": 4,
+      "timestampMs": 1769299200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:54",
+      "value": 4,
+      "timestampMs": 1781395200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:57",
+      "value": 2.5,
+      "timestampMs": 1791590400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:59",
+      "value": 2.5,
+      "timestampMs": 1791504000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:64",
+      "value": 3.5,
+      "timestampMs": 1788220800000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:66",
+      "value": 2,
+      "timestampMs": 1784678400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:69",
+      "value": 3,
+      "timestampMs": 1797638400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:75",
+      "value": 4,
+      "timestampMs": 1788998400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:77",
+      "value": 3,
+      "timestampMs": 1795046400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:82",
+      "value": 4.5,
+      "timestampMs": 1796515200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:83",
+      "value": 4,
+      "timestampMs": 1787356800000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:87",
+      "value": 2.5,
+      "timestampMs": 1782086400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:92",
+      "value": 2.5,
+      "timestampMs": 1768867200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:94",
+      "value": 4.5,
+      "timestampMs": 1768003200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:98",
+      "value": 2.5,
+      "timestampMs": 1790985600000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:103",
+      "value": 4,
+      "timestampMs": 1775952000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:106",
+      "value": 4.5,
+      "timestampMs": 1791072000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:108",
+      "value": 4,
+      "timestampMs": 1768953600000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:112",
+      "value": 4.5,
+      "timestampMs": 1791072000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:115",
+      "value": 4.5,
+      "timestampMs": 1771200000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:118",
+      "value": 4.5,
+      "timestampMs": 1794700800000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:3",
+      "value": 2,
+      "timestampMs": 1778544000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:6",
+      "value": 3.5,
+      "timestampMs": 1774396800000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:10",
+      "value": 4,
+      "timestampMs": 1787184000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:13",
+      "value": 5,
+      "timestampMs": 1787443200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:16",
+      "value": 4.5,
+      "timestampMs": 1776211200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:21",
+      "value": 2.5,
+      "timestampMs": 1780012800000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:24",
+      "value": 2.5,
+      "timestampMs": 1786406400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:26",
+      "value": 5,
+      "timestampMs": 1770422400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:30",
+      "value": 4.5,
+      "timestampMs": 1767657600000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:34",
+      "value": 4,
+      "timestampMs": 1787702400000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:38",
+      "value": 3,
+      "timestampMs": 1782000000000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "movie:42",
+      "value": 4.5,
+      "timestampMs": 1775347200000,
+      "source": "in-app",
+      "persona": "era-bound"
+    },
+    {
+      "key": "tv:58",
+      "value": 3.5,
+      "timestampMs": 1796688000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:60",
+      "value": 3,
+      "timestampMs": 1797033600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:65",
+      "value": 3,
+      "timestampMs": 1791590400000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:67",
+      "value": 5,
+      "timestampMs": 1778371200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:70",
+      "value": 2,
+      "timestampMs": 1768348800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:76",
+      "value": 3,
+      "timestampMs": 1783296000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:77",
+      "value": 2,
+      "timestampMs": 1795046400000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:82",
+      "value": 3.5,
+      "timestampMs": 1773792000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:86",
+      "value": 4,
+      "timestampMs": 1793145600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:89",
+      "value": 1,
+      "timestampMs": 1779235200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:93",
+      "value": 4,
+      "timestampMs": 1781654400000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:96",
+      "value": 4.5,
+      "timestampMs": 1790985600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:100",
+      "value": 4,
+      "timestampMs": 1769731200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:103",
+      "value": 1,
+      "timestampMs": 1777939200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:107",
+      "value": 3.5,
+      "timestampMs": 1769299200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:109",
+      "value": 1.5,
+      "timestampMs": 1777852800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:113",
+      "value": 4,
+      "timestampMs": 1794268800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:116",
+      "value": 4.5,
+      "timestampMs": 1774396800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:120",
+      "value": 3.5,
+      "timestampMs": 1767484800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:3",
+      "value": 4.5,
+      "timestampMs": 1797897600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:8",
+      "value": 1,
+      "timestampMs": 1797552000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:10",
+      "value": 3,
+      "timestampMs": 1786924800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:15",
+      "value": 1,
+      "timestampMs": 1792886400000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:19",
+      "value": 1.5,
+      "timestampMs": 1773619200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:21",
+      "value": 1,
+      "timestampMs": 1782691200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:25",
+      "value": 2,
+      "timestampMs": 1775347200000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:27",
+      "value": 3,
+      "timestampMs": 1777248000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:32",
+      "value": 4.5,
+      "timestampMs": 1783641600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:36",
+      "value": 1,
+      "timestampMs": 1788825600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:39",
+      "value": 4,
+      "timestampMs": 1797984000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:43",
+      "value": 1.5,
+      "timestampMs": 1784332800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:46",
+      "value": 3,
+      "timestampMs": 1778630400000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:48",
+      "value": 4,
+      "timestampMs": 1784160000000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:52",
+      "value": 3.5,
+      "timestampMs": 1786406400000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:56",
+      "value": 4,
+      "timestampMs": 1776124800000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "movie:61",
+      "value": 4,
+      "timestampMs": 1795737600000,
+      "source": "in-app",
+      "persona": "family-safe"
+    },
+    {
+      "key": "tv:76",
+      "value": 3,
+      "timestampMs": 1782086400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:78",
+      "value": 4,
+      "timestampMs": 1775952000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:82",
+      "value": 2.5,
+      "timestampMs": 1767657600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:87",
+      "value": 3,
+      "timestampMs": 1779408000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:89",
+      "value": 2.5,
+      "timestampMs": 1789776000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:93",
+      "value": 4,
+      "timestampMs": 1769126400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:98",
+      "value": 5,
+      "timestampMs": 1795478400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:100",
+      "value": 3,
+      "timestampMs": 1778716800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:104",
+      "value": 5,
+      "timestampMs": 1795824000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:108",
+      "value": 3.5,
+      "timestampMs": 1794873600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:112",
+      "value": 1.5,
+      "timestampMs": 1787097600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:113",
+      "value": 2.5,
+      "timestampMs": 1775865600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:117",
+      "value": 4,
+      "timestampMs": 1796083200000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:2",
+      "value": 4,
+      "timestampMs": 1788998400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:6",
+      "value": 4,
+      "timestampMs": 1781568000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:9",
+      "value": 3.5,
+      "timestampMs": 1769212800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:12",
+      "value": 4.5,
+      "timestampMs": 1777507200000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:15",
+      "value": 4,
+      "timestampMs": 1785196800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:20",
+      "value": 4.5,
+      "timestampMs": 1783123200000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:23",
+      "value": 1.5,
+      "timestampMs": 1771286400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:26",
+      "value": 2.5,
+      "timestampMs": 1793145600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:30",
+      "value": 5,
+      "timestampMs": 1773014400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:34",
+      "value": 2.5,
+      "timestampMs": 1795132800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:36",
+      "value": 4,
+      "timestampMs": 1789689600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:40",
+      "value": 4,
+      "timestampMs": 1775865600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:43",
+      "value": 1.5,
+      "timestampMs": 1779408000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:48",
+      "value": 3,
+      "timestampMs": 1788825600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:51",
+      "value": 4.5,
+      "timestampMs": 1783814400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:53",
+      "value": 2,
+      "timestampMs": 1795132800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:58",
+      "value": 3,
+      "timestampMs": 1782432000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:60",
+      "value": 3.5,
+      "timestampMs": 1797292800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:64",
+      "value": 3.5,
+      "timestampMs": 1771113600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:67",
+      "value": 1.5,
+      "timestampMs": 1775865600000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:71",
+      "value": 1.5,
+      "timestampMs": 1787356800000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:75",
+      "value": 4,
+      "timestampMs": 1767398400000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "movie:79",
+      "value": 2,
+      "timestampMs": 1794096000000,
+      "source": "in-app",
+      "persona": "recency-shift"
+    },
+    {
+      "key": "tv:93",
+      "value": 2,
+      "timestampMs": 1768608000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:98",
+      "value": 3,
+      "timestampMs": 1769040000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:102",
+      "value": 4.5,
+      "timestampMs": 1768694400000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:105",
+      "value": 2,
+      "timestampMs": 1795132800000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:108",
+      "value": 4.5,
+      "timestampMs": 1774224000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:111",
+      "value": 2.5,
+      "timestampMs": 1770249600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:116",
+      "value": 2,
+      "timestampMs": 1774742400000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:119",
+      "value": 3,
+      "timestampMs": 1793577600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:3",
+      "value": 2.5,
+      "timestampMs": 1778457600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:5",
+      "value": 2.5,
+      "timestampMs": 1784937600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:8",
+      "value": 1.5,
+      "timestampMs": 1782086400000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:13",
+      "value": 3,
+      "timestampMs": 1772409600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:16",
+      "value": 3,
+      "timestampMs": 1798416000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:20",
+      "value": 2,
+      "timestampMs": 1792454400000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:22",
+      "value": 1.5,
+      "timestampMs": 1788393600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:27",
+      "value": 4.5,
+      "timestampMs": 1776124800000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:31",
+      "value": 4.5,
+      "timestampMs": 1790812800000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:33",
+      "value": 5,
+      "timestampMs": 1782000000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:38",
+      "value": 3,
+      "timestampMs": 1797984000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:42",
+      "value": 5,
+      "timestampMs": 1784851200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:44",
+      "value": 2.5,
+      "timestampMs": 1773187200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:47",
+      "value": 2.5,
+      "timestampMs": 1768176000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:52",
+      "value": 2.5,
+      "timestampMs": 1778544000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:56",
+      "value": 1,
+      "timestampMs": 1789948800000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:58",
+      "value": 4.5,
+      "timestampMs": 1792281600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:63",
+      "value": 2,
+      "timestampMs": 1772755200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:66",
+      "value": 5,
+      "timestampMs": 1792022400000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:69",
+      "value": 2,
+      "timestampMs": 1774224000000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:72",
+      "value": 2.5,
+      "timestampMs": 1776297600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:76",
+      "value": 5,
+      "timestampMs": 1771891200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:80",
+      "value": 5,
+      "timestampMs": 1780185600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:83",
+      "value": 5,
+      "timestampMs": 1794355200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:87",
+      "value": 3,
+      "timestampMs": 1788739200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:89",
+      "value": 3,
+      "timestampMs": 1790467200000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "tv:94",
+      "value": 2,
+      "timestampMs": 1789689600000,
+      "source": "in-app",
+      "persona": "polarized"
+    },
+    {
+      "key": "movie:98",
+      "value": 2,
+      "timestampMs": 1780272000000,
+      "source": "in-app",
+      "persona": "polarized"
+    }
+  ]
+}

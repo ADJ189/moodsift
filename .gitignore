@@ -12,3 +12,8 @@ test-results/
 playwright-report/
 tests/**/*-snapshots/
 crates/target/
+# Taste v3 local/private evaluation data — never commit
+data-private/
+*.ratings.csv
+taste-vectors*.json
+.cache/taste/

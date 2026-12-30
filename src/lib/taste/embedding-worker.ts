@@ -20,7 +20,7 @@ import {
 import { resolveBrowserProfile } from '../browser-profile.ts';
 import { EMBEDDING_MODEL } from './embeddings.ts';
 
-const TRANSFORMERS_VERSION = '4.3.1';
+const TRANSFORMERS_VERSION = '4.4.0';
 const JS_CDN_SOURCES = [
   `https://esm.sh/@huggingface/transformers@${TRANSFORMERS_VERSION}`,
   `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TRANSFORMERS_VERSION}/+esm`,
@@ -85,7 +85,11 @@ function isRuntimeModule(mod: unknown): mod is RuntimeModule {
   return typeof rec.pipeline === 'function' && typeof rec.env === 'object' && rec.env !== null;
 }
 
-let extractorPromise: Promise<{ pipe: ExtractorPipeline; backend: 'webgpu' | 'wasm'; shaderF16: boolean } | null> | null = null;
+type ExtractorResult =
+  | { ok: true; pipe: ExtractorPipeline; backend: 'webgpu' | 'wasm'; shaderF16: boolean }
+  | { ok: false; error: 'integrity-failed' | 'embedder-unavailable'; backend: 'webgpu' | 'wasm' | null; shaderF16: boolean };
+
+let extractorPromise: Promise<ExtractorResult> | null = null;
 
 async function probeWebGpu(): Promise<{ available: boolean; shaderF16: boolean }> {
   try {
@@ -125,14 +129,28 @@ async function importRuntime(): Promise<RuntimeModule> {
   throw new Error('runtime-import-failed');
 }
 
+async function discardFromModelCaches(storage: CacheStorage | undefined, url: string): Promise<void> {
+  if (!storage) return;
+  try {
+    const names = await storage.keys();
+    for (const name of names) {
+      if (!name.includes('transformers')) continue;
+      const cache = await storage.open(name);
+      await cache.delete(url);
+    }
+  } catch {
+    // best effort
+  }
+}
+
 async function getExtractor(
   origin: string,
   crossOriginIsolated: boolean,
   caches: CacheStorage | undefined,
   onStatus?: (state: 'downloading' | 'ready' | 'fallback', backend: 'webgpu' | 'wasm' | null, shaderF16: boolean) => void
-): Promise<{ pipe: ExtractorPipeline; backend: 'webgpu' | 'wasm'; shaderF16: boolean } | null> {
+): Promise<ExtractorResult> {
   if (!extractorPromise) {
-    extractorPromise = (async () => {
+    extractorPromise = (async (): Promise<ExtractorResult> => {
       const modelHost = `${origin}/models/`;
       const mod = await importRuntime();
       const cand = {
@@ -142,7 +160,7 @@ async function getExtractor(
         revision: EMBEDDING_MODEL.revision,
       };
       const entry = manifestFor(cand, manifest as ManifestFileShape);
-      if (!entry) return null;
+      if (!entry) return { ok: false, error: 'embedder-unavailable', backend: null, shaderF16: false };
 
       const tracker = createIntegrityTracker({
         repo: EMBEDDING_MODEL.repo,
@@ -150,8 +168,22 @@ async function getExtractor(
         entry,
         baseFetch: (input, init) => fetch(input, init),
         store: cacheStore(caches),
+        discardCached: (url) => discardFromModelCaches(caches, url),
         remoteHost: modelHost,
       });
+
+      if (caches) {
+        try {
+          const names = await caches.keys();
+          for (const name of names) {
+            if (!name.includes('transformers')) continue;
+            const cache = await caches.open(name);
+            await tracker.preflight(cache, { purgeUnrecorded: false });
+          }
+        } catch {
+          // Best-effort preflight; streaming verification still enforces integrity.
+        }
+      }
 
       mod.env.allowLocalModels = false;
       mod.env.allowRemoteModels = true;
@@ -184,26 +216,36 @@ async function getExtractor(
           activeBackend = device;
           break;
         } catch {
+          if (tracker.hasMismatch()) {
+            return { ok: false, error: 'integrity-failed', backend: device, shaderF16: false };
+          }
           if (device === 'webgpu') {
             onStatus?.('fallback', 'wasm', false);
           }
         }
       }
 
-      if (!pipe) return null;
+      if (!pipe) {
+        return {
+          ok: false,
+          error: tracker.hasMismatch() ? 'integrity-failed' : 'embedder-unavailable',
+          backend: null,
+          shaderF16: false,
+        };
+      }
 
       const report = await tracker.finalize();
       if (report.state === 'failed') {
         await pipe.dispose?.();
-        return null;
+        return { ok: false, error: 'integrity-failed', backend: activeBackend, shaderF16: false };
       }
       const shaderF16 = activeBackend === 'webgpu' && gpuInfo.shaderF16;
       onStatus?.('ready', activeBackend, shaderF16);
-      return { pipe, backend: activeBackend, shaderF16 };
-    })().catch(() => null);
+      return { ok: true, pipe, backend: activeBackend, shaderF16 };
+    })().catch((): ExtractorResult => ({ ok: false, error: 'embedder-unavailable', backend: null, shaderF16: false }));
   }
   const resolved = await extractorPromise;
-  if (!resolved) extractorPromise = null;
+  if (!resolved.ok) extractorPromise = null;
   return resolved;
 }
 
@@ -240,8 +282,8 @@ if (
       const loaded = await getExtractor(origin, isolated, workerScope.caches, (state, backend, shaderF16) => {
         workerScope.postMessage({ id: msg.id, kind: 'status', state, backend, shaderF16 });
       });
-      if (!loaded) {
-        workerScope.postMessage({ id: msg.id, ok: false, error: 'embedder-unavailable', backend: null, shaderF16: false });
+      if (!loaded.ok) {
+        workerScope.postMessage({ id: msg.id, ok: false, error: loaded.error, backend: loaded.backend, shaderF16: loaded.shaderF16 });
         return;
       }
       const out = await loaded.pipe(texts, { pooling: 'mean', normalize: true });

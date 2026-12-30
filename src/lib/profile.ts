@@ -16,7 +16,7 @@
 //      very first batch is already informed by everything they've told
 //      the app before, not a cold start every time.
 
-import type { RichCatalogItem } from './taste/spec.ts';
+import { EXPANDED_GENRES, type RichCatalogItem } from './taste/spec.ts';
 import type { CatalogItem, Era, Genre, RatingValue, Vibe } from './types';
 import { listKeysWithPrefix, safeGet, safeRemove, safeSet, storageAccessible } from './storage.ts';
 import { decodeProfileRecord, encodeProfileRecord } from './profile-codec.ts';
@@ -175,7 +175,7 @@ function freshProfile(): LocalProfile {
   };
 }
 
-const GENRE_VALUES = new Set(['thriller', 'comedy', 'drama', 'scifi', 'horror', 'adventure', 'anime', 'cartoon', 'sitcom']);
+const GENRE_VALUES = new Set<string>(EXPANDED_GENRES);
 const ERA_VALUES = new Set(['classic', 'mid', 'recent', 'any']);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

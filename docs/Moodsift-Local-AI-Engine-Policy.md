@@ -92,7 +92,7 @@ Security rules:
 - `GET` and `HEAD` (plus `Range`) only; client credentials, cookies, and query strings are never forwarded.
 - Manual redirect validation (max 5 hops), HTTPS only on `huggingface.co`, `*.huggingface.co`, or `*.hf.co`, no credentials, no non-443 ports.
 - Streamed response bodies, `206` / `416` preserved, upstream cookies/CORS headers stripped.
-- `pinModelRequestUrl()` in `src/lib/ai-integrity.ts` rewrites Transformers.js 4.3.1's `resolve/main/...` discovery requests to the active candidate's exact 40-char pinned SHA before fetching.
+- `pinModelRequestUrl()` in `src/lib/ai-integrity.ts` rewrites any Transformers.js 4.x `resolve/main/...` discovery requests to the active candidate's exact 40-char pinned SHA before fetching (defense-in-depth).
 
 ## Hybrid compute: `ort-web` vs. Rust WASM
 

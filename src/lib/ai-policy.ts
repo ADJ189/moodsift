@@ -180,8 +180,9 @@ export function buildMessages(item: ExplainInput, quizSummary: string, family?: 
     .map((r) => cleanField(r, MAX_REASON_CHARS))
     .filter(Boolean);
   const year = Number.isFinite(item.year) ? Math.trunc(item.year) : 0;
-  // Qwen3 defaults to <think> reasoning mode; transformers.js 4.3.1 does not
-  // forward enable_thinking directly, so append Qwen3's documented soft switch.
+  // Qwen3 defaults to <think> reasoning mode; keep Qwen3's documented soft
+  // switch as defense-in-depth (even on transformers.js 4.4.0+) so generation
+  // stays concise without relying on response_template parsing.
   const noThinkSuffix = family === 'qwen3-0.6b' ? ' /no_think' : '';
   return [
     {

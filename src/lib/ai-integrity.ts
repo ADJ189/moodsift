@@ -13,10 +13,11 @@
 // construction fails, and nothing is stored in the browser cache for that
 // file (a failed `cache.put` stores nothing).
 //
-// Revision pinning: Transformers.js 4.3.1 does not thread `revision` through
-// its file-discovery helpers (`get_pipeline_files` -> `get_config` /
-// `get_tokenizer_files`, and the progress metadata calls). Those requests fall
-// back to `resolve/main/...` even when `pipeline(..., { revision })` was given.
+// Revision pinning: Transformers.js 4.x discovery helpers (`get_pipeline_files`
+// -> `get_config` / `get_tokenizer_files`, and progress metadata calls) could
+// fall back to `resolve/main/...` even when `pipeline(..., { revision })` was
+// given (fixed for `get_pipeline_files`/`get_tokenizer_files` in 4.4.0, kept
+// as defense-in-depth).
 // Because the same-origin relay correctly refuses `main`, the pipeline failed
 // before the pinned component downloads could run. `trackedFetch` therefore
 // rewrites every same-origin request for THIS candidate's repository to the
@@ -226,9 +227,9 @@ const PINNED_REVISION = /^[0-9a-f]{40}$/;
 
 /**
  * Rewrites a same-origin model request to the pinned revision for the SAME
- * repository. This exists because Transformers.js 4.3.1's discovery helpers
- * omit `revision`, producing `resolve/main/...` requests even when the caller
- * supplied a pin. Only the revision segment is replaced; the origin, base
+ * repository. Kept as defense-in-depth because Transformers.js 4.x discovery
+ * helpers (notably pre-4.4.0) omitted `revision`, producing `resolve/main/...`
+ * requests even when the caller supplied a pin. Only the revision segment is replaced; the origin, base
  * path, repo, file path, query and hash are preserved. Requests for another
  * repository, another origin, a malformed URL, or a tracker whose configured
  * revision is not a full SHA are returned unchanged (the relay then rejects
@@ -324,8 +325,8 @@ export function createIntegrityTracker(opts: TrackerOptions): IntegrityTracker {
 
   /** Forwards requests and records failures, verifying manifested response bodies
    * as they are consumed. Same-origin requests for this candidate's repo are
-   * rewritten to the pinned revision first (Transformers.js 4.3.1 discovery
-   * otherwise asks for `main`). A mismatch errors the stream with IntegrityError
+   * rewritten to the pinned revision first as defense-in-depth against
+   * Transformers.js 4.x discovery helpers falling back to `main`. A mismatch errors the stream with IntegrityError
    * and attempts cache removal; fetch and verification-store errors propagate.
    * HTTP failures are returned as responses rather than thrown. */
   const trackedFetch: FetchFn = async (input, init) => {

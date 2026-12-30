@@ -137,6 +137,21 @@ test('evaluateV3Shadow: never promotes without >= 4 evaluated ratings', () => {
   const vectors = new Map<string, Float32Array>(catalog.map((c) => [`movie:${c.id}`, makeVector(c.id)]));
   const res = evaluateV3Shadow(catalog, vectors, ratings, { era: 'any' });
   assert.equal(res.v3BeatsV2, false);
+  assert.equal(res.meetsPromotionGate, false);
+});
+
+test('evaluateV3Shadow: browser meetsPromotionGate stays false even with strong within-holdout delta', () => {
+  const catalog = makeCatalog(20) as unknown as RichCatalogItem[];
+  const ratings: RatingSignal[] = catalog.map((c, i) => ({
+    key: `movie:${c.id}`,
+    value: i % 2 === 0 ? 5 : 1,
+    source: 'in-app',
+  }));
+  const vectors = new Map<string, Float32Array>(
+    catalog.map((c, i) => [`movie:${c.id}`, makeVector(i % 2 === 0 ? 1 : 99)])
+  );
+  const res = evaluateV3Shadow(catalog, vectors, ratings, { era: 'any' });
+  assert.equal(res.meetsPromotionGate, false);
 });
 
 test('cosineBatchWasm falls back seamlessly to cosineBatchTs in headless runtime', async () => {
