@@ -153,3 +153,39 @@ test('L-02 & M-05 & Search prefixes: prototype guards, workspace shelf persisten
   assert.equal(ws.shelvesBySpace.date?.[0]?.id, 'stretch');
   assert.equal(ws.shelvesBySpace.date?.[0]?.visible, false);
 });
+
+test('L-03/L-04/L-05/L-07/M-11: locale region, cache hydrate, unique collection IDs, malformed model URL, CSV caps', async () => {
+  const { guessBrowserRegion } = await import('../../src/lib/region.ts');
+  const { createCollection } = await import('../../src/lib/up-next.ts');
+  const { parseModelUrl } = await import('../../src/lib/ai-integrity.ts');
+  const { parseCsv } = await import('../../src/lib/imdb.ts');
+
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { language: 'zh-Hans-CN', languages: ['zh-Hans-CN'] },
+  });
+  try {
+    assert.equal(guessBrowserRegion(), 'CN');
+  } finally {
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+  }
+
+  const cache = new BoundedCatalogCache<string>({ maxEntries: 5, ttlMs: 10_000 });
+  assert.equal(
+    cache.hydrate([
+      { key: 'bad', schemaVersion: 1, value: 'x', createdAt: Number.NaN, expiresAt: Date.now() + 5000 },
+      { key: 'ok', schemaVersion: 1, value: 'y', createdAt: Date.now(), expiresAt: Date.now() + 5000 },
+    ]),
+    1
+  );
+
+  const c1 = createCollection('Sci-Fi', ['movie:1']);
+  const c2 = createCollection('Sci-Fi', ['movie:2']);
+  assert.notEqual(c1.id, c2.id);
+
+  assert.equal(parseModelUrl('https://huggingface.co/a/b/resolve/main/%E0%A4%A.bin'), null);
+
+  const huge = Array.from({ length: 20_005 }, (_, i) => `row-${i},5`).join('\n');
+  assert.equal(parseCsv(huge).length, 20_000);
+});

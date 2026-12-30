@@ -78,24 +78,13 @@ test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, stri
   assert.equal(capturedUrl.includes('evil'), false);
   assert.equal(ok.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
 
-  // Legacy runtime secret name fallback (e.g. copied from Build variables)
-  let legacyAuth = '';
+  // Legacy VITE_* secret names are no longer accepted by Worker relays.
   const legacyRes = await handleTmdbProxy(
     req,
     url,
-    { VITE_TMDB_TOKEN: 'legacy-token' },
-    {
-      fetchImpl: async (_input, init) => {
-        legacyAuth = new Headers(init?.headers).get('authorization') ?? '';
-        return new Response(JSON.stringify({ results: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      },
-    }
+    { VITE_TMDB_TOKEN: 'legacy-token' } as Record<string, string>,
   );
-  assert.equal(legacyRes.status, 200);
-  assert.equal(legacyAuth, 'Bearer legacy-token');
+  assert.equal(legacyRes.status, 503);
 });
 
 test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns empty HEAD body', async () => {
@@ -121,20 +110,12 @@ test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns e
   assert.equal(await headRes.text(), '');
   assert.ok(captured.includes('apikey=server-omdb-key'));
 
-  let legacyUrl = '';
   const legacyOmdb = await handleOmdbProxy(
     new Request(url.toString()),
     url,
-    { VITE_OMDB_KEY: 'legacy-omdb-key' },
-    {
-      fetchImpl: async (input) => {
-        legacyUrl = String(input);
-        return new Response('{"Response":"True"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-      },
-    }
+    { VITE_OMDB_KEY: 'legacy-omdb-key' } as Record<string, string>,
   );
-  assert.equal(legacyOmdb.status, 200);
-  assert.ok(legacyUrl.includes('apikey=legacy-omdb-key'));
+  assert.equal(legacyOmdb.status, 503);
 });
 
 test('handleImageProxy: validates size/filename, enforces image/* and immutable cache headers', async () => {
@@ -263,7 +244,7 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
 
   // H-02: foreign Origin rejected before model proxy fetch
   const foreignModel = await workerIndex.default.fetch(
-    new Request(`${ORIGIN}/models/onnx-community/Qwen3-0.6B-ONNX/resolve/main/config.json`, {
+    new Request(`${ORIGIN}/models/onnx-community/Qwen2.5-0.5B-Instruct/resolve/main/config.json`, {
       headers: { Origin: 'https://evil.example' },
     }),
     { ASSETS: assets }
@@ -309,4 +290,10 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
   assert.equal(badMethod.headers.get('Allow'), 'GET, HEAD, OPTIONS');
   const unknownApi = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/does-not-exist`), { ASSETS: assets });
   assert.equal(unknownApi.status, 404);
+
+  // M-01: security headers include HSTS & Permissions-Policy; CSP connect-src omits Hugging Face
+  const rootRes = await workerIndex.default.fetch(new Request(`${ORIGIN}/`), { ASSETS: assets });
+  assert.ok(rootRes.headers.get('Strict-Transport-Security')?.includes('max-age='));
+  assert.ok(rootRes.headers.get('Permissions-Policy')?.includes('camera=()'));
+  assert.equal(rootRes.headers.get('Content-Security-Policy')?.includes('huggingface.co'), false);
 });

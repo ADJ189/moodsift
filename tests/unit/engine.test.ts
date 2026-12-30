@@ -127,3 +127,22 @@ test('H-05: non-finite TMDB/OMDb values never produce NaN scores or non-determin
   // Equal normalized scores break ties deterministically by media key.
   assert.deepEqual(ids(out), ['movie:1', 'movie:2']);
 });
+
+test('M-14: repeated processQuiz/processResultRating calls are idempotent and prioritize personalized reasons', () => {
+  const once = new RecommendationEngine();
+  once.processQuiz({ mood: 'thriller', vibe: 'dark', era: 'any' });
+  once.processResultRating(item({ id: 50, title: 'Zodiac', genres: ['thriller'], vibe: ['dark'] }), 5);
+
+  const twice = new RecommendationEngine();
+  twice.processQuiz({ mood: 'thriller', vibe: 'dark', era: 'any' });
+  twice.processQuiz({ mood: 'thriller', vibe: 'dark', era: 'any' });
+  twice.processResultRating(item({ id: 50, title: 'Zodiac', genres: ['thriller'], vibe: ['dark'] }), 5);
+  twice.processResultRating(item({ id: 50, title: 'Zodiac', genres: ['thriller'], vibe: ['dark'] }), 5);
+
+  const cand = [item({ id: 1, genres: ['thriller'], vibe: ['dark'], voteAverage: 8.6 })];
+  const r1 = once.getResults(cand, {});
+  const r2 = twice.getResults(cand, {});
+  assert.equal(r1[0]!.score, r2[0]!.score);
+  assert.equal(r1[0]!.matchPct, r2[0]!.matchPct);
+  assert.ok(r1[0]!.reasons.some((r) => r.includes('Zodiac')), 'personalized result-rating reason must survive 3-reason cap');
+});

@@ -130,17 +130,25 @@ test('Chaos Monkey: ResourceGuard handles OOM bursts, aborts, timeouts, and hyst
   ac.abort();
   await assert.rejects(() => guard.acquire('heavy', 'ai', ac.signal));
 
-  // Timeout fault injection
+  // Timeout fault injection: slot stays held until underlying work settles, then releases.
+  let resolveHung: () => void = () => {};
+  const hungPromise = new Promise<void>((r) => {
+    resolveHung = r;
+  });
   await assert.rejects(
     () =>
       guard.run(
         'light',
         'tmdb',
-        () => new Promise<void>(() => {}),
+        () => hungPromise,
         { timeoutMs: 20 }
       ),
     /timed out/i
   );
+  assert.equal(guard.snapshot().activeLight, 1);
+  resolveHung();
+  await hungPromise;
+  await new Promise<void>((r) => queueMicrotask(r));
 
   // Hysteresis recovery requires consecutive successes
   for (let i = 0; i < 6; i++) {
@@ -158,7 +166,7 @@ test('Chaos Monkey: Cache, Router, Link Resolver, Query Parser, Workspace, and Q
       null,
       { key: 'stale', schemaVersion: 999, value: 'bad', expiresAt: 9999999999999 },
       { key: 'expired', schemaVersion: 1, value: 'old', expiresAt: 1 },
-      { key: 'good', schemaVersion: 1, value: 'ok', expiresAt: 9999999999999 },
+      { key: 'good', schemaVersion: 1, value: 'ok', createdAt: 1, expiresAt: 9999999999999 },
     ]),
     1
   );
