@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { probeRuntimeHealth, type RuntimeHealth } from '../../lib/health';
   import { clearEmbeddingCache } from '../../lib/taste/embedding-cache';
   import { formatShadowReportJson } from '../../lib/taste/v3-client';
   import { getTasteDiagnostics, subscribeTasteDiagnostics, type TasteDiagnosticsSnapshot } from '../../lib/taste/v3-status';
@@ -8,6 +9,7 @@
   import WatchedLoggerModal from '../modals/WatchedLoggerModal.svelte';
 
   let diag = $state<TasteDiagnosticsSnapshot>(getTasteDiagnostics());
+  let health = $state<RuntimeHealth | null>(null);
   let loggerOpen = $state(false);
   let loggerOpener = $state<HTMLButtonElement | null>(null);
   let unsub: () => void = () => {};
@@ -15,6 +17,9 @@
   onMount(() => {
     unsub = subscribeTasteDiagnostics(() => {
       diag = getTasteDiagnostics();
+    });
+    void probeRuntimeHealth().then((h) => {
+      health = h;
     });
   });
 
@@ -84,6 +89,16 @@
     </div>
 
     <dl class="ai-diag-facts">
+      <dt>Proxy keys (TMDB / OMDb)</dt>
+      <dd>
+        {#if !health}
+          Checking…
+        {:else if !health.ok}
+          Health endpoint unreachable
+        {:else}
+          TMDB {health.tmdbConfigured ? 'connected' : 'missing key'} / OMDb {health.omdbConfigured ? 'connected' : 'not set (optional)'}
+        {/if}
+      </dd>
       <dt>Watched / Rated</dt>
       <dd>{watchedCount} watched, {ratedCount} rated ({richCount} with overview/keywords)</dd>
       <dt>Runtime backend</dt>

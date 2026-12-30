@@ -311,33 +311,59 @@
   }
 
   async function enrichTopCandidates() {
-    if (!runtimeOmdbEnabled) return;
-    const pool = allCandidates.filter((c) => !c.externalRatings && !(keyOf(c) in resultRatings));
+    const pool = allCandidates.filter((c) => !(keyOf(c) in resultRatings));
     const top = buildEngine().getResults(pool, ratingSignals).slice(0, ENRICH_LIMIT);
-    let next = 0;
-    const deadline = Date.now() + ENRICH_BUDGET_MS;
-    const worker = async () => {
-      while (next < top.length && !cancelled && Date.now() < deadline) {
-        const entry = top[next++]!;
-        try {
-          const ext = await defaultResourceGuard.run(
-            'light',
-            'omdb',
-            () => fetchExternalRatings(entry.title, entry.year),
-            { signal: enrichAbort.signal, timeoutMs: ENRICH_BUDGET_MS }
-          );
-          const original = itemsByKey.get(keyOf(entry));
-          if (ext && original) original.externalRatings = ext;
-        } catch {
-          // Non-fatal: OMDb enrichment is optional secondary metadata
-        }
-      }
-    };
     const maxConcurrency = Math.min(
       ENRICH_CONCURRENCY,
       resolveBrowserProfile(appearanceState.prefs.browserEngine).compute.maxConcurrentFetches
     );
-    await Promise.all(Array.from({ length: maxConcurrency }, worker));
+    const deadline = Date.now() + ENRICH_BUDGET_MS;
+
+    // 1. Bounded OMDb ratings enrichment (only when OMDB_KEY is configured)
+    if (runtimeOmdbEnabled) {
+      let next = 0;
+      const worker = async () => {
+        while (next < top.length && !cancelled && Date.now() < deadline) {
+          const entry = top[next++]!;
+          if (entry.externalRatings) continue;
+          try {
+            const ext = await defaultResourceGuard.run(
+              'light',
+              'omdb',
+              () => fetchExternalRatings(entry.title, entry.year, entry.tmdbType),
+              { signal: enrichAbort.signal, timeoutMs: ENRICH_BUDGET_MS }
+            );
+            const original = itemsByKey.get(keyOf(entry));
+            if (ext && original) original.externalRatings = ext;
+          } catch {
+            // Non-fatal: OMDb enrichment is optional secondary metadata
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: maxConcurrency }, worker));
+    }
+
+    // 2. Bounded TMDB keywords + credits backfill for top 8 candidates so Taste v2
+    // (peopleIds) and Taste v3 (keywords/overview) get real metadata via /api/tmdb/*.
+    const tmdbTargets = top.slice(0, 8).filter((e) => !e.keywords?.length || !e.peopleIds?.length);
+    if (tmdbTargets.length > 0 && !cancelled && Date.now() < deadline) {
+      let ti = 0;
+      const tmdbWorker = async () => {
+        while (ti < tmdbTargets.length && !cancelled && Date.now() < deadline) {
+          const entry = tmdbTargets[ti++]!;
+          const meta = await getTitleEnrichment(entry.id, entry.tmdbType, enrichAbort.signal).catch(() => null);
+          const original = itemsByKey.get(keyOf(entry));
+          if (meta && original) {
+            if (meta.overview && !original.overview) original.overview = meta.overview;
+            if (meta.keywords.length > 0 && !original.keywords?.length) original.keywords = meta.keywords;
+            if (meta.genreIds.length > 0 && !original.genreIds?.length) original.genreIds = meta.genreIds;
+            if (meta.peopleIds.length > 0 && !original.peopleIds?.length) original.peopleIds = meta.peopleIds;
+            if (meta.voteCount > 0 && !original.voteCount) original.voteCount = meta.voteCount;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, maxConcurrency) }, tmdbWorker));
+    }
   }
 
   async function ensureBatch(count: number): Promise<{ batch: ScoredItem[]; note: string | null }> {
@@ -449,6 +475,10 @@
     phaseIndex = 0;
     try {
       const health = await probeRuntimeHealth();
+      if (health.ok && !health.tmdbConfigured) {
+        viewStatus = 'config-error';
+        return;
+      }
       runtimeOmdbEnabled = isOmdbConfigured && health.omdbConfigured;
       const cacheKey = `${JSON.stringify(filters())}:0`;
       let candidates = DISCOVERY_CACHE.get(cacheKey);
@@ -722,7 +752,7 @@
     <div class="state-message">
       <h2>TMDB isn’t configured yet</h2>
       <p>
-        Add a free TMDB API read token as TMDB_TOKEN in a local .env file, then restart the dev server. See README for the two-minute setup.
+        Add a free TMDB API read token as <code>TMDB_TOKEN</code> (or v3 key as <code>TMDB_KEY</code>) in a local <code>.env</code> / <code>.dev.vars</code> file, or as a Cloudflare Worker secret, then restart. Optional: add <code>OMDB_KEY</code> for Rotten Tomatoes, Metacritic, and IMDb scores.
       </p>
       <button class="btn btn-ghost" type="button" onclick={() => appState.setScreen('landing')}>
         ← Back

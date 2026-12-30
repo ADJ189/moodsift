@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { probeRuntimeHealth } from '../../lib/health';
   import { keyOf } from '../../lib/media-key';
   import { historyAsCatalogItems } from '../../lib/profile';
   import { isPersonalizationPaused } from '../../lib/profile';
@@ -247,6 +248,12 @@
     void runLocalFuzzy(p.text || query, token);
 
     try {
+      const health = await probeRuntimeHealth();
+      if (token !== reqToken) return;
+      if (health.ok && !health.tmdbConfigured) {
+        phase = 'config-error';
+        return;
+      }
       let dirId = selectedDirector?.id;
       let castId = selectedCast?.id;
       if (!dirId && p.director) {
