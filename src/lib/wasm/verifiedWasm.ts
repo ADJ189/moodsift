@@ -40,6 +40,26 @@ export async function loadVerifiedWasm(
   }
 }
 
+export interface SharedCoreExports {
+  memory: WebAssembly.Memory;
+  moodsift_abi_version(): number;
+  moodsift_alloc(len: number): number;
+  moodsift_free(ptr: number, len: number): void;
+  moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
+  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
+  moodsift_zscore_batch(n: number, valuesPtr: number, outPtr: number): void;
+  moodsift_rank_norm_batch(n: number, valuesPtr: number, outPtr: number): void;
+  moodsift_rocchio_centroid(
+    nItems: number, dims: number, matrixPtr: number, posPtr: number, negPtr: number, negScale: number, outPtr: number
+  ): void;
+  moodsift_multi_interest_max_sim(
+    nCands: number, nLiked: number, dims: number, candPtr: number, likedPtr: number, likedWPtr: number, topK: number, outPtr: number
+  ): void;
+  moodsift_mmr_select(
+    nItems: number, dims: number, scoresPtr: number, matrixPtr: number, lambda: number, selectK: number, outIdxPtr: number
+  ): number;
+}
+
 export async function loadMoodsiftCoreAbi5<T extends { moodsift_abi_version(): number }>(
   url: TrustedWasmUrl,
   requiredFns: readonly (keyof T & string)[],
@@ -56,4 +76,37 @@ export async function loadMoodsiftCoreAbi5<T extends { moodsift_abi_version(): n
     if (typeof ex[name] !== 'function') return null;
   }
   return ex as unknown as T;
+}
+
+export interface CachedWasmLoader<T> {
+  load(): Promise<T | null>;
+  getLoaded(): T | null;
+}
+
+/** Cached, retry-on-failure ABI v5 loader (clears failed promises so transient errors can retry, L-06). */
+export function createMoodsiftCoreAbi5Loader<T extends { moodsift_abi_version(): number }>(
+  url: TrustedWasmUrl,
+  requiredFns: readonly (keyof T & string)[],
+  requireMemory = false
+): CachedWasmLoader<T> {
+  let promise: Promise<T | null> | null = null;
+  let loaded: T | null = null;
+
+  return {
+    getLoaded: () => loaded,
+    async load(): Promise<T | null> {
+      if (loaded) return loaded;
+      if (!promise) {
+        promise = loadMoodsiftCoreAbi5<T>(url, requiredFns, requireMemory)
+          .then((ex) => {
+            if (ex) loaded = ex;
+            return ex;
+          })
+          .catch(() => null);
+      }
+      const resolved = await promise;
+      if (!resolved) promise = null;
+      return resolved;
+    },
+  };
 }

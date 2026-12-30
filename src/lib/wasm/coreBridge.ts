@@ -14,34 +14,15 @@ import {
 } from '../taste/embeddings.ts';
 import { bayesianQuality } from '../taste/features.ts';
 import { calibrateMatchV2 } from '../taste/reference-v2.ts';
-import { loadMoodsiftCoreAbi5 } from './verifiedWasm.ts';
+import { createMoodsiftCoreAbi5Loader, type SharedCoreExports } from './verifiedWasm.ts';
 
-interface CoreExports {
-  memory: WebAssembly.Memory;
-  moodsift_abi_version(): number;
-  moodsift_alloc(len: number): number;
-  moodsift_free(ptr: number, len: number): void;
+interface CoreExports extends SharedCoreExports {
   moodsift_calibrate_match(rawScore: number): number;
   moodsift_bayesian_quality(voteAverage: number, voteCount: number): number;
-  moodsift_fuzzy_match(qPtr: number, qLen: number, cPtr: number, cLen: number): number;
-  moodsift_cosine_batch(nItems: number, dims: number, matrixPtr: number, queryPtr: number, outPtr: number): void;
-  moodsift_zscore_batch(n: number, valuesPtr: number, outPtr: number): void;
-  moodsift_rank_norm_batch(n: number, valuesPtr: number, outPtr: number): void;
-  moodsift_rocchio_centroid(
-    nItems: number, dims: number, matrixPtr: number, posPtr: number, negPtr: number, negScale: number, outPtr: number
-  ): void;
-  moodsift_multi_interest_max_sim(
-    nCands: number, nLiked: number, dims: number, candPtr: number, likedPtr: number, likedWPtr: number, topK: number, outPtr: number
-  ): void;
-  moodsift_mmr_select(
-    nItems: number, dims: number, scoresPtr: number, matrixPtr: number, lambda: number, selectK: number, outIdxPtr: number
-  ): number;
 }
 
 const WORKER_IDLE_MS = 60_000;
 
-let corePromise: Promise<CoreExports | null> | null = null;
-let loadedCore: CoreExports | null = null;
 let worker: Worker | null = null;
 let nextReqId = 1;
 const pending = new Map<number, (data: Record<string, unknown>) => void>();
@@ -64,30 +45,23 @@ export function terminateWasmWorker(): void {
   pending.clear();
 }
 
-export function getLoadedCoreExports(): CoreExports | null {
-  return loadedCore;
-}
-
 const REQUIRED_CORE_FNS = [
   'moodsift_calibrate_match',
   'moodsift_bayesian_quality',
   'moodsift_cosine_batch',
 ] as const satisfies readonly (keyof CoreExports & string)[];
 
+const coreLoader = createMoodsiftCoreAbi5Loader<CoreExports>(
+  '/wasm/moodsift_core.wasm',
+  REQUIRED_CORE_FNS
+);
+
+export function getLoadedCoreExports(): CoreExports | null {
+  return coreLoader.getLoaded();
+}
+
 export async function initMoodsiftCore(): Promise<boolean> {
-  if (loadedCore) return true;
-  if (!corePromise) {
-    corePromise = loadMoodsiftCoreAbi5<CoreExports>('/wasm/moodsift_core.wasm', REQUIRED_CORE_FNS)
-      .then((ex) => {
-        if (ex) loadedCore = ex;
-        return ex;
-      })
-      .catch(() => null);
-  }
-  const resolved = await corePromise;
-  // L-06: clear failed init so transient load errors can retry later.
-  if (!resolved) corePromise = null;
-  return resolved !== null;
+  return (await coreLoader.load()) !== null;
 }
 
 function getWorker(): Worker | null {
@@ -120,12 +94,14 @@ function getWorker(): Worker | null {
 }
 
 export function calibrateMatchFast(rawScore: number): number {
-  return loadedCore ? loadedCore.moodsift_calibrate_match(rawScore) : calibrateMatchV2(rawScore);
+  const core = coreLoader.getLoaded();
+  return core ? core.moodsift_calibrate_match(rawScore) : calibrateMatchV2(rawScore);
 }
 
 export function bayesianQualityFast(voteAverage: number, voteCount: number): number {
-  return loadedCore
-    ? loadedCore.moodsift_bayesian_quality(voteAverage, voteCount)
+  const core = coreLoader.getLoaded();
+  return core
+    ? core.moodsift_bayesian_quality(voteAverage, voteCount)
     : bayesianQuality(voteAverage, voteCount);
 }
 

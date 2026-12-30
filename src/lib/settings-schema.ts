@@ -57,15 +57,22 @@ export interface SettingDescriptor {
   readonly keywords: readonly string[];
 }
 
+const sectionMeta = (
+  id: SettingsSectionId,
+  label: string,
+  description: string,
+  icon: SettingSectionMeta['icon']
+): SettingSectionMeta => ({ id, label, description, icon });
+
 export const SETTINGS_SECTIONS: readonly SettingSectionMeta[] = [
-  { id: 'profile-taste', label: 'Profile & Taste', description: 'Local identity, Taste Memory, ratings, and CSV imports.', icon: 'user' },
-  { id: 'appearance', label: 'Appearance', description: 'Theme mode, palette, design style, cards, and adaptive tint.', icon: 'palette' },
-  { id: 'browsing', label: 'Browsing', description: 'Navigation layout, Compact Mode, and density.', icon: 'layout' },
-  { id: 'discovery', label: 'Discovery', description: 'Streaming region, content filters, and Taste Engine.', icon: 'compass' },
-  { id: 'accessibility', label: 'Accessibility & Motion', description: 'Text size, contrast, transparency, and Motion: Off.', icon: 'accessibility' },
-  { id: 'ai-performance', label: 'AI & Performance', description: 'On-device AI mode and browser engine profile.', icon: 'cpu' },
-  { id: 'privacy-data', label: 'Privacy & Data', description: 'Crash diagnostics opt-out and local data controls.', icon: 'shield' },
-  { id: 'about-advanced', label: 'About & Advanced', description: 'Version, attribution, appearance export, and resets.', icon: 'info' },
+  sectionMeta('profile-taste', 'Profile & Taste', 'Local identity, Taste Memory, ratings, and CSV imports.', 'user'),
+  sectionMeta('appearance', 'Appearance', 'Theme mode, palette, design style, cards, and adaptive tint.', 'palette'),
+  sectionMeta('browsing', 'Browsing', 'Navigation layout, Compact Mode, and density.', 'layout'),
+  sectionMeta('discovery', 'Discovery', 'Streaming region, content filters, and Taste Engine.', 'compass'),
+  sectionMeta('accessibility', 'Accessibility & Motion', 'Text size, contrast, transparency, and Motion: Off.', 'accessibility'),
+  sectionMeta('ai-performance', 'AI & Performance', 'On-device AI mode and browser engine profile.', 'cpu'),
+  sectionMeta('privacy-data', 'Privacy & Data', 'Crash diagnostics opt-out and local data controls.', 'shield'),
+  sectionMeta('about-advanced', 'About & Advanced', 'Version, attribution, appearance export, and resets.', 'info'),
 ];
 
 export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
