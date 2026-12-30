@@ -11,14 +11,20 @@ const REQUEST_TIMEOUT_MS = 3_500;
 
 export interface OmdbProxyEnv extends CorsEnv {
   OMDB_KEY?: string;
+  /** Legacy runtime secret name supported for Workers migrated from Build variables. */
+  VITE_OMDB_KEY?: string;
 }
 
-export function resolveOmdbKey(env: OmdbProxyEnv): string {
-  const trimmed = (env.OMDB_KEY ?? '').trim();
+function cleanSecret(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim();
   if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
     return trimmed.slice(1, -1).trim();
   }
   return trimmed;
+}
+
+export function resolveOmdbKey(env: OmdbProxyEnv): string {
+  return cleanSecret(env.OMDB_KEY) || cleanSecret(env.VITE_OMDB_KEY);
 }
 
 export type OmdbFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
