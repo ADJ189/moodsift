@@ -1,7 +1,6 @@
 // src/lib/catalog-cache.ts
 //
-// Schema-versioned TTL cache with LRU eviction cap (works in IndexedDB in the
-// browser and falls back cleanly to a bounded in-memory Map in Node/Bun/private mode).
+// Schema-versioned TTL cache with LRU eviction cap (bounded in-memory Map).
 // Pure TypeScript, zero Svelte imports, Node 26 strip-only safe.
 
 export const CATALOG_CACHE_SCHEMA_VERSION = 1;
@@ -90,6 +89,7 @@ export class BoundedCatalogCache<T = unknown> {
       const e = raw as Partial<CacheEntry<T>>;
       if (typeof e.key !== 'string' || !e.key) continue;
       if (e.schemaVersion !== this.schemaVersion) continue;
+      if (typeof e.createdAt !== 'number' || !Number.isFinite(e.createdAt)) continue;
       if (typeof e.expiresAt !== 'number' || !Number.isFinite(e.expiresAt) || e.expiresAt <= nowMs) continue;
       if (e.value === undefined) continue;
       this.store.set(e.key, e as CacheEntry<T>);

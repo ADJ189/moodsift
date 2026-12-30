@@ -130,7 +130,15 @@ export function parseModelUrl(raw: string, remoteHost = 'https://huggingface.co/
   const rest = u.pathname.slice(base.length);
   const m = /^([^/]+\/[^/]+)\/resolve\/([^/]+)\/(.+)$/.exec(rest);
   if (!m) return null;
-  return { repo: decodeURIComponent(m[1]!), revision: decodeURIComponent(m[2]!), path: decodeURIComponent(m[3]!) };
+  try {
+    return {
+      repo: decodeURIComponent(m[1]!),
+      revision: decodeURIComponent(m[2]!),
+      path: decodeURIComponent(m[3]!),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export class IntegrityError extends Error {
@@ -338,9 +346,14 @@ export function createIntegrityTracker(opts: TrackerOptions): IntegrityTracker {
       failure = { url: sanitizeUrl(raw), error: err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 160) : 'network error' };
       throw err;
     }
-    if (!res.ok) failure = { url: sanitizeUrl(raw), status: res.status };
-
     const parsed = parseModelUrl(raw, remoteHost);
+    if (!res.ok) {
+      // 404 on optional discovery files (e.g. generation_config.json) is expected.
+      const isOptional404 = res.status === 404 && parsed !== null && /generation_config\.json$/i.test(parsed.path);
+      if (!isOptional404) {
+        failure = { url: sanitizeUrl(raw), status: res.status };
+      }
+    }
     if (!parsed || parsed.repo !== repo || parsed.revision !== revision) return res;
     if (!res.ok) {
       // 404 on an optional file (e.g. generation_config.json) is normal.

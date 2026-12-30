@@ -33,37 +33,49 @@ const IMDB_ID = /^tt\d{6,10}$/;
 const MOVIE_TYPES = new Set(['movie', 'tv movie', 'tvmovie', 'tv special', 'tvspecial', 'short', 'video']);
 const TV_TYPES = new Set(['tv series', 'tvseries', 'tv mini series', 'tv mini-series', 'tvminiseries']);
 
+const MAX_CSV_ROWS = 20_000;
+const MAX_CSV_COLS = 64;
+const MAX_CSV_CELL_CHARS = 4_000;
+
 /** Parses CSV fields with quoted commas, doubled quotes and newlines.
- * Strips a leading BOM and skips blank rows; malformed quoting is not rejected. */
+ * Strips a leading BOM, skips blank rows, and enforces row/column/cell caps. */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cur = '';
   let inQuotes = false;
   const src = text.replace(/^\uFEFF/, '');
+  const pushChar = (ch: string) => {
+    if (cur.length < MAX_CSV_CELL_CHARS) cur += ch;
+  };
+  const pushCell = () => {
+    if (row.length < MAX_CSV_COLS) row.push(cur);
+    cur = '';
+  };
   for (let i = 0; i < src.length; i++) {
     const ch = src[i]!;
     if (inQuotes) {
       if (ch === '"') {
         if (src[i + 1] === '"') {
-          cur += '"';
+          pushChar('"');
           i++;
         } else inQuotes = false;
-      } else cur += ch;
+      } else pushChar(ch);
     } else if (ch === '"') inQuotes = true;
     else if (ch === ',') {
-      row.push(cur);
-      cur = '';
+      pushCell();
     } else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && src[i + 1] === '\n') i++;
-      row.push(cur);
-      cur = '';
-      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      pushCell();
+      if (row.some((c) => c.trim() !== '')) {
+        rows.push(row);
+        if (rows.length >= MAX_CSV_ROWS) return rows;
+      }
       row = [];
-    } else cur += ch;
+    } else pushChar(ch);
   }
-  row.push(cur);
-  if (row.some((c) => c.trim() !== '')) rows.push(row);
+  pushCell();
+  if (row.some((c) => c.trim() !== '') && rows.length < MAX_CSV_ROWS) rows.push(row);
   return rows;
 }
 

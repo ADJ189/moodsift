@@ -1,8 +1,8 @@
 // src/lib/store.ts
 //
-// A tiny pub-sub store. This is the entire "framework" the app needs —
-// no reactivity compiler, no virtual DOM. Screens subscribe and re-render
-// themselves on change.
+// Pure TypeScript pub-sub state container for session state (quiz answers,
+// ratings, results, and pending search target). Wrapped by the Svelte 5 runes
+// bridge in src/state/app.svelte.ts.
 
 import { RATING_SEEDS, SEED_SIGNALS } from '../data/rating-seeds';
 import type { AppState, QuizAnswers, RatingValue, RatingSeed, ScoredItem, Screen, SearchTarget } from './types';

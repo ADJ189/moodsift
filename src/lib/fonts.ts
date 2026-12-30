@@ -1,16 +1,14 @@
 // src/lib/fonts.ts
 //
-// Curated, 100% SIL OFL 1.1 self-hosted font presets (Fontsource). The
-// default pairing (Space Grotesk Variable + Geist Variable + Geist Mono
-// Variable + Instrument Serif italic accent) is imported statically in main.ts
-// so first paint has zero third-party font requests; every other preset is
-// loaded on demand. "System" needs nothing.
+// Curated, self-hosted font presets (Fontsource). The default pairing
+// (Sora + Manrope) is imported statically in main.ts so first paint has no
+// third-party font request; every other family is loaded on demand, only
+// when someone actually selects that preset. "System" needs nothing.
 //
 // Presets are identified by id — never an arbitrary family string or URL.
 
 export type FontPresetId =
   | 'default'
-  | 'editorial-cinema'
   | 'modern-grotesk'
   | 'soft-minimal'
   | 'indie-editorial'
@@ -32,30 +30,19 @@ export interface FontPreset {
 }
 
 const SYS = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const MONO = "'Geist Mono Variable', 'Geist Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace";
-const GEIST = () => import('@fontsource-variable/geist/wght.css');
+const MONO = "ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace";
 const INTER = () => import('@fontsource-variable/inter/wght.css');
 
 export const FONT_PRESETS: FontPreset[] = [
   {
     id: 'default',
-    label: 'Moodsift Cinema',
-    blurb: 'Space Grotesk + Geist + Geist Mono — architectural headings, crisp UI body.',
-    display: `'Space Grotesk Variable', 'Space Grotesk', ${SYS}`,
-    body: `'Geist Variable', 'Geist', ${SYS}`,
+    label: 'Moodsift Default',
+    blurb: 'Sora + Manrope — geometric headings, warm neutral body.',
+    display: `'Sora Variable', ${SYS}`,
+    body: `'Manrope Variable', ${SYS}`,
     mono: MONO,
     headingWeight: 600,
     load: () => [], // statically imported in main.ts
-  },
-  {
-    id: 'editorial-cinema',
-    label: 'Editorial Cinema',
-    blurb: 'Bricolage Grotesque + Geist — expressive display with clean neutral body.',
-    display: `'Bricolage Grotesque Variable', ${SYS}`,
-    body: `'Geist Variable', 'Geist', ${SYS}`,
-    mono: MONO,
-    headingWeight: 600,
-    load: () => [import('@fontsource-variable/bricolage-grotesque/wght.css'), GEIST()],
   },
   {
     id: 'modern-grotesk',
@@ -90,12 +77,12 @@ export const FONT_PRESETS: FontPreset[] = [
   {
     id: 'prestige-cinema',
     label: 'Prestige Cinema',
-    blurb: 'Fraunces + Geist — editorial serif headings.',
+    blurb: 'Fraunces + Inter — editorial serif headings.',
     display: `'Fraunces Variable', Georgia, 'Times New Roman', serif`,
-    body: `'Geist Variable', 'Geist', ${SYS}`,
+    body: `'Inter Variable', ${SYS}`,
     mono: MONO,
     headingWeight: 600,
-    load: () => [import('@fontsource-variable/fraunces/wght.css'), GEIST()],
+    load: () => [import('@fontsource-variable/fraunces/wght.css'), INTER()],
   },
   {
     id: 'polished-product',
@@ -128,7 +115,7 @@ export const FONT_PRESETS: FontPreset[] = [
     blurb: 'Your device\u2019s own fonts — no download at all.',
     display: SYS,
     body: SYS,
-    mono: "ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace",
+    mono: MONO,
     headingWeight: 600,
     load: () => [],
   },

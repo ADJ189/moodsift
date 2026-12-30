@@ -15,6 +15,7 @@
 //    break the screen.
 
 const cache = new Map<string, [string, string] | null>();
+const inflight = new Map<string, Promise<[string, string] | null>>();
 const CACHE_MAX = 60;
 
 function toHex(r: number, g: number, b: number): string {
@@ -67,26 +68,46 @@ export function extractArtworkPalette(key: string, url: string | null): Promise<
   if (!url) return Promise.resolve(null);
   const cacheKey = `${key}|${url}`;
   if (cache.has(cacheKey)) return Promise.resolve(cache.get(cacheKey)!);
+  const existing = inflight.get(cacheKey);
+  if (existing) return existing;
 
-  return new Promise((resolve) => {
-    const finish = (value: [string, string] | null) => {
-      if (cache.size >= CACHE_MAX) {
-        const oldest = cache.keys().next().value;
-        if (oldest !== undefined) cache.delete(oldest);
+  const promise = new Promise<[string, string] | null>((resolve) => {
+    let settled = false;
+    let img: HTMLImageElement | null = null;
+    let timer: number | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
       }
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+      }
+    };
+    const finish = (value: [string, string] | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      cache.delete(cacheKey);
       cache.set(cacheKey, value);
+      while (cache.size > CACHE_MAX) {
+        const oldest = cache.keys().next().value;
+        if (oldest === undefined || oldest === cacheKey) break;
+        cache.delete(oldest);
+      }
       resolve(value);
     };
     try {
-      const img = new Image();
+      img = new Image();
       img.crossOrigin = 'anonymous';
       img.decoding = 'async';
-      const timer = window.setTimeout(() => {
-        img.src = '';
+      timer = window.setTimeout(() => {
+        if (img) img.src = '';
         finish(null);
       }, 6000);
       img.onload = () => {
-        window.clearTimeout(timer);
+        if (settled || !img) return;
         try {
           const size = 24;
           const canvas = document.createElement('canvas');
@@ -100,13 +121,15 @@ export function extractArtworkPalette(key: string, url: string | null): Promise<
           finish(null); // tainted canvas / blocked readback
         }
       };
-      img.onerror = () => {
-        window.clearTimeout(timer);
-        finish(null);
-      };
+      img.onerror = () => finish(null);
       img.src = url;
     } catch {
       finish(null);
     }
+  }).finally(() => {
+    inflight.delete(cacheKey);
   });
+
+  inflight.set(cacheKey, promise);
+  return promise;
 }

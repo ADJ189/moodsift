@@ -8,8 +8,7 @@
 // data-* attributes + CSS variables, and never stored with (or sent
 // alongside) ratings, watchlists or any other personal movie data.
 //
-// src/lib/theme.ts is a thin facade over this module, so there is exactly
-// one place that touches `data-theme`.
+// There is exactly one place that touches `data-theme`: this module.
 
 import {
   applyBrowserProfileDom,
@@ -24,7 +23,6 @@ import { safeGet, safeSet } from './storage';
 
 export type Mode = 'system' | 'dark' | 'light';
 export type PaletteId =
-  | 'graphite'
   | 'aurora'
   | 'noir-gold'
   | 'oceanic'
@@ -39,8 +37,6 @@ export type ParticleLevel = 'off' | 'subtle' | 'balanced' | 'interactive';
 export type CardType = 'interactive' | 'poster' | 'editorial' | 'compact';
 /** Shared surface treatment — border, glow and decorative language. */
 export type DesignStyle = 'cinematic' | 'minimal' | 'film-journal' | 'glass' | 'neon-noir';
-/** How live search suggestions are presented. Never changes what is searched. */
-export type SearchType = 'grouped' | 'compact' | 'expanded' | 'full-page';
 /** Desktop shell navigation layout. Top bar is the default. */
 export type NavLayout = 'topbar' | 'sidebar' | 'dock';
 
@@ -65,7 +61,6 @@ export interface AppearancePreferences {
   // Visual direction — independent presentation choices.
   cardType: CardType;
   designStyle: DesignStyle;
-  searchType: SearchType;
   // Shell navigation, compact chrome, adaptive artwork tint & engine preference
   navLayout: NavLayout;
   compactMode: boolean;
@@ -99,8 +94,7 @@ export interface PaletteInfo {
 }
 
 export const PALETTES: PaletteInfo[] = [
-  { id: 'graphite', label: 'Cinema Graphite', mood: 'Neutral darkroom, warm gold accent', swatch: ['#111216', '#d8b66c', '#9ec5cc', '#f4f1ea', '#6e4e18', '#2a5f6b'] },
-  { id: 'aurora', label: 'Cinema Aurora', mood: 'Atmospheric dusk (optional)', swatch: ['#0a0b12', '#a78bfa', '#5ecad8', '#f7f3ee', '#6a45e6', '#09707f'] },
+  { id: 'aurora', label: 'Cinema Aurora', mood: 'Cinematic, atmospheric', swatch: ['#07050f', '#a78bfa', '#22d3ee', '#f7f3ee', '#7c5cf0', '#0b7d8f'] },
   { id: 'noir-gold', label: 'Noir & Gold', mood: 'Classic cinema, prestige', swatch: ['#0b0a08', '#d9b44a', '#efe3c0', '#f6f2e9', '#8a6414', '#5c4a1c'] },
   { id: 'oceanic', label: 'Oceanic', mood: 'Calm, modern, precise', swatch: ['#050d14', '#38bdf8', '#2dd4bf', '#edf5f8', '#0369a1', '#0f766e'] },
   { id: 'ember', label: 'Ember / Sunset', mood: 'Warm and expressive', swatch: ['#0f0709', '#fb7185', '#fbbf24', '#fbf2ec', '#c2410c', '#a16207'] },
@@ -113,7 +107,7 @@ export const PALETTES: PaletteInfo[] = [
 export const DEFAULT_PREFERENCES: AppearancePreferences = {
   version: 1,
   mode: 'system',
-  palette: 'graphite',
+  palette: 'aurora',
   fontPreset: 'default',
   textScale: 100,
   lineSpacing: 'comfortable',
@@ -128,7 +122,6 @@ export const DEFAULT_PREFERENCES: AppearancePreferences = {
   particles: 'subtle',
   cardType: 'interactive',
   designStyle: 'cinematic',
-  searchType: 'grouped',
   navLayout: 'topbar',
   compactMode: false,
   adaptiveTint: true,
@@ -149,7 +142,6 @@ export const DEFAULT_PREFERENCES: AppearancePreferences = {
 };
 
 const STORAGE_KEY = 'cinematch-appearance:v1';
-const LEGACY_THEME_KEY = 'cinematch-theme';
 const HISTORY_CAP = 20;
 
 // ── Validation ────────────────────────────────────────────────────────
@@ -184,7 +176,6 @@ const FIELD_OPTIONS = {
   particles: ['off', 'subtle', 'balanced', 'interactive'],
   cardType: ['interactive', 'poster', 'editorial', 'compact'],
   designStyle: ['cinematic', 'minimal', 'film-journal', 'glass', 'neon-noir'],
-  searchType: ['grouped', 'compact', 'expanded', 'full-page'],
   navLayout: ['topbar', 'sidebar', 'dock'],
   compactMode: ['true', 'false'],
   adaptiveTint: ['true', 'false'],
@@ -224,11 +215,6 @@ export function sanitizePreferences(raw: unknown): AppearancePreferences {
     } else {
       out[key] = oneOf(r[key], FIELD_OPTIONS[key] as readonly (string | number)[], d[key] as string | number);
     }
-  }
-  // Legacy v1.14.2 migration: searchType 'compact' maps to browsing density 'compact'
-  // when no explicit density preference was recorded.
-  if (r.density === undefined && r.searchType === 'compact') {
-    out.density = 'compact';
   }
   const prefs = out as unknown as AppearancePreferences;
   if (isValidHex(r.customAccent)) prefs.customAccent = r.customAccent.toLowerCase();
@@ -317,10 +303,6 @@ function load(): AppearancePreferences {
       return { ...DEFAULT_PREFERENCES };
     }
   }
-  // First run of the new system: carry the old explicit light/dark choice
-  // over once. The legacy key is never read again once new prefs exist.
-  const legacy = safeGet(LEGACY_THEME_KEY);
-  if (legacy === 'dark' || legacy === 'light') return { ...DEFAULT_PREFERENCES, mode: legacy };
   return { ...DEFAULT_PREFERENCES };
 }
 
@@ -457,7 +439,6 @@ export function applyPreferences(p: AppearancePreferences = prefs): void {
   root.setAttribute('data-results-layout', p.resultLayout);
   root.setAttribute('data-card-type', p.cardType);
   root.setAttribute('data-design-style', p.designStyle);
-  root.setAttribute('data-search-type', p.searchType);
   root.setAttribute('data-nav-layout', p.navLayout);
   root.setAttribute('data-compact-mode', p.compactMode ? 'true' : 'false');
   root.setAttribute('data-adaptive-tint', p.adaptiveTint ? 'true' : 'false');
@@ -519,16 +500,8 @@ function commit(next: AppearancePreferences, opts: { history?: boolean; immediat
     if (undoStack.length > HISTORY_CAP) undoStack.shift();
     redoStack = [];
   }
-  const prev = prefs;
   prefs = next;
-  const themeChanged = prev.mode !== next.mode || prev.palette !== next.palette;
-  const motionOk = effectiveMotion() !== 'off';
-  const doc = typeof document !== 'undefined' ? (document as Document & { startViewTransition?: (cb: () => void) => unknown }) : null;
-  if (themeChanged && motionOk && typeof doc?.startViewTransition === 'function') {
-    doc.startViewTransition(() => applyPreferences(prefs));
-  } else {
-    applyPreferences(prefs);
-  }
+  applyPreferences(prefs);
   save(opts.immediate ?? false);
   notify();
 }
@@ -542,13 +515,12 @@ export function updatePreferences(patch: Partial<Omit<AppearancePreferences, 've
   commit(merged, opts);
 }
 
-export type ResetSection = 'themes' | 'typography' | 'layout' | 'search' | 'motion' | 'accessibility';
+export type ResetSection = 'themes' | 'typography' | 'layout' | 'motion' | 'accessibility';
 
 const SECTION_KEYS: Record<ResetSection, (keyof AppearancePreferences)[]> = {
   themes: ['mode', 'palette', 'customAccent', 'designStyle'],
   typography: ['fontPreset', 'textScale', 'lineSpacing'],
   layout: ['contentWidth', 'density', 'posterSize', 'cardShape', 'surfaceStyle', 'cardType', 'resultLayout', 'shadows', 'grain', 'posterLabels'],
-  search: ['searchType'],
   motion: ['motion', 'particles', 'particleDensity', 'connections', 'pointerResponse', 'clickPulse', 'posterTilt', 'hoverGlow', 'transitionIntensity', 'artworkAmbience'],
   accessibility: ['contrast', 'transparency'],
 };
@@ -702,15 +674,15 @@ export const STARTER_PRESETS: StarterPreset[] = [
   {
     id: 'cinematic',
     label: 'Cinematic',
-    blurb: 'Interactive cards, cinematic design, grouped search.',
-    patch: { cardType: 'interactive', designStyle: 'cinematic', searchType: 'grouped', resultLayout: 'grid' },
+    blurb: 'Interactive cards, cinematic design, roomy grid.',
+    patch: { cardType: 'interactive', designStyle: 'cinematic', resultLayout: 'grid' },
   },
   {
     id: 'minimal',
     label: 'Minimal',
     blurb: 'Compact cards, flat surfaces, quiet effects.',
     patch: {
-      cardType: 'compact', designStyle: 'minimal', searchType: 'compact', resultLayout: 'grid',
+      cardType: 'compact', designStyle: 'minimal', resultLayout: 'grid',
       posterLabels: 'essential', posterTilt: 'off', hoverGlow: 'off', artworkAmbience: 'off', shadows: 'minimal',
     },
   },
@@ -719,7 +691,7 @@ export const STARTER_PRESETS: StarterPreset[] = [
     label: 'Film journal',
     blurb: 'Editorial cards, journal typography, roomy layout.',
     patch: {
-      cardType: 'editorial', designStyle: 'film-journal', searchType: 'expanded', resultLayout: 'grid',
+      cardType: 'editorial', designStyle: 'film-journal', resultLayout: 'grid',
       density: 'comfortable', posterSize: 'large', posterLabels: 'detailed',
     },
   },
@@ -728,7 +700,7 @@ export const STARTER_PRESETS: StarterPreset[] = [
     label: 'Performance',
     blurb: 'Light on effects for older or low-power devices.',
     patch: {
-      cardType: 'compact', designStyle: 'minimal', searchType: 'compact', resultLayout: 'grid',
+      cardType: 'compact', designStyle: 'minimal', resultLayout: 'grid',
       posterTilt: 'off', hoverGlow: 'off', artworkAmbience: 'off', shadows: 'minimal', grain: 'off',
       particles: 'off', transitionIntensity: 'minimal',
     },

@@ -29,6 +29,7 @@ interface PendingTask {
   workload: WorkloadClass;
   cost: number;
   signal?: AbortSignal;
+  onAbort?: () => void;
   resolve: (release: () => void) => void;
   reject: (err: Error) => void;
 }
@@ -100,18 +101,18 @@ export class ResourceGuard {
     }
     return new Promise<() => void>((resolve, reject) => {
       const task: PendingTask = { kind, workload, cost, signal, resolve, reject };
-      this.queue.push(task);
-      signal?.addEventListener(
-        'abort',
-        () => {
+      if (signal) {
+        const onAbort = () => {
           const idx = this.queue.indexOf(task);
           if (idx >= 0) {
             this.queue.splice(idx, 1);
             reject(new Error('Job aborted while queued'));
           }
-        },
-        { once: true }
-      );
+        };
+        task.onAbort = onAbort;
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      this.queue.push(task);
     });
   }
 
@@ -123,16 +124,24 @@ export class ResourceGuard {
   ): Promise<T> {
     const release = await this.acquire(workload, kind, opts?.signal);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    let work: Promise<T> | undefined;
     try {
-      const work = fn();
-      const result = opts?.timeoutMs && opts.timeoutMs > 0
-        ? await Promise.race([
-            work,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error(`${kind} job timed out`)), opts.timeoutMs);
-            }),
-          ])
-        : await work;
+      work = fn();
+      if (opts?.timeoutMs && opts.timeoutMs > 0) {
+        const result = await Promise.race([
+          work,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              reject(new Error(`${kind} job timed out`));
+            }, opts.timeoutMs);
+          }),
+        ]);
+        this.reportSuccess();
+        return result;
+      }
+      const result = await work;
       this.reportSuccess();
       return result;
     } catch (err) {
@@ -140,10 +149,16 @@ export class ResourceGuard {
       if (/memory|oom|alloc|timeout|quota/i.test(msg)) {
         this.reportPressure(msg);
       }
+      if (timedOut && work) {
+        // Keep the slot occupied until the underlying work actually settles.
+        void work.then(() => release(), () => release());
+      } else if (timedOut) {
+        release();
+      }
       throw err;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
-      release();
+      if (!timedOut) release();
     }
   }
 
@@ -173,11 +188,13 @@ export class ResourceGuard {
     for (let i = 0; i < this.queue.length; ) {
       const task = this.queue[i]!;
       if (task.signal?.aborted) {
+        if (task.onAbort) task.signal.removeEventListener('abort', task.onAbort);
         this.queue.splice(i, 1);
         task.reject(new Error('Job aborted while queued'));
         continue;
       }
       if (this.canRun(task.workload, task.cost)) {
+        if (task.signal && task.onAbort) task.signal.removeEventListener('abort', task.onAbort);
         this.queue.splice(i, 1);
         task.resolve(this.start(task.workload, task.cost));
         continue;

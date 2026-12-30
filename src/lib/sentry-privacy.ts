@@ -173,51 +173,18 @@ export function sanitizeErrorEvent<T extends SanitizeErrorEventInput>(
   return clean as Partial<T>;
 }
 
-function parseIpv4Octets(raw: string): number[] | null {
-  const parts = raw.split('.');
-  if (parts.length !== 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    nums.push(n);
-  }
-  return nums;
-}
-
-function isLocalIpv4Octets(octets: number[]): boolean {
-  const a = octets[0] ?? -1;
-  const b = octets[1] ?? -1;
-  if (a === 127 || a === 10) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  return octets.every((n) => n === 0);
-}
-
-/**
- * Returns true for localhost, `.local`, IPv6 loopback, and RFC1918/loopback
- * IPv4 (including bracketed and IPv4-mapped IPv6 forms like `[::ffff:7f00:1]`).
- * Parses octets structurally to avoid hardcoded IP literal alerts (S1313).
- */
 export function isLocalPreviewHostname(hostname: string): boolean {
-  const bare = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!bare) return false;
-  if (bare === 'localhost' || bare.endsWith('.local')) return true;
-  if (bare === '::1') return true;
-
-  if (bare.startsWith('::ffff:')) {
-    const mapped = bare.slice('::ffff:'.length);
-    const dotted = parseIpv4Octets(mapped);
-    if (dotted) return isLocalIpv4Octets(dotted);
-    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
-    if (hexMatch) {
-      const hi = Number.parseInt(hexMatch[1]!, 16);
-      const lo = Number.parseInt(hexMatch[2]!, 16);
-      return isLocalIpv4Octets([(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255]);
-    }
-  }
-
-  const ipv4 = parseIpv4Octets(bare);
-  return ipv4 ? isLocalIpv4Octets(ipv4) : false;
+  const h = hostname.toLowerCase();
+  return (
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h === '127.0.0.1' ||
+    h === '::1' ||
+    h === '[::1]' ||
+    h === '::ffff:127.0.0.1' ||
+    h.endsWith('.local') ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(h)
+  );
 }

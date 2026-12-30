@@ -24,16 +24,13 @@ import { keyOf, parseMediaKey, type TmdbMediaType } from './media-key.ts';
 /** Anything with a TMDB id + media type identifies a title. */
 type TitleRef = { id: number; tmdbType: TmdbMediaType };
 
-// Storage keys. v2 holds the versioned profile record (profile-codec.ts:
-// plain JSON v3 writes with legacy LZ-String v2 dual-read);
-// v1 is the legacy plain-JSON profile, read once for migration and removed
-// only after the v2 copy has been written, read back and verified.
-const KEY_V1 = 'cinematch.profile.v1';
+// Storage keys. v2 holds the versioned plain-JSON v3 profile record (profile-codec.ts).
 const KEY_V2 = 'cinematch.profile.v2';
 /** An unreadable v2 record is copied here before anything overwrites it. */
 const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
 const KEY_MEMORY = 'cinematch.taste-memory:v1';
 const MAX_HISTORY = 1000; // oldest entries drop off past this — plenty for scoring, bounded for storage
+const MAX_WATCHLIST = 500;
 
 /** Where an imported rating came from. Imports without this field predate it and are Letterboxd. */
 export type ImportProvider = 'letterboxd-csv' | 'imdb-csv';
@@ -55,7 +52,7 @@ export interface HistoryEntry {
   /** Exact 0.5-5 rating when it came from an import (rating is its rounded 1-5 form). */
   stars?: number;
   ratedAt: number;
-  source: 'calibration' | 'result' | 'search' | 'import';
+  source: 'calibration' | 'result' | 'import';
   /** Imports only: which file format produced this rating. */
   provider?: ImportProvider;
   /** Imports only: the rating exactly as the source stated it (e.g. 7 on a 10 scale)… */
@@ -160,14 +157,7 @@ function sanitizeHistoryEntry(raw: unknown): HistoryEntry | null {
     rating: rating as RatingValue,
     stars: typeof raw.stars === 'number' && raw.stars >= 0.5 && raw.stars <= 5 ? raw.stars : undefined,
     ratedAt: num(raw.ratedAt, Date.now()),
-    source:
-      raw.source === 'calibration'
-        ? 'calibration'
-        : raw.source === 'search'
-          ? 'search'
-          : raw.source === 'import'
-            ? 'import'
-            : 'result',
+    source: raw.source === 'calibration' ? 'calibration' : raw.source === 'import' ? 'import' : 'result',
     provider: PROVIDERS.includes(raw.provider as ImportProvider) ? (raw.provider as ImportProvider) : undefined,
     rawRating: typeof raw.rawRating === 'number' && raw.rawRating > 0 && raw.rawRating <= 10 ? raw.rawRating : undefined,
     ratingScaleMax: raw.ratingScaleMax === 5 || raw.ratingScaleMax === 10 ? raw.ratingScaleMax : undefined,
@@ -178,13 +168,13 @@ function sanitizeWatchlistEntry(raw: unknown): WatchlistEntry | null {
   if (!isObj(raw)) return null;
   const id = num(raw.id, -1);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (id < 0 || !tmdbType) return null;
+  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
   return {
     id,
     tmdbType,
     title: str(raw.title, 'Untitled').slice(0, 200),
     year: num(raw.year),
-    posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
+    posterPath: typeof raw.posterPath === 'string' ? raw.posterPath.slice(0, 200) : null,
     addedAt: num(raw.addedAt, Date.now()),
   };
 }
@@ -221,7 +211,7 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     createdAt: num(raw.createdAt, base.createdAt),
     lastVisitAt: num(raw.lastVisitAt, base.lastVisitAt),
     history: dedupe(history).slice(-MAX_HISTORY),
-    watchlist: dedupe(watchlist),
+    watchlist: dedupe(watchlist).slice(-MAX_WATCHLIST),
     ...(dismissedKeys.length > 0 ? { dismissedKeys } : {}),
   };
 }
@@ -235,8 +225,10 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
 
 interface Loaded {
   profile: LocalProfile | null;
-  source: 'v2' | 'v1' | 'none';
+  source: 'v2' | 'none';
   issue: string | null;
+  rawLength: number;
+  storedLength: number;
 }
 
 /** Parses and sanitizes profile JSON, returning null on parsing or sanitization failure. */
@@ -248,17 +240,25 @@ function parseProfileText(json: string): LocalProfile | null {
   }
 }
 
-/** Prefers readable v2 storage, then legacy v1, returning its source and any
- * load issue. Saves unreadable v2 data aside unless an identical copy exists;
- * if copying fails, blocks v2 writes for the session to protect the original.
- * Storage read failures are treated as missing data. */
+/** Reads v2 storage, returning its source and any load issue. Saves unreadable
+ * v2 data aside unless an identical copy exists; if copying fails, blocks v2
+ * writes for the session to protect the original. Storage read failures are
+ * treated as missing data. */
 function loadStored(): Loaded {
   let issue: string | null = null;
   const raw2 = safeGet(KEY_V2);
   if (raw2) {
     const decoded = decodeProfileRecord(raw2);
     const profile = decoded.ok ? parseProfileText(decoded.json) : null;
-    if (profile) return { profile, source: 'v2', issue: null };
+    if (profile) {
+      return {
+        profile,
+        source: 'v2',
+        issue: null,
+        rawLength: decoded.ok ? decoded.json.length : 0,
+        storedLength: raw2.length,
+      };
+    }
     // Never overwrite a previously saved unreadable copy (H-07).
     // Preserve the first slot as-is; store distinct later corrupt payloads under
     // a unique timestamped suffix key (bounded to protect storage quota).
@@ -288,13 +288,7 @@ function loadStored(): Loaded {
       ? 'Saved taste memory could not be read. The unreadable data was kept aside and not deleted.'
       : 'Saved taste memory could not be read or copied aside. The original data was left untouched; changes are session only.';
   }
-  const raw1 = safeGet(KEY_V1);
-  if (raw1) {
-    const profile = parseProfileText(raw1);
-    if (profile) return { profile, source: 'v1', issue };
-    issue = issue ?? 'Your earlier saved profile could not be read. It was left untouched.';
-  }
-  return { profile: null, source: 'none', issue };
+  return { profile: null, source: 'none', issue, rawLength: 0, storedLength: 0 };
 }
 
 let cached: LocalProfile | null = null;
@@ -317,11 +311,9 @@ function notifyMemory(): void {
   }
 }
 
-/** Compresses and stores the profile, updates the last-write status and notifies
- * subscribers. Returns false on serialization, compression or storage failure,
- * or while writes are blocked to protect an unreadable stored record.
- * Compression is a storage optimization, not encryption: same-origin script
- * can still read the profile. */
+/** Serializes and stores the profile, updates the last-write status and notifies
+ * subscribers. Returns false on serialization or storage failure,
+ * or while writes are blocked to protect an unreadable stored record. */
 function writeProfile(profile: LocalProfile): boolean {
   if (v2WriteBlocked) {
     lastWriteOk = false;
@@ -332,8 +324,6 @@ function writeProfile(profile: LocalProfile): boolean {
   try {
     const json = JSON.stringify(profile);
     const record = encodeProfileRecord(json);
-    // If compression ever fails we do NOT fall back to rewriting the legacy v1
-    // key: the loader prefers v2, so that would leave a stale copy on top.
     if (record && safeSet(KEY_V2, record)) {
       ok = true;
       lastSizes = { raw: json.length, stored: record.length };
@@ -344,18 +334,6 @@ function writeProfile(profile: LocalProfile): boolean {
   lastWriteOk = ok;
   notifyMemory();
   return ok;
-}
-
-/** v1 → v2. The legacy key is removed ONLY after the compressed copy has been
- * written, read back, decoded, sanitised and found identical. Any failure
- * leaves v1 exactly as it was and the app keeps working from memory. */
-function migrateFromV1(profile: LocalProfile): void {
-  if (!writeProfile(profile)) return;
-  const raw = safeGet(KEY_V2);
-  const decoded = raw ? decodeProfileRecord(raw) : null;
-  const back = decoded?.ok ? parseProfileText(decoded.json) : null;
-  const normalise = (p: LocalProfile | null) => (p ? JSON.stringify(sanitizeProfile(JSON.parse(JSON.stringify(p)))) : '');
-  if (back && normalise(back) === normalise(profile)) safeRemove(KEY_V1);
 }
 
 /** Test seam: forgets all in-memory state so a test can start from a chosen storage state. */
@@ -369,8 +347,7 @@ export function __resetInMemoryStateForTests(): void {
 }
 
 /** Returns the shared mutable profile, loading or creating it on first access.
- * That first access updates the visit time and attempts to save/migrate storage;
- * failed storage writes leave the profile usable for this session. */
+ * Avoids rewriting an already valid v2 record just to bump lastVisitAt. */
 export function getProfile(): LocalProfile {
   if (cached) return cached;
   const loaded = loadStored();
@@ -378,8 +355,8 @@ export function getProfile(): LocalProfile {
   if (loaded.profile) {
     cached = loaded.profile;
     cached.lastVisitAt = Date.now();
-    if (loaded.source === 'v1') migrateFromV1(cached);
-    else writeProfile(cached);
+    lastWriteOk = !v2WriteBlocked && storageAccessible();
+    lastSizes = { raw: loaded.rawLength, stored: loaded.storedLength };
   } else {
     cached = freshProfile();
     writeProfile(cached);
@@ -410,17 +387,17 @@ export function setDisplayName(name: string): void {
   writeProfile(p);
 }
 
-/** Updates the avatar and attempts to save it; undefined removes the emoji selection. */
+/** Updates the avatar after validation and attempts to save it; undefined removes the emoji selection. */
 export function setAvatar(color: string, emoji: string | undefined): void {
   const p = getProfile();
-  p.avatarColor = color;
-  p.avatarEmoji = emoji;
+  if (/^#[0-9a-fA-F]{6}$/.test(color)) p.avatarColor = color;
+  p.avatarEmoji = emoji !== undefined && AVATAR_EMOJIS.includes(emoji) ? emoji : undefined;
   writeProfile(p);
 }
 
 /** Replaces this title's rating, appends it as the newest history row and attempts
  * to save. Drops leading history rows beyond the 1,000-entry cap. */
-export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result' | 'search'): void {
+export function recordRating(item: CatalogItem, rating: RatingValue, source: 'calibration' | 'result'): void {
   const p = getProfile();
   const entry: HistoryEntry = {
     id: item.id,
@@ -580,11 +557,10 @@ export function historyRatingFor(ref: TitleRef): RatingValue | undefined {
 /** Reconstructs a minimal CatalogItem from a history entry — just enough
  * for engine.processResultRating(), which only reads genres/vibe/
  * language/voteAverage/popularity/id off it. */
-export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean; ratedAt: number }[] {
+export function historyAsCatalogItems(): { item: CatalogItem; rating: number; imported: boolean }[] {
   return getProfile().history.map((h) => ({
     rating: h.stars ?? h.rating,
     imported: h.source === 'import',
-    ratedAt: h.ratedAt,
     item: {
       id: h.id,
       title: h.title,
@@ -628,6 +604,7 @@ export function toggleWatchlist(item: CatalogItem): boolean {
       posterPath: item.posterPath,
       addedAt: Date.now(),
     });
+    if (p.watchlist.length > MAX_WATCHLIST) p.watchlist = p.watchlist.slice(0, MAX_WATCHLIST);
   }
   writeProfile(p);
   return !already;
@@ -824,8 +801,15 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
       else if (h.ratedAt > ex.ratedAt) byKey.set(k, h);
     }
     const have = new Set(cur.watchlist.map((w) => keyOf(w)));
+    const addedWatchlist: WatchlistEntry[] = [];
+    for (const w of incoming.watchlist) {
+      const wk = keyOf(w);
+      if (have.has(wk)) continue;
+      have.add(wk);
+      addedWatchlist.push(w);
+    }
     cur.history = capHistory([...byKey.values()]);
-    cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))];
+    cur.watchlist = [...cur.watchlist, ...addedWatchlist].slice(0, MAX_WATCHLIST);
     cur.lastVisitAt = Date.now();
   }
   return writeProfile(cached!);
@@ -837,7 +821,7 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
  * to save it. Storage failures are ignored, so old records may remain. It does
  * not (and cannot) touch browser backups, sync copies or exported files. */
 export function eraseTasteMemory(): LocalProfile {
-  for (const k of [KEY_V1, KEY_V2, KEY_UNREADABLE, KEY_MEMORY]) safeRemove(k);
+  for (const k of [KEY_V2, KEY_UNREADABLE, KEY_MEMORY]) safeRemove(k);
   v2WriteBlocked = false;
   paused = false;
   loadIssue = null;

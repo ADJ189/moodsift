@@ -19,14 +19,16 @@ const REQUEST_TIMEOUT_MS = 9_000;
 
 export const isTmdbConfigured = import.meta.env.VITE_TMDB_DISABLED !== 'true';
 
+const SAFE_IMAGE_PATH = /^\/?[A-Za-z0-9_-]{1,80}\.(?:jpg|jpeg|png|webp)$/i;
+
 export function posterUrl(path: string | null, size: keyof typeof SIZES = 'lg'): string | null {
-  if (!path) return null;
+  if (!path || !SAFE_IMAGE_PATH.test(path)) return null;
   const clean = path.startsWith('/') ? path.slice(1) : path;
   return `${IMAGE_BASE}${SIZES[size]}/${clean}`;
 }
 
 export function backdropUrl(path: string | null): string | null {
-  if (!path) return null;
+  if (!path || !SAFE_IMAGE_PATH.test(path)) return null;
   const clean = path.startsWith('/') ? path.slice(1) : path;
   return `${IMAGE_BASE}${SIZES.xl}/${clean}`;
 }
@@ -36,36 +38,48 @@ export function tmdbDetailsUrl(id: number, tmdbType: 'movie' | 'tv'): string {
   return `https://www.themoviedb.org/${tmdbType}/${id}`;
 }
 
-// Session-lifetime cache, keyed by the fully-built request URL. TMDB data
-// for a given id/query is effectively static for the length of one visit
-// (a title's cast, ratings, and similar-titles list don't change minute
-// to minute), and several flows can request the exact same URL more than
-// once — reopening a detail modal, retyping a search query you already
-// ran, switching back to a title you just viewed. `inflight` also
-// collapses concurrent duplicate requests (e.g. two UI elements both
-// asking for the same title's watch providers on the same render) into
-// one network call instead of two.
-const responseCache = new Map<string, unknown>();
+// Session-lifetime LRU+TTL cache, keyed by the fully-built request URL.
+// `inflight` collapses concurrent duplicate requests into one network call.
+const responseCache = new Map<string, { value: unknown; expiresAt: number }>();
 const inflight = new Map<string, Promise<unknown>>();
-const CACHE_MAX = 300; // bounds memory on a very long session; oldest entries drop first
+const CACHE_MAX = 300;
+const CACHE_TTL_MS = 30 * 60_000;
+
+function readResponseCache<T>(key: string): { hit: true; value: T } | { hit: false } {
+  const entry = responseCache.get(key);
+  if (!entry) return { hit: false };
+  if (entry.expiresAt <= Date.now()) {
+    responseCache.delete(key);
+    return { hit: false };
+  }
+  responseCache.delete(key);
+  responseCache.set(key, entry);
+  return { hit: true, value: entry.value as T };
+}
+
+function writeResponseCache(key: string, value: unknown): void {
+  responseCache.delete(key);
+  responseCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+  while (responseCache.size > CACHE_MAX) {
+    const oldest = responseCache.keys().next().value;
+    if (oldest === undefined) break;
+    responseCache.delete(oldest);
+  }
+}
 
 /**
- * Fetches with a hard timeout and one retry. Mobile networks in particular
- * stall requests far more often than they hard-fail them — without a
- * timeout, a single slow request could leave the results screen hanging
- * indefinitely even though five other requests already came back fine.
+ * Fetches with a hard timeout and one retry on transient failures (5xx, 429,
+ * network/timeout). Non-retryable 4xx errors fail immediately without leaking
+ * full request URLs in thrown error messages.
  */
 async function tmdbFetch<T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   const sp = new URLSearchParams(params);
   const qs = sp.toString();
   const cacheKey = `${API_BASE}${path}${qs ? `?${qs}` : ''}`;
 
-  const cached = responseCache.get(cacheKey);
-  if (cached !== undefined) return cached as T;
+  const cached = readResponseCache<T>(cacheKey);
+  if (cached.hit) return cached.value;
 
-  // A cancellable request (live search-as-you-type) must not be shared
-  // with other callers — aborting it would cancel theirs too — so it
-  // skips the in-flight dedupe, though its result still lands in the cache.
   let result: T;
   if (signal) {
     result = await tmdbFetchUncached<T>(cacheKey, signal);
@@ -76,18 +90,26 @@ async function tmdbFetch<T>(path: string, params: Record<string, string> = {}, s
     inflight.set(cacheKey, promise);
     result = await promise;
   }
-  if (responseCache.size >= CACHE_MAX) {
-    const oldest = responseCache.keys().next().value;
-    if (oldest !== undefined) responseCache.delete(oldest);
-  }
-  responseCache.set(cacheKey, result);
+  writeResponseCache(cacheKey, result);
   return result;
+}
+
+class NonRetryableHttpError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`TMDB ${status}`);
+    this.status = status;
+  }
 }
 
 async function tmdbFetchUncached<T>(url: string, signal?: AbortSignal): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    }
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort();
     signal?.addEventListener('abort', onOuterAbort, { once: true });
@@ -99,16 +121,22 @@ async function tmdbFetchUncached<T>(url: string, signal?: AbortSignal): Promise<
       });
       clearTimeout(timer);
       signal?.removeEventListener('abort', onOuterAbort);
-      if (!res.ok) throw new Error(`TMDB ${res.status}: ${url}`);
+      if (!res.ok) {
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+          throw new NonRetryableHttpError(res.status);
+        }
+        throw new Error(`TMDB ${res.status}`);
+      }
       return (await res.json()) as T;
     } catch (err) {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onOuterAbort);
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError'); // never retry a cancelled request
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (err instanceof NonRetryableHttpError) throw err;
       lastErr = err;
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error(`TMDB request failed: ${url}`);
+  throw lastErr instanceof Error ? lastErr : new Error('TMDB request failed');
 }
 
 // ── Genre mapping ────────────────────────────────────────────────────────
@@ -918,7 +946,6 @@ export async function getGenreList(tmdbType: 'movie' | 'tv', signal?: AbortSigna
 export interface SearchFacetSpec {
   format?: 'movie' | 'tv' | 'both';
   genreIds?: number[];
-  genreMatch?: 'any' | 'all';
   excludeGenreIds?: number[];
   directorId?: number;
   castId?: number;
@@ -954,9 +981,7 @@ export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSi
           ? 'first_air_date.desc'
           : FACET_SORT_MAP[facets.sort ?? 'popularity'],
     };
-    if (facets.genreIds && facets.genreIds.length > 0) {
-      params.with_genres = facets.genreIds.join(facets.genreMatch === 'any' ? '|' : ',');
-    }
+    if (facets.genreIds && facets.genreIds.length > 0) params.with_genres = facets.genreIds.join(',');
     if (facets.excludeGenreIds && facets.excludeGenreIds.length > 0) {
       params.without_genres = facets.excludeGenreIds.join(',');
     }

@@ -81,14 +81,24 @@ export const REGIONS: RegionOption[] = [
 
 const STORAGE_KEY = 'cinematch-region';
 
-/** Best-effort guess from the browser's locale (e.g. "en-GB" → "GB").
- * Falls back to US, the largest single JustWatch dataset, when the
- * locale carries no usable country subtag. */
+const VALID_REGION_CODES = new Set(REGIONS.map((r) => r.code));
+
+/** Best-effort guess from the browser's locale (e.g. "en-GB" → "GB", "zh-Hans-CN" → "CN").
+ * Falls back to US when the locale carries no supported 2-letter region. */
 export function guessBrowserRegion(): string {
   try {
-    const locale = navigator.languages?.[0] ?? navigator.language;
-    const region = locale.split('-')[1]?.toUpperCase();
-    return region && region.length === 2 ? region : 'US';
+    const raw = navigator.languages?.[0] ?? navigator.language;
+    if (!raw) return 'US';
+    let candidate: string | undefined;
+    if (typeof Intl !== 'undefined' && typeof Intl.Locale === 'function') {
+      const parsed = new Intl.Locale(raw);
+      candidate = parsed.region ?? parsed.maximize().region;
+    } else {
+      const parts = raw.split('-');
+      candidate = parts.slice(1).find((p) => /^[a-zA-Z]{2}$/.test(p));
+    }
+    const upper = candidate?.toUpperCase();
+    return upper && VALID_REGION_CODES.has(upper) ? upper : 'US';
   } catch {
     return 'US';
   }

@@ -466,6 +466,20 @@ function remember(key: string, text: string): void {
   }
 }
 
+function hashReasons(reasons: readonly string[]): string {
+  let h = 2166136261;
+  for (const r of reasons) {
+    const clean = cleanField(r, MAX_REASON_CHARS);
+    for (let i = 0; i < clean.length; i++) {
+      h ^= clean.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    h ^= 124; // '|' separator
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
 /**
  * Asks the local model for one sentence rephrasing the item's rule-based
  * reasons. Returns `null` — meaning "keep the original reasons" — when local
@@ -477,7 +491,8 @@ export async function generateExplanation(item: ScoredItem, quizSummary: string)
   if (getAiMode() === 'lightweight' || status !== 'ready' || !worker) return null;
 
   const summary = cleanField(quizSummary, MAX_SUMMARY_CHARS);
-  const key = `${activeModelKey}|${keyOf(item)}|${summary}`;
+  const reasonsHash = hashReasons(item.reasons);
+  const key = `${activeModelKey}|${keyOf(item)}|${summary}|${reasonsHash}`;
 
   const hit = cache.get(key);
   if (hit !== undefined) {

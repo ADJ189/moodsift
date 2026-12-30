@@ -41,67 +41,87 @@ export class RecommendationEngine {
   private answers: QuizAnswers = {};
   private ratings: Record<string, number> = {};
   private ratedSeeds: RatingSeed[] = [];
+  private ratedTitles = new Map<string, string>();
+  private ratedSignals = new Map<string, string[]>();
+  private quizApplied = false;
+  private ratingsBatchApplied = false;
+  private resultRatingsApplied = new Map<string, { item: CatalogItem; rating: number; weightScale: number }>();
 
-  processQuiz(answers: QuizAnswers): void {
-    this.answers = answers;
-    if (answers.mood) this.genre[answers.mood] = (this.genre[answers.mood] ?? 0) + 1.0;
-    if (answers.vibe) this.vibe[answers.vibe] = (this.vibe[answers.vibe] ?? 0) + 1.0;
-    // "Who's watching" shifts the weights rather than hard-filtering: a
-    // family night leans toward adventure/animation/warm titles and away
-    // from horror and dark thrillers; friends lean toward comedy, horror
-    // and adventure; a date leans toward drama, comedy and warm picks.
-    // Solo has no adjustment — it is the unmodified taste profile.
-    const tilt = COMPANY_TILT[answers.company ?? 'solo'];
-    for (const [tag, w] of Object.entries(tilt.genre)) this.genre[tag] = (this.genre[tag] ?? 0) + w;
-    for (const [tag, w] of Object.entries(tilt.vibe)) this.vibe[tag] = (this.vibe[tag] ?? 0) + w;
-    if (answers.contentType && answers.contentType !== 'live_action') {
-      // An explicit style pick (anime/cartoon/sitcom) is more specific than
-      // the mood tap, so it's weighted a little higher.
-      const g = answers.contentType;
-      this.genre[g] = (this.genre[g] ?? 0) + 1.2;
+  private rebuildAffinities(): void {
+    this.genre = {};
+    this.vibe = {};
+    if (this.quizApplied) {
+      const answers = this.answers;
+      if (answers.mood) this.genre[answers.mood] = (this.genre[answers.mood] ?? 0) + 1.0;
+      if (answers.vibe) this.vibe[answers.vibe] = (this.vibe[answers.vibe] ?? 0) + 1.0;
+      const tilt = COMPANY_TILT[answers.company ?? 'solo'];
+      for (const [tag, w] of Object.entries(tilt.genre)) this.genre[tag] = (this.genre[tag] ?? 0) + w;
+      for (const [tag, w] of Object.entries(tilt.vibe)) this.vibe[tag] = (this.vibe[tag] ?? 0) + w;
+      if (answers.contentType && answers.contentType !== 'live_action') {
+        const g = answers.contentType;
+        this.genre[g] = (this.genre[g] ?? 0) + 1.2;
+      }
+    }
+    if (this.ratingsBatchApplied) {
+      for (const [key, rating] of Object.entries(this.ratings)) {
+        if (this.resultRatingsApplied.has(key)) continue;
+        const signals = this.ratedSignals.get(key) ?? [];
+        const weight = ((rating - 3) / 2) * 0.7;
+        for (const signal of signals) {
+          if (VIBES.has(signal)) this.vibe[signal] = (this.vibe[signal] ?? 0) + weight;
+          else this.genre[signal] = (this.genre[signal] ?? 0) + weight;
+        }
+      }
+    }
+    for (const { item, rating, weightScale } of this.resultRatingsApplied.values()) {
+      const weight = ((rating - 3) / 2) * 0.85 * weightScale;
+      for (const g of item.genres) this.genre[g] = (this.genre[g] ?? 0) + weight;
+      for (const v of item.vibe) this.vibe[v] = (this.vibe[v] ?? 0) + weight;
     }
   }
 
+  processQuiz(answers: QuizAnswers): void {
+    this.answers = answers;
+    this.quizApplied = true;
+    this.rebuildAffinities();
+  }
+
   /**
-   * `signalsBySeedId` maps each rated seed's id to the genre/vibe tags it
-   * represents, so the caller decides the taste vocabulary (kept out of the
-   * engine to avoid re-introducing a hardcoded catalog dependency here).
+   * `signalsBySeedKey` maps each rated seed's key to the genre/vibe tags it
+   * represents. Calling this repeatedly replaces prior seed ratings idempotently.
    */
   processRatings(
     ratings: Record<string, RatingValue>,
     seeds: RatingSeed[],
     signalsBySeedKey: Record<string, string[]>
   ): void {
-    this.ratings = { ...this.ratings, ...ratings };
+    this.ratings = {};
+    for (const [k, v] of this.resultRatingsApplied) this.ratings[k] = v.rating;
+    Object.assign(this.ratings, ratings);
     this.ratedSeeds = seeds;
-
-    for (const [key, rating] of Object.entries(ratings)) {
-      const signals = signalsBySeedKey[key] ?? [];
-      // -1 (hated) to +1 (loved), weighted higher than a single quiz tap
-      // since a rating reflects an actual watched title, not a mood guess.
-      const weight = ((rating - 3) / 2) * 0.7;
-      for (const signal of signals) {
-        if (VIBES.has(signal)) this.vibe[signal] = (this.vibe[signal] ?? 0) + weight;
-        else this.genre[signal] = (this.genre[signal] ?? 0) + weight;
-      }
+    this.ratedSignals.clear();
+    for (const [key, sigs] of Object.entries(signalsBySeedKey)) {
+      this.ratedSignals.set(key, sigs);
     }
+    for (const seed of seeds) {
+      this.ratedTitles.set(mediaKey(seed.tmdbType, seed.id), seed.title);
+    }
+    this.ratingsBatchApplied = true;
+    this.rebuildAffinities();
   }
 
   /**
    * Lets the user keep rating titles directly on the results screen and get
-   * a re-curated list without starting over. Unlike processRatings (which
-   * needs a signal map for the fixed calibration seeds), this reads
-   * genre/vibe straight off the live CatalogItem being rated — every live
-   * TMDB result already carries that data, so no lookup table is needed.
-   * Weighted slightly higher than a calibration-seed rating: rating an
-   * actual recommendation the engine just made is the strongest signal
-   * the app gets.
+   * a re-curated list without starting over. Idempotent per composite media key.
    */
   processResultRating(item: CatalogItem, rating: number, weightScale = 1): void {
-    this.ratings = { ...this.ratings, [keyOf(item)]: rating };
-    const weight = ((rating - 3) / 2) * 0.85 * weightScale;
-    for (const g of item.genres) this.genre[g] = (this.genre[g] ?? 0) + weight;
-    for (const v of item.vibe) this.vibe[v] = (this.vibe[v] ?? 0) + weight;
+    const k = keyOf(item);
+    const safeScale = Number.isFinite(weightScale) ? Math.max(0, weightScale) : 1;
+    this.ratings = { ...this.ratings, [k]: rating };
+    this.ratedTitles.set(k, item.title);
+    this.ratedSignals.set(k, [...item.genres, ...item.vibe]);
+    this.resultRatingsApplied.set(k, { item, rating, weightScale: safeScale });
+    this.rebuildAffinities();
   }
 
   private scoreItem(item: CatalogItem): number {
@@ -146,6 +166,24 @@ export class RecommendationEngine {
 
   private getReasonsFor(item: CatalogItem, signalsBySeedKey: Record<string, string[]>): string[] {
     const out: string[] = [];
+    const loved = Object.entries(this.ratings)
+      .filter(([, r]) => r >= 4)
+      .map(([key]) => key);
+    for (const hKey of loved) {
+      const sigs = signalsBySeedKey[hKey] ?? this.ratedSignals.get(hKey) ?? [];
+      const overlaps = sigs.some(
+        (g) => item.genres.includes(g as Genre) || item.vibe.includes(g as Vibe)
+      );
+      if (overlaps) {
+        const title =
+          this.ratedTitles.get(hKey) ??
+          this.ratedSeeds.find((t) => mediaKey(t.tmdbType, t.id) === hKey)?.title;
+        if (title) {
+          out.push(`Similar to ${title}, which you loved`);
+          break;
+        }
+      }
+    }
     if (this.answers.mood && item.genres.includes(this.answers.mood)) {
       out.push(`Matches your ${this.answers.mood} pick`);
     }
@@ -162,23 +200,6 @@ export class RecommendationEngine {
     }
     if (item.voteAverage >= 8) {
       out.push(`Highly rated (${item.voteAverage.toFixed(1)}/10)`);
-    }
-
-    const loved = Object.entries(this.ratings)
-      .filter(([, r]) => r >= 4)
-      .map(([key]) => key);
-    for (const hKey of loved) {
-      const sigs = signalsBySeedKey[hKey] ?? [];
-      const overlaps = sigs.some(
-        (g) => item.genres.includes(g as Genre) || item.vibe.includes(g as Vibe)
-      );
-      if (overlaps) {
-        const title = this.ratedSeeds.find((t) => mediaKey(t.tmdbType, t.id) === hKey)?.title;
-        if (title) {
-          out.push(`Similar to ${title}, which you loved`);
-          break;
-        }
-      }
     }
 
     if (out.length === 0) out.push('Popular pick that fits your filters');
