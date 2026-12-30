@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased] — Search pill & Command Palette hitboxes, unified focus ring, hit-target floor, Settings directional crossfade & dependency updates (`Quadro`)
+
+### Added
+
+- **Focus & hitbox regression gate** (`tests/focus-hitboxes.spec.ts`, `tests/search-integrity.spec.ts`, `tests/settings-integrity.spec.ts`, `tests/settings-studio.spec.ts`, `tests/unit/hallmark.test.ts`): asserts Command Palette & Search icon clicks focus their inputs with ring-free inner inputs, single unified `--focus-ring` across Search & Settings controls (incl. `textarea` and range sliders), coarse-pointer `>= 44px` hit areas via `elementFromPoint`, rapid `ArrowDown` tab settling + instant `Motion: Off`, nav indicator alignment after resize, mobile reverse drill-in, `320px` pill wrapping, and dead search selector absence.
+
+### Changed
+
+- **Search pill (Variant B) & Command Palette `<label>` wrap** (`src/components/search/SearchInput.svelte`, `src/styles/search.css`, `src/components/modals/CommandPalette.svelte`, `src/styles/effects.css`): replaced the underline bar with a `56px` `<label class="search-hitarea">` capsule pill owning click focus and `:focus-within` ring, moved Clear/Voice/Search out as matching pill siblings (wrapping cleanly at `≤ 480px`), shortened placeholder to `Search titles, directors, people…`, converted `.cmd-bar` to `<label>` (`cursor: text`) with inner input ring suppressed and inset `2px` violet bottom underline kept.
+- **Unified focus language & hit-target floor** (`src/styles/global.css`, `src/styles/primitives.css`, `src/styles/cards.css`, `src/styles/results.css`, `src/styles/rating.css`, `src/styles/header.css`, `src/styles/modal.css`, `src/styles/liquid-glass.css`, `src/styles/settings/{controls,index-cards,shell}.css`, `src/components/search/FacetSidebar.svelte`): replaced conflicting cyan outline + violet shadow with a single `--focus-ring` halo (`outline: 2px solid transparent; box-shadow: var(--focus-ring);`), added `textarea:focus-visible`, kept `.result-card :focus-visible` accent-independent for poster contrast, removed redundant local violet outlines, fixed `40px` coarse-pointer overrides (`cards.css`, `results.css`), added non-overlapping `::after` expansion on `.star`, `.stg-switch`, `.modal-close`, and `.sidebar-collapse-btn`, bumped `.watchlist-row-remove` (`32px` / `44px` coarse) and profile swatches/emoji (`24px`/`28px` desktop, `32px`/`40px` coarse, `8px` gap), and styled `#facet-rating` with `.stg-slider`.
+- **Settings directional crossfade (Variant A), indicator stability & mobile reverse drill-out** (`src/components/settings/{SettingsShell,SettingsNav}.svelte`, `src/styles/settings/{shell,index-cards}.css`): derived `forward`/`back` direction from `SETTINGS_SECTIONS` index order, moved `.stg-section-head` inside `.stg-stage-host > .stg-section-stage` for overlapped `12px` / `220ms` crossfade (leaving `SettingsPreviewStage` steady), used `onintrostart`/`onoutrostart` + `stageIn` cleanup so `aria-hidden`/`data-exiting` never stick on reversed transitions, added `ResizeObserver` + window resize + `document.fonts.ready` indicator remeasure with double-rAF transition suppression, added `200ms` mobile reverse drill-out animation, and skipped transitions on `jumpToSetting` / `Motion: Off` / `prefers-reduced-motion: reduce`.
+- **Dependencies** (`package.json`, `package-lock.json`, `bun.lock`): updated `svelte` `5.63.0` → `5.63.1`, `@sentry/svelte` and `@sentry/bundler-plugins` `11.29.0` → `11.30.0`, and `oxlint` `1.99.0` → `1.100.0` (kept `@axe-core/playwright` `4.14.1` and pinned static `@fontsource-variable/*` binaries).
+
+### Removed
+
+- Deleted ~576 lines of unreferenced legacy CSS from `src/styles/search.css` (`.search-bar`, `.search-field`, `.search-box-wrap`, `.search-panel*`, `.search-hero-inner`, `.search-similar-section`).
+
+### Verification
+
+- **Passed:** `bun run lint` (`oxlint 1.100.0`, 0 warnings / 0 errors); `bun test tests/unit` (**110/110**, 19 files, ~319 ms, incl. `bun.lock` parity); `npm run typecheck` (0 errors, 0 warnings); `bun x vite build`; `bun x playwright test --project=logic` (**96/96**); Chromium desktop + mobile (`settings-studio`, `settings-integrity`, `search-integrity`, `focus-hitboxes`: **46/46**); WebKit desktop (`settings-studio`, `settings-integrity`: **13/13**); `tests/a11y.spec.ts` (pre-dep-update run, Chromium desktop + mobile).
+- **Known unrelated note:** `tests/search-integrity.spec.ts:76` (`Genre popover Escape`) fails on `webkit-desktop` because Safari doesn't focus a `<button>` on click before `Escape` (`SearchFilterBar.svelte` unchanged).
+
 ## [Unreleased] — Search redesign & ratings, SonarCloud S1313 fix, AI lineup & Taste v3 foundation, Hallmark sweep, CI optimization & docs sync (`Quadro`)
 
 ### Added

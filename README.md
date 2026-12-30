@@ -225,7 +225,7 @@ worker/
   index.ts           Cloudflare Worker entry (ASSETS, relays, /wasm/*.wasm, COOP/COEP + enforced CSP, .map block)
   cors.ts, rate-limit.ts, tmdb-proxy.ts, omdb-proxy.ts, image-proxy.ts, model-proxy.ts, dev-proxy.ts
 public/wasm/         moodsift_core.wasm (13.1 KB gz) & moodsift_core_simd.wasm (12.7 KB gz)
-tests/               22 Playwright specs (8 pure-Node in `logic` + 14 UI specs)
+tests/               23 Playwright specs (8 pure-Node in `logic` + 15 UI specs)
 tests/unit/          19 pure-logic suites (110 tests): engine, taste-v2, chaos-monkey, perf-budgets, hallmark, privacy
 .github/workflows/   ci.yml, e2e.yml, codeql.yml, lighthouse.yml
 ```

@@ -19,7 +19,7 @@ no server-side user data (only optional, opt-out anonymous crash-only Sentry
 diagnostics when `VITE_SENTRY_DSN` is set).
 
 - **Live:** <https://moodsift.adj189.workers.dev/>
-- **Stack:** Svelte 5 runes + Strict TypeScript (`typescript` 7.1 native compiler + `svelte-check` via `@sveltejs/ts-content-mapper`) + Vite 8.4 (Rolldown/Oxc, Rust). Lint: `oxlint` 1.99 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
+- **Stack:** Svelte 5 runes + Strict TypeScript (`typescript` 7.1 native compiler + `svelte-check` via `@sveltejs/ts-content-mapper`) + Vite 8.4 (Rolldown/Oxc, Rust). Lint: `oxlint` 1.100 (Rust, 96 rules incl. `typescript`, `unicorn`, `oxc`, `import`).
 - **Deploy target:** Real Cloudflare **Worker** (`wrangler.jsonc`, `main: worker/index.ts`, Workers Static Assets, `run_worker_first: true`) — *not* Cloudflare Pages. Do not rename `"name": "moodsift"` (it is the `workers.dev` subdomain).
 
 ## Quick start & canonical toolchains
@@ -180,7 +180,7 @@ src/
 tests/
   fixtures.ts                   mockTmdb, mockSearchResults, completeQuiz, toResults, openSettings
   unit/*.test.ts                19 pure-logic suites (110 tests; node:test + assert/strict; Bun + Node 26)
-  *.spec.ts                     22 Playwright specs (8 pure-Node in `logic` + 14 UI specs; duplicate local-ai-matrix.spec.ts deleted)
+  *.spec.ts                     23 Playwright specs (8 pure-Node in `logic` + 15 UI specs incl. focus-hitboxes.spec.ts; duplicate local-ai-matrix.spec.ts deleted)
 ```
 
 When you add, move, or change the purpose of a file listed in `README.md`'s
