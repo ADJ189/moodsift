@@ -105,6 +105,7 @@ let worker: Worker | null = null;
 let nextReqId = 1;
 let lastBackend: V3BackendKind = null;
 let lastShaderF16 = false;
+let lastWorkerError: V3FallbackReason = null;
 let modeAbort = new AbortController();
 const pending = new Map<number, (resp: EmbedResponse) => void>();
 
@@ -169,8 +170,12 @@ function getWorker(): Worker | null {
         if ('kind' in data && data.kind === 'status') {
           lastBackend = data.backend;
           lastShaderF16 = data.shaderF16;
+          // Do not promote diagnostics to 'ready' here: the worker emits
+          // 'ready' as soon as the model loads, before embedding and scoring
+          // finish populating `lastSummary`. Stay in 'embedding' until
+          // `runV3ShadowEvaluation` publishes the complete summary.
           updateTasteDiagnostics({
-            state: data.state === 'downloading' ? 'downloading' : data.state === 'ready' ? 'ready' : 'fallback',
+            state: data.state === 'downloading' ? 'downloading' : data.state === 'ready' ? 'embedding' : 'fallback',
             backend: data.backend,
             shaderF16: data.shaderF16,
           });
@@ -204,6 +209,7 @@ async function defaultEmbedTexts(
   signal?: AbortSignal,
   getModeFn: () => string = getAiMode
 ): Promise<EmbedBatchResult | null> {
+  lastWorkerError = null;
   if (texts.length === 0 || signal?.aborted || getModeFn() === 'lightweight') return null;
   const combined = combineSignals(signal, modeAbort.signal);
   try {
@@ -245,8 +251,13 @@ async function defaultEmbedTexts(
               if ('ok' in resp && resp.ok) {
                 lastBackend = resp.backend;
                 lastShaderF16 = resp.shaderF16;
+                lastWorkerError = null;
                 resolve({ vectors: resp.vectors, backend: resp.backend, shaderF16: resp.shaderF16 });
               } else {
+                const errCode = 'error' in resp ? resp.error : '';
+                if (errCode === 'integrity-failed') lastWorkerError = 'integrity-failed';
+                else if (errCode === 'worker-error') lastWorkerError = 'worker-error';
+                else lastWorkerError = 'model-unavailable';
                 resolve(null);
               }
             });
@@ -395,7 +406,7 @@ export function evaluateV3Shadow(
   const genresByKey = new Map<string, readonly string[]>();
   for (const [key, item] of byKey) genresByKey.set(key, item.genres);
 
-  const v1Holdout = evaluateV1Holdout(candidates as readonly CatalogItem[], ratings, quiz, k, opts?.profileCatalog);
+  const v1Holdout = evaluateV1Holdout(candidates as readonly CatalogItem[], ratings, quiz, k, opts?.profileCatalog, strategy);
   const v2Holdout = evaluateHoldoutWith(
     ratings,
     k,
@@ -465,9 +476,11 @@ export function evaluateV3Shadow(
   const v3BeatsV2 = hasHoldout
     ? v3Holdout.ndcgAtK > v2Holdout.ndcgAtK && v3Holdout.precisionAtK >= v2Holdout.precisionAtK
     : false;
-  const meetsPromotionGate = hasHoldout
-    ? v3Holdout.ndcgAtK - v2Holdout.ndcgAtK >= 0.03 && v3Holdout.precisionAtK >= v2Holdout.precisionAtK
-    : false;
+  // The browser shadow client only evaluates a single-session, capped (32/32)
+  // within-holdout split and cannot verify the frozen offline full-pool gate
+  // (real data, 500..1000 catalog, >=100 ratings, bootstrap CI, slice
+  // regressions, MAE). Keep false here; run `scripts/taste-eval.mjs --gate`.
+  const meetsPromotionGate = false;
   return { v1Holdout, v2Holdout, v3Holdout, v3BeatsV2, meetsPromotionGate };
 }
 
@@ -566,6 +579,16 @@ export async function runV3ShadowEvaluation(
       const k = keyOf(c);
       if (!uniqueItems.has(k)) uniqueItems.set(k, c);
     }
+
+    // Avoid downloading the model or embedding candidates when fewer than 4
+    // rated titles exist in the available metadata pool (e.g. calibration-only
+    // seeds with no saved profile metadata).
+    const preMatchedRatings = ratings.filter((r) => uniqueItems.has(r.key)).length;
+    if (preMatchedRatings < 4) {
+      updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
+      return null;
+    }
+
     const toProcess = [...uniqueItems.values()];
 
     const vectorsByKey = new Map<string, Float32Array>();
@@ -602,7 +625,10 @@ export async function runV3ShadowEvaluation(
         activeShaderF16 = rawResp.shaderF16;
       }
       if (!vectors || vectors.length !== missing.length) {
-        updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'model-unavailable' });
+        updateTasteDiagnostics({
+          state: 'fallback',
+          fallbackReason: deps?.embedTexts ? 'model-unavailable' : (lastWorkerError ?? 'model-unavailable'),
+        });
         return null;
       }
       for (let i = 0; i < missing.length; i++) {
