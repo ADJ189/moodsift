@@ -42,7 +42,7 @@ export type SearchType = 'grouped' | 'compact' | 'expanded' | 'full-page';
 /** Desktop shell navigation layout. Top bar is the default. */
 export type NavLayout = 'topbar' | 'sidebar' | 'dock';
 
-export type EngineVersionPref = 'auto' | 'v2' | 'v1';
+export type EngineVersionPref = 'auto' | 'v3' | 'v2' | 'v1';
 
 export interface AppearancePreferences {
   version: 1;
@@ -185,7 +185,7 @@ const FIELD_OPTIONS = {
   navLayout: ['topbar', 'sidebar', 'dock'],
   compactMode: ['true', 'false'],
   adaptiveTint: ['true', 'false'],
-  engineVersion: ['auto', 'v2', 'v1'],
+  engineVersion: ['auto', 'v3', 'v2', 'v1'],
   browserEngine: ['auto', ...BROWSER_PROFILE_IDS],
   resultLayout: ['grid', 'list', 'spotlight'],
   shadows: ['minimal', 'standard', 'expressive'],

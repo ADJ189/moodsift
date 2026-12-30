@@ -128,9 +128,14 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
   },
   { id: 'discovery.region', section: 'discovery', label: 'Streaming region', description: 'Selects which country’s JustWatch provider list is shown.', type: 'select', storageKey: 'cinematch-region', defaultValue: 'US', resetScope: 'discovery', keywords: ['region', 'country', 'streaming', 'justwatch', 'providers'] },
   {
-    id: 'discovery.engineVersion', section: 'discovery', label: 'Taste Engine', description: 'Auto runs Taste v2 only when holdout evidence supports it, with v1 fallback.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'engineVersion', defaultValue: 'auto', resetScope: 'none',
-    options: [{ value: 'auto', label: 'Auto (v2)' }, { value: 'v2', label: 'Taste v2' }, { value: 'v1', label: 'v1 fallback' }],
-    keywords: ['engine', 'scoring', 'v1', 'v2', 'ranking', 'taste'],
+    id: 'discovery.engineVersion', section: 'discovery', label: 'Taste Engine', description: 'Auto picks Taste v3 when loaded and holdout-supported, else Taste v2 or v1.', type: 'segmented', storageKey: 'cinematch-appearance:v1', prefKey: 'engineVersion', defaultValue: 'auto', resetScope: 'none',
+    options: [
+      { value: 'auto', label: 'Auto (v3/v2)' },
+      { value: 'v3', label: 'Taste v3' },
+      { value: 'v2', label: 'Taste v2' },
+      { value: 'v1', label: 'v1 fallback' },
+    ],
+    keywords: ['engine', 'scoring', 'v1', 'v2', 'v3', 'ranking', 'taste', 'webgpu'],
   },
   { id: 'discovery.familySafe', section: 'discovery', label: 'Family-safe filter', description: 'Filters out mature certifications and horror picks.', type: 'toggle', storageKey: 'cinematch-workspace:v1', defaultValue: false, resetScope: 'discovery', keywords: ['family', 'safe', 'sfw', 'kids', 'certification', 'rating'] },
   { id: 'discovery.exploration', section: 'discovery', label: 'Exploration picks (per 24)', type: 'range', storageKey: 'cinematch-workspace:v1', defaultValue: 2, min: 0, max: 6, step: 1, resetScope: 'discovery', keywords: ['explore', 'variety', 'stretch', 'discovery'] },

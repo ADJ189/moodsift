@@ -9,6 +9,7 @@
   import MatchMeter from '../ui/MatchMeter.svelte';
   import PosterImage from '../ui/PosterImage.svelte';
   import StarRating from '../ui/StarRating.svelte';
+  import WatchedButton from '../ui/WatchedButton.svelte';
   import WatchlistButton from '../ui/WatchlistButton.svelte';
 
   interface Props {
@@ -76,6 +77,7 @@
     ></button>
     <div class="result-actions">
       <WatchlistButton {item} />
+      <WatchedButton {item} />
       <button
         class="result-quick-btn"
         type="button"

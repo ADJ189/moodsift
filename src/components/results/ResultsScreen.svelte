@@ -5,6 +5,7 @@
   import { guardArtworkAccent } from '../../lib/adaptive-theme';
   import { extractArtworkPalette } from '../../lib/artwork';
   import { BoundedCatalogCache } from '../../lib/catalog-cache';
+  import { resolveBrowserProfile } from '../../lib/browser-profile';
   import { applyContentFilters } from '../../lib/content-filters';
   import { RecommendationEngine } from '../../lib/engine';
   import { probeRuntimeHealth } from '../../lib/health';
@@ -14,6 +15,8 @@
   import { fetchExternalRatings, isOmdbConfigured } from '../../lib/omdb';
   import {
     getDismissedKeys,
+    getProfileCatalogItems,
+    getWatchedKeys,
     historyAsCatalogItems,
     historyRatingFor,
     isPersonalizationPaused,
@@ -23,7 +26,21 @@
   import { runShadowComparison, v2ToScoredItem, type EngineMode } from '../../lib/taste/shadow';
   import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
   import { runV3ShadowEvaluation, type V3ShadowSummary } from '../../lib/taste/v3-client';
-  import { backdropUrl, discoverCandidates, isTmdbConfigured, posterUrl, TmdbUnavailableError } from '../../lib/tmdb';
+  import {
+    getTasteDiagnostics,
+    subscribeTasteDiagnostics,
+    updateTasteDiagnostics,
+    type TasteDiagnosticsSnapshot,
+  } from '../../lib/taste/v3-status';
+  import {
+    backdropUrl,
+    discoverCandidates,
+    discoverMultiSourceCandidates,
+    getTitleEnrichment,
+    isTmdbConfigured,
+    posterUrl,
+    TmdbUnavailableError,
+  } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, RatingValue, ResultsMode, ScoredItem } from '../../lib/types';
   import { initMoodsiftCore } from '../../lib/wasm/coreBridge';
@@ -55,7 +72,10 @@
   const DISCOVERY_CACHE = new BoundedCatalogCache<CatalogItem[]>({ maxEntries: 12, ttlMs: 10 * 60_000 });
   const enrichAbort = new AbortController();
   let lastV3Shadow = $state<V3ShadowSummary | null>(null);
+  let tasteDiag = $state<TasteDiagnosticsSnapshot>(getTasteDiagnostics());
   let v3ShadowRan = false;
+  let lastMatchedRatings = $state(0);
+  const shownCounts: Record<string, number> = {};
 
   type ViewStatus = 'loading' | 'config-error' | 'outage' | 'error' | 'empty' | 'ready';
 
@@ -187,23 +207,15 @@
 
   function getConfiguredEngineMode(): EngineMode {
     const raw = (appearanceState.prefs as unknown as { engineVersion?: string }).engineVersion;
-    return raw === 'v1' || raw === 'v2' ? raw : 'auto';
+    return raw === 'v1' || raw === 'v2' || raw === 'v3' ? raw : 'auto';
   }
 
-  function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
-    const dismissed = new Set(getDismissedKeys());
-    const pool = allCandidates.filter(
-      (c) =>
-        !dismissed.has(keyOf(c)) &&
-        !(keyOf(c) in resultRatings) &&
-        historyRatingFor(c) === undefined
-    );
-    const space = workspaceState.activeSpace;
+  function buildRatingSignals(): RatingSignal[] {
     const historySignals: RatingSignal[] = isPersonalizationPaused()
       ? []
       : historyAsCatalogItems().map(({ item, rating, imported, ratedAt }) => ({
           key: keyOf(item),
-          value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
+          value: Math.max(0.5, Math.min(5, rating)),
           source: imported ? 'letterboxd' : 'in-app',
           timestampMs: ratedAt,
         }));
@@ -212,12 +224,46 @@
       value,
       source: 'in-app',
     }));
+    const dedup = new Map<string, RatingSignal>();
+    for (const s of [...historySignals, ...sessionRatings]) dedup.set(s.key, s);
+    return [...dedup.values()];
+  }
+
+  function buildProfileCatalog(): RichCatalogItem[] {
+    const map = new Map<string, RichCatalogItem>();
+    for (const p of isPersonalizationPaused() ? [] : getProfileCatalogItems()) {
+      map.set(keyOf(p), p);
+    }
+    for (const key of Object.keys(resultRatings)) {
+      const item = itemsByKey.get(key);
+      if (item && !map.has(key)) map.set(key, item as unknown as RichCatalogItem);
+    }
+    return [...map.values()];
+  }
+
+  function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
+    const dismissed = new Set(getDismissedKeys());
+    const watched = new Set(getWatchedKeys());
+    const pool = allCandidates.filter(
+      (c) =>
+        !dismissed.has(keyOf(c)) &&
+        !watched.has(keyOf(c)) &&
+        !(keyOf(c) in resultRatings) &&
+        historyRatingFor(c) === undefined
+    );
+    const space = workspaceState.activeSpace;
+    const allSignals = buildRatingSignals();
+    const profileCatalog = buildProfileCatalog();
+    const configuredMode = getConfiguredEngineMode();
     const shadow = runShadowComparison(
       pool,
       {
         quiz: quizAnswers,
-        ratings: [...historySignals, ...sessionRatings],
+        ratings: allSignals,
+        profileCatalog,
+        watchedKeys: [...watched],
         dismissedKeys: [...dismissed],
+        shownCounts,
         spaceIntent: {
           label: space.label,
           boostedGenres: space.boostedGenres,
@@ -225,11 +271,30 @@
         },
         explorationCount: mode === 'precise' ? 0 : workspaceState.explorationCount,
       },
-      getConfiguredEngineMode(),
+      configuredMode,
       Math.max(count * 3, 24)
     );
-    const rawScored: ScoredItem[] =
-      shadow.activeEngine === 'v2'
+    lastMatchedRatings = shadow.profileCoverage.matchedRatings;
+    const { v1Items: _v1, v2Items: _v2, ...compSummary } = shadow;
+    void _v1;
+    void _v2;
+    updateTasteDiagnostics({ lastComparison: compSummary });
+
+    const useV3Active =
+      Boolean(lastV3Shadow?.v3ScoredItems?.length) &&
+      (configuredMode === 'v3' || (configuredMode === 'auto' && Boolean(lastV3Shadow?.v3BeatsV2)));
+
+    const rawScored: ScoredItem[] = useV3Active
+      ? applyMoodSpaceRanking(
+          lastV3Shadow!.v3ScoredItems!.filter(
+            (item) =>
+              !dismissed.has(keyOf(item)) &&
+              !watched.has(keyOf(item)) &&
+              !(keyOf(item) in resultRatings) &&
+              historyRatingFor(item) === undefined
+          )
+        )
+      : shadow.activeEngine === 'v2'
         ? shadow.v2Items.map((v2, idx, arr) => v2ToScoredItem(v2, idx, arr.length))
         : applyMoodSpaceRanking(shadow.v1Items);
     let unseen = opts.ignoreShown ? rawScored : rawScored.filter((r) => !shownKeys.has(keyOf(r)));
@@ -237,7 +302,11 @@
       unseen = unseen.filter((r) => r.matchPct >= PRECISE_MIN_MATCH);
     }
     const batch = unseen.slice(0, count);
-    for (const item of batch) shownKeys.add(keyOf(item));
+    for (const item of batch) {
+      const k = keyOf(item);
+      shownKeys.add(k);
+      shownCounts[k] = (shownCounts[k] ?? 0) + 1;
+    }
     return batch;
   }
 
@@ -264,7 +333,11 @@
         }
       }
     };
-    await Promise.all(Array.from({ length: ENRICH_CONCURRENCY }, worker));
+    const maxConcurrency = Math.min(
+      ENRICH_CONCURRENCY,
+      resolveBrowserProfile(appearanceState.prefs.browserEngine).compute.maxConcurrentFetches
+    );
+    await Promise.all(Array.from({ length: maxConcurrency }, worker));
   }
 
   async function ensureBatch(count: number): Promise<{ batch: ScoredItem[]; note: string | null }> {
@@ -332,19 +405,38 @@
   }
 
   function scheduleV3Shadow() {
-    if (cancelled || v3ShadowRan || getAiMode() === 'lightweight' || isPersonalizationPaused()) return;
-    const signals: RatingSignal[] = historyAsCatalogItems().map(({ item, rating, imported, ratedAt }) => ({
-      key: keyOf(item),
-      value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
-      source: imported ? 'letterboxd' : 'in-app',
-      timestampMs: ratedAt,
-    }));
-    if (signals.length < 4 || allCandidates.length < 4) return;
+    if (cancelled || v3ShadowRan || isPersonalizationPaused()) return;
+    if (getAiMode() === 'lightweight') {
+      updateTasteDiagnostics({ state: 'disabled', fallbackReason: 'lightweight' });
+      return;
+    }
+    const signals = buildRatingSignals();
+    if (signals.length < 4 || allCandidates.length < 4) {
+      updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
+      return;
+    }
     v3ShadowRan = true;
-    // Strict shadow-only in v1.15.0: never reorders active results.
-    void runV3ShadowEvaluation(allCandidates, signals, quizAnswers, { signal: enrichAbort.signal }).then((summary) => {
-      if (!cancelled && summary) lastV3Shadow = summary;
-      void lastV3Shadow;
+    const profileCatalog = buildProfileCatalog();
+    void runV3ShadowEvaluation(allCandidates, signals, quizAnswers, {
+      signal: enrichAbort.signal,
+      profileCatalog,
+      watchedKeys: getWatchedKeys(),
+      dismissedKeys: getDismissedKeys(),
+      shownCounts,
+    }).then((summary) => {
+      if (cancelled || !summary) return;
+      lastV3Shadow = summary;
+      const modePref = getConfiguredEngineMode();
+      if (
+        summary.v3ScoredItems?.length &&
+        (modePref === 'v3' || (modePref === 'auto' && summary.v3BeatsV2))
+      ) {
+        const refreshed = rescore(targetCount(), { ignoreShown: true });
+        if (refreshed.length > 0 && !cancelled) {
+          currentResults = withPinnedRated(refreshed);
+          appState.setResults(currentResults);
+        }
+      }
     });
   }
 
@@ -361,7 +453,26 @@
       const cacheKey = `${JSON.stringify(filters())}:0`;
       let candidates = DISCOVERY_CACHE.get(cacheKey);
       if (!candidates) {
-        candidates = await discoverCandidates(filters());
+        // YouTube-style Stage-1 multi-source recall
+        const hist = isPersonalizationPaused() ? [] : historyAsCatalogItems();
+        const genreTally = new Map<string, number>();
+        for (const h of hist) {
+          if (h.rating < 4) continue;
+          for (const g of h.item.genres) genreTally.set(g, (genreTally.get(g) ?? 0) + (h.rating - 3));
+        }
+        const topHistoryGenres = [...genreTally.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 2)
+          .map(([g]) => g) as typeof quizAnswers.mood extends infer M ? Exclude<M, undefined>[] : never;
+        const lovedSeeds = [...hist]
+          .filter((h) => h.rating >= 4.5)
+          .sort((a, b) => b.ratedAt - a.ratedAt)
+          .slice(0, 2)
+          .map((h) => ({ id: h.item.id, tmdbType: h.item.tmdbType }));
+        candidates = await discoverMultiSourceCandidates(filters(), {
+          topHistoryGenres,
+          lovedSeeds,
+        });
         if (candidates.length > 0) DISCOVERY_CACHE.set(cacheKey, candidates);
       }
       if (cancelled) return;
@@ -425,6 +536,9 @@
     resultRatings = { ...resultRatings, [key]: value };
     resultRatingOrder = [...resultRatingOrder.filter((k) => k !== key), key];
     recordRating(item, value, 'result');
+    void getTitleEnrichment(item.id, item.tmdbType, enrichAbort.signal).then((meta) => {
+      if (meta && !cancelled) profileState.enrichItem(item, meta);
+    });
     profileState.refresh();
     curating = true;
 
@@ -490,13 +604,16 @@
 
   const filteredResults = $derived.by(() => {
     if (!familySafeFilter && !shortRuntimeFilter && !unwatchedFilter) return currentResults;
-    const rated = new Set<string>(Object.keys(resultRatings));
+    const watchedOrRated = new Set<string>([
+      ...Object.keys(resultRatings),
+      ...profileState.watchedKeys,
+    ]);
     const allowed = new Set(
       applyContentFilters(currentResults as unknown as RichCatalogItem[], {
         familySafeOnly: familySafeFilter,
         maxRuntimeMin: shortRuntimeFilter ? 120 : undefined,
         watchStatus: unwatchedFilter ? 'unwatched' : 'all',
-        ratedKeys: rated,
+        ratedKeys: watchedOrRated,
       }).map((r) => keyOf(r))
     );
     return currentResults.filter((r) => allowed.has(keyOf(r)));
@@ -560,6 +677,7 @@
 
   let unsubLlm: () => void = () => {};
   let unsubAiMode: () => void = () => {};
+  let unsubTasteDiag: () => void = () => {};
 
   onMount(() => {
     unsubLlm = subscribeLlm(() => {
@@ -572,6 +690,9 @@
     unsubAiMode = subscribeAiMode(() => {
       aiRun += 1;
       aiReasons = {};
+    });
+    unsubTasteDiag = subscribeTasteDiagnostics(() => {
+      if (!cancelled) tasteDiag = getTasteDiagnostics();
     });
     const onVisibility = () => {
       if (document.hidden) DISCOVERY_CACHE.pruneExpired();
@@ -590,6 +711,7 @@
     aiRun += 1;
     unsubLlm();
     unsubAiMode();
+    unsubTasteDiag();
     if (rateTimer !== null) window.clearTimeout(rateTimer);
     compareState.clear(true);
   });
@@ -801,6 +923,27 @@
             {/if}
           </div>
         </div>
+
+        {#if getAiMode() !== 'lightweight' && (tasteDiag.state === 'downloading' || tasteDiag.state === 'embedding' || tasteDiag.state === 'ready' || (tasteDiag.state === 'fallback' && tasteDiag.fallbackReason && tasteDiag.fallbackReason !== 'insufficient-ratings'))}
+          <p class="results-note stagger-in" role="status" aria-live="polite" data-taste-banner={tasteDiag.state}>
+            <Icon svg={ICON.cpu} size={13} />
+            {#if tasteDiag.state === 'downloading'}
+              Loading Taste v3 embeddings (~34 MB, MIT, on-device {tasteDiag.backend === 'webgpu' ? 'WebGPU' : 'WASM'})… using Taste v2 meanwhile.
+            {:else if tasteDiag.state === 'embedding'}
+              Scoring Taste v3 embeddings locally via Rust/WASM ABI v5…
+            {:else if tasteDiag.state === 'ready'}
+              Taste v3 ready ({tasteDiag.backend === 'webgpu' ? (tasteDiag.shaderF16 ? 'WebGPU f16' : 'WebGPU') : 'WASM'}).
+            {:else}
+              Using Taste v2 fallback ({tasteDiag.fallbackReason}).
+            {/if}
+          </p>
+        {/if}
+
+        {#if lastMatchedRatings < 4}
+          <p class="results-note stagger-in" data-confidence="early">
+            <Icon svg={ICON.info} size={13} /> Early guess — mark a few watched &amp; rated titles in Settings → Profile &amp; Taste to sharpen recommendations.
+          </p>
+        {/if}
 
         {#if batchNote}
           <p class="results-note stagger-in">
