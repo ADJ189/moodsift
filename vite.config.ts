@@ -73,7 +73,7 @@ export default defineConfig(({ command, mode }) => {
         ? [
             sentryVitePlugin({
               org: 'adj189',
-              project: 'moodsift-frontend',
+              project: 'moodsift',
               authToken: sentryAuthToken,
               release: { name: sentryRelease },
               sourcemaps: {
