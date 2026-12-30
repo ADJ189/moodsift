@@ -25,7 +25,7 @@
   import { defaultResourceGuard } from '../../lib/resource-guard';
   import { runShadowComparison, v2ToScoredItem, type EngineMode } from '../../lib/taste/shadow';
   import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
-  import { runV3ShadowEvaluation, type V3ShadowSummary } from '../../lib/taste/v3-client';
+  import { runV3ShadowEvaluation } from '../../lib/taste/v3-client';
   import {
     getTasteDiagnostics,
     subscribeTasteDiagnostics,
@@ -71,7 +71,6 @@
   const ENRICH_BUDGET_MS = 6000;
   const DISCOVERY_CACHE = new BoundedCatalogCache<CatalogItem[]>({ maxEntries: 12, ttlMs: 10 * 60_000 });
   const enrichAbort = new AbortController();
-  let lastV3Shadow = $state<V3ShadowSummary | null>(null);
   let tasteDiag = $state<TasteDiagnosticsSnapshot>(getTasteDiagnostics());
   let v3ShadowRan = false;
   let lastMatchedRatings = $state(0);
@@ -280,21 +279,8 @@
     void _v2;
     updateTasteDiagnostics({ lastComparison: compSummary });
 
-    const useV3Active =
-      Boolean(lastV3Shadow?.v3ScoredItems?.length) &&
-      (configuredMode === 'v3' || (configuredMode === 'auto' && Boolean(lastV3Shadow?.v3BeatsV2)));
-
-    const rawScored: ScoredItem[] = useV3Active
-      ? applyMoodSpaceRanking(
-          lastV3Shadow!.v3ScoredItems!.filter(
-            (item) =>
-              !dismissed.has(keyOf(item)) &&
-              !watched.has(keyOf(item)) &&
-              !(keyOf(item) in resultRatings) &&
-              historyRatingFor(item) === undefined
-          )
-        )
-      : shadow.activeEngine === 'v2'
+    const rawScored: ScoredItem[] =
+      shadow.activeEngine === 'v2'
         ? shadow.v2Items.map((v2, idx, arr) => v2ToScoredItem(v2, idx, arr.length))
         : applyMoodSpaceRanking(shadow.v1Items);
     let unseen = opts.ignoreShown ? rawScored : rawScored.filter((r) => !shownKeys.has(keyOf(r)));
@@ -449,20 +435,6 @@
       watchedKeys: getWatchedKeys(),
       dismissedKeys: getDismissedKeys(),
       shownCounts,
-    }).then((summary) => {
-      if (cancelled || !summary) return;
-      lastV3Shadow = summary;
-      const modePref = getConfiguredEngineMode();
-      if (
-        summary.v3ScoredItems?.length &&
-        (modePref === 'v3' || (modePref === 'auto' && summary.v3BeatsV2))
-      ) {
-        const refreshed = rescore(targetCount(), { ignoreShown: true });
-        if (refreshed.length > 0 && !cancelled) {
-          currentResults = withPinnedRated(refreshed);
-          appState.setResults(currentResults);
-        }
-      }
     });
   }
 
@@ -582,6 +554,47 @@
         applyBatch(withPinnedRated(batch), note);
       })();
     }, RATE_DEBOUNCE_MS);
+  }
+
+  function onClearResult(item: ScoredItem) {
+    const key = keyOf(item);
+    const nextRatings = { ...resultRatings };
+    delete nextRatings[key];
+    resultRatings = nextRatings;
+    resultRatingOrder = resultRatingOrder.filter((k) => k !== key);
+    profileState.unrateItem(item);
+    showToast(`Cleared rating for \u201c${item.title}\u201d`);
+    curating = true;
+
+    if (rateTimer !== null) window.clearTimeout(rateTimer);
+    const token = ++drawToken;
+    rateTimer = window.setTimeout(() => {
+      rateTimer = null;
+      void (async () => {
+        const { batch, note } = await ensureBatch(targetCount());
+        if (cancelled || token !== drawToken) return;
+        applyBatch(withPinnedRated(batch), note);
+      })();
+    }, RATE_DEBOUNCE_MS);
+  }
+
+  function onDismissResult(item: ScoredItem) {
+    const key = keyOf(item);
+    currentResults = currentResults.filter((r) => keyOf(r) !== key);
+    const nextRatings = { ...resultRatings };
+    delete nextRatings[key];
+    resultRatings = nextRatings;
+    resultRatingOrder = resultRatingOrder.filter((k) => k !== key);
+    if (rateTimer !== null) {
+      window.clearTimeout(rateTimer);
+      rateTimer = null;
+    }
+    const token = ++drawToken;
+    void (async () => {
+      const { batch, note } = await ensureBatch(targetCount());
+      if (cancelled || token !== drawToken) return;
+      applyBatch(withPinnedRated(batch), note);
+    })();
   }
 
   async function refreshReasons(results: ScoredItem[]) {
@@ -1144,6 +1157,8 @@
       rating={resultRatings[activeKey] ?? historyRatingFor(detailItem)}
       opener={detailOpener}
       onRate={(v) => detailItem && onRateResult(detailItem, v)}
+      onClear={() => detailItem && onClearResult(detailItem)}
+      onDismiss={() => detailItem && onDismissResult(detailItem)}
       onClose={() => {
         detailItem = null;
         detailOpener = undefined;

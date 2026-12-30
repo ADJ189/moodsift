@@ -59,8 +59,8 @@
   }
 
   async function clearCache() {
-    await clearEmbeddingCache();
-    showToast('Cleared cached Taste v3 embeddings.');
+    const ok = await clearEmbeddingCache();
+    showToast(ok ? 'Cleared cached Taste v3 embeddings.' : 'Could not clear cached Taste v3 embeddings.');
   }
 </script>
 

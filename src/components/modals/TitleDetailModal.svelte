@@ -21,10 +21,12 @@
     rating?: RatingValue;
     opener?: HTMLElement;
     onRate: (value: RatingValue) => void;
+    onClear?: () => void;
+    onDismiss?: () => void;
     onClose: () => void;
   }
 
-  let { item, rating = undefined, opener, onRate, onClose }: Props = $props();
+  let { item, rating = undefined, opener, onRate, onClear, onDismiss, onClose }: Props = $props();
 
   let dialogEl = $state<HTMLElement | null>(null);
   let closeBtnEl = $state<HTMLButtonElement | null>(null);
@@ -94,6 +96,7 @@
     dismissTitle(item);
     profileState.refresh();
     showToast(`Hidden \u201c${item.title}\u201d \u2014 Taste v2/v3 will steer away from similar picks`);
+    onDismiss?.();
     close();
   }
 </script>
@@ -231,8 +234,12 @@
           close();
         }}
         onClear={() => {
-          profileState.unrateItem(item);
-          showToast(`Cleared rating for \u201c${item.title}\u201d`);
+          if (onClear) {
+            onClear();
+          } else {
+            profileState.unrateItem(item);
+            showToast(`Cleared rating for \u201c${item.title}\u201d`);
+          }
         }}
       />
     </div>

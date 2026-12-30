@@ -102,7 +102,7 @@
 
 <style>
   .star.half-filled .star-glyph {
-    background: linear-gradient(90deg, var(--gold, currentColor) 50%, color-mix(in srgb, currentColor 28%, transparent) 50%);
+    background: linear-gradient(90deg, var(--amber) 50%, var(--border-strong) 50%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;

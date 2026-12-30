@@ -61,9 +61,12 @@
       genreOpen = false;
     }
   }
-</script>
 
-<svelte:window onkeydown={onBarKeydown} />
+  $effect(() => {
+    window.addEventListener('keydown', onBarKeydown, true);
+    return () => window.removeEventListener('keydown', onBarKeydown, true);
+  });
+</script>
 
 <div class="sfb-wrap">
   <div class="sfb-bar" role="toolbar" aria-label="Search filters">

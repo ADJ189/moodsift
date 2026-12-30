@@ -26,6 +26,7 @@
   let starter = $state<CatalogItem[]>([]);
   let searchResults = $state<CatalogItem[]>([]);
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let searchReqToken = 0;
   let closed = false;
   const abortCtrl = new AbortController();
 
@@ -78,6 +79,7 @@
   function onQueryInput(e: Event) {
     query = (e.currentTarget as HTMLInputElement).value;
     if (searchTimer !== null) clearTimeout(searchTimer);
+    const token = ++searchReqToken;
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       searchResults = [];
@@ -88,15 +90,23 @@
     searchTimer = setTimeout(() => {
       void searchMulti(trimmed, abortCtrl.signal)
         .then((items) => {
-          if (!closed && query.trim() === trimmed) searchResults = items.slice(0, 20);
+          if (!closed && token === searchReqToken) searchResults = items.slice(0, 20);
         })
         .catch(() => {
-          if (!closed) searchResults = [];
+          if (!closed && token === searchReqToken) searchResults = [];
         })
         .finally(() => {
-          if (!closed) searching = false;
+          if (!closed && token === searchReqToken) searching = false;
         });
     }, 280);
+  }
+
+  function onModalKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
   }
 
   function backfillEnrichment(item: CatalogItem) {
@@ -125,6 +135,7 @@
   onclick={(e) => {
     if (e.target === e.currentTarget) close();
   }}
+  onkeydown={onModalKeydown}
 >
   <div
     bind:this={dialogEl}
