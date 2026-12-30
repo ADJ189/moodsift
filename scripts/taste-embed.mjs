@@ -49,8 +49,8 @@ export function createVerifiedFetch({ files = loadManifest(), fetchImpl = global
   const pinnedMarker = `/resolve/${EMBEDDING_MODEL.revision}/`;
   return async (input, init = {}) => {
     const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    // Some transformers.js v4.3.1 metadata probes hard-code `resolve/main`.
-    // Rewrite those probes to the pinned commit before any network call so
+    // Defense-in-depth: rewrite any `resolve/main` metadata probes (seen on
+    // transformers.js v4.3.1) to the pinned commit before any network call so
     // every byte still comes from the manifest revision and is verified.
     const url = rawUrl.replace('/resolve/main/', pinnedMarker);
     const nextInput = typeof input === 'string' ? url : new URL(url);
@@ -87,9 +87,9 @@ export async function loadExtractor({ cacheDir = DEFAULT_CACHE_DIR, files = load
   env.remotePathTemplate = '{model}/resolve/{revision}/';
   env.fetch = createVerifiedFetch({ files, fetchImpl });
 
-  // Load tokenizer + model directly instead of `pipeline()`: v4.3.1's
-  // pipeline metadata probe drops `revision` and would request `main`.
-  // Direct classes keep every request pinned to the manifest revision.
+  // Load tokenizer + model directly instead of `pipeline()`: keeps every
+  // request pinned to the manifest revision (works around v4.3.1's pipeline
+  // metadata probe dropping `revision`, kept intact on v4.4.0+).
   const opts = { revision: EMBEDDING_MODEL.revision };
   const [tokenizer, model] = await Promise.all([
     AutoTokenizer.from_pretrained(EMBEDDING_MODEL.repo, opts),
