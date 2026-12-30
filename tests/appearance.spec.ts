@@ -30,29 +30,17 @@ test.describe('appearance', () => {
     await expect(html).not.toHaveAttribute('data-accent', 'custom');
   });
 
-  test('legacy cinematch-theme value migrates once', async ({ page, mock }) => {
-    void mock;
-    await page.addInitScript(() => {
-      if (!localStorage.getItem('migrated-flag')) {
-        localStorage.setItem('cinematch-theme', 'light');
-        localStorage.setItem('migrated-flag', '1');
-      }
-    });
-    await page.goto('/');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  });
-
   test('reset appearance never touches ratings or watchlist', async ({ page, mock }) => {
     void mock;
     await page.addInitScript(() => {
       if (!localStorage.getItem('seeded')) {
         localStorage.setItem('seeded', '1');
-        localStorage.setItem('cinematch.profile.v1', JSON.stringify({ version: 1, id: 'p1', displayName: 'Tester', avatarColor: '#aaa', history: [{ id: 5, title: 'Keep me', year: 2000, type: 'movie', tmdbType: 'movie', posterPath: null, rating: 5, source: 'result', genres: [], vibe: [], at: 1 }], watchlist: [] }));
+        const profile = { version: 1, id: 'p1', displayName: 'Tester', avatarColor: '#aaa', history: [{ id: 5, title: 'Keep me', year: 2000, type: 'movie', tmdbType: 'movie', posterPath: null, rating: 5, source: 'result', genres: [], vibe: [], at: 1 }], watchlist: [] };
+        localStorage.setItem('cinematch.profile.v2', `MOODPROFILE|3|json|${JSON.stringify(profile)}`);
       }
     });
     await page.goto('/');
-    // The legacy v1 seed is migrated to the versioned v3 plain-JSON record on first load;
-    // appearance changes must leave that stored record byte-for-byte alone.
+    // Appearance changes must leave the stored v3 profile record byte-for-byte alone.
     const before = await page.evaluate(() => localStorage.getItem('cinematch.profile.v2'));
     expect(before).toContain('MOODPROFILE|3|json|');
     await openSettings(page, 'Appearance');

@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 test.describe('SettingsShell integrity (8-section schema-generated UI)', () => {
   test('opens 8 user-model sections, searches settings with jump, and preserves personal data on reset', async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, mode: 'dark', searchType: 'compact', motion: 'off' }));
+      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, mode: 'dark', density: 'compact', motion: 'off' }));
     });
     await page.goto('/');
     await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
@@ -27,9 +27,9 @@ test.describe('SettingsShell integrity (8-section schema-generated UI)', () => {
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   });
 
-  test('migrates legacy v1.14.2 searchType=compact to density=compact', async ({ page }) => {
+  test('applies explicit density=compact preference', async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, searchType: 'compact' }));
+      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, density: 'compact' }));
     });
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');

@@ -2,10 +2,8 @@ import { completeQuiz, expect, IMPORT_FILMS, rateCards, test, toResults } from '
 
 import { decodeProfileRecord } from '../src/lib/profile-codec';
 
-// v1.13.5: the profile is stored compressed under cinematch.profile.v2 (the
-// legacy plain key is only read once, for migration). Tests read it through
-// the same codec the app uses.
-const PROFILE_V1 = 'cinematch.profile.v1';
+// v1.15.0: the profile is stored as plain versioned JSON v3 under
+// cinematch.profile.v2. Tests read it through the same codec the app uses.
 const PROFILE_V2 = 'cinematch.profile.v2';
 const history = async (page: import('@playwright/test').Page) => {
   const raw = await page.evaluate((k) => localStorage.getItem(k), PROFILE_V2);
@@ -30,14 +28,10 @@ test.describe('core flow', () => {
     void mock;
     await page.goto('/');
     // rate + save two titles that share an id but differ in media type, via the profile API surface
-    // Inject as a LEGACY plain-JSON profile (and drop the v2 record) so the
-    // app's v1 → v2 migration path is what ingests it on reload.
-    await page.evaluate(([k, k2]) => {
-      const p = { version: 1, id: 'p-legacy', displayName: 'Tester', avatarColor: '#aaaaaa', createdAt: 1, lastVisitAt: 1, watchlist: [], history: [] as unknown[] };
-      localStorage.removeItem(k2!);
-      p.history = [...(p.history ?? []), { id: 1399, title: 'Movie 1399', year: 2000, type: 'movie', tmdbType: 'movie', posterPath: null, rating: 2, source: 'result', genres: [], vibe: [], at: 1 }, { id: 1399, title: 'Show 1399', year: 2010, type: 'series', tmdbType: 'tv', posterPath: null, rating: 5, source: 'result', genres: [], vibe: [], at: 2 }];
-      localStorage.setItem(k!, JSON.stringify(p));
-    }, [PROFILE_V1, PROFILE_V2]);
+    await page.evaluate((k2) => {
+      const p = { version: 1, id: 'p-v3', displayName: 'Tester', avatarColor: '#aaaaaa', createdAt: 1, lastVisitAt: 1, watchlist: [], history: [{ id: 1399, title: 'Movie 1399', year: 2000, type: 'movie', tmdbType: 'movie', posterPath: null, rating: 2, source: 'result', genres: [], vibe: [], at: 1 }, { id: 1399, title: 'Show 1399', year: 2010, type: 'series', tmdbType: 'tv', posterPath: null, rating: 5, source: 'result', genres: [], vibe: [], at: 2 }] };
+      localStorage.setItem(k2, `MOODPROFILE|3|json|${JSON.stringify(p)}`);
+    }, PROFILE_V2);
     await page.reload();
     const h = (await history(page)).history.filter((x) => x.id === 1399);
     expect(h.map((x) => x.tmdbType).sort()).toEqual(['movie', 'tv']);

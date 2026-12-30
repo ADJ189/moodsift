@@ -163,7 +163,7 @@ test.describe('environment matrix', () => {
 
   test('an unreadable stored profile is set aside, not deleted', async ({ page, mock }) => {
     void mock;
-    const corrupt = 'MOODPROFILE|2|lz-utf16|not-real-data';
+    const corrupt = 'MOODPROFILE|3|json|{not-real-data';
     await page.addInitScript((val) => localStorage.setItem('cinematch.profile.v2', val), corrupt);
     await page.goto('/');
     await expect(page.getByRole('button', { name: /find my next watch|get fresh picks/i })).toBeVisible();
