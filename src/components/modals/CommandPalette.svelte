@@ -251,7 +251,7 @@
   }}
 >
   <div bind:this={dialogEl} class="cmd-dialog" role="dialog" aria-modal="true" aria-label="Command menu">
-    <div class="cmd-bar">
+    <label class="cmd-bar">
       <Icon svg={ICON.command} size={18} className="cmd-icon" />
       <input
         bind:this={inputEl}
@@ -274,7 +274,7 @@
         onkeydown={onInputKeydown}
       />
       <kbd class="kbd">Esc</kbd>
-    </div>
+    </label>
 
     <ul bind:this={listEl} class="cmd-list" id="cmd-list" role="listbox" aria-label="Results">
       {#if items.length === 0}

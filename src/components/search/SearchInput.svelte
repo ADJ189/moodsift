@@ -4,7 +4,7 @@
 
   let {
     value = $bindable(''),
-    placeholder = 'Search titles, directors, or try: director:"Nolan" genre:scifi year:2010-2024 rating>=8',
+    placeholder = 'Search titles, directors, people…',
     loading = false,
     recentSearches = [],
     onSubmit,
@@ -86,24 +86,26 @@
       onSubmit();
     }}
   >
-    <div class="search-underline-wrap">
-      <span class="search-underline-icon" aria-hidden="true">
-        <Icon svg={ICON.search} size={19} />
-      </span>
-      <input
-        bind:this={inputEl}
-        bind:value
-        class="search-input search-underline-input"
-        type="search"
-        role="combobox"
-        aria-label="Search for a title"
-        aria-expanded="false"
-        aria-controls="search-stage-results"
-        aria-autocomplete="list"
-        autocomplete="off"
-        spellcheck="false"
-        {placeholder}
-      />
+    <div class="search-pill-row">
+      <label class="search-hitarea">
+        <span class="search-hitarea-icon" aria-hidden="true">
+          <Icon svg={ICON.search} size={18} />
+        </span>
+        <input
+          bind:this={inputEl}
+          bind:value
+          class="search-input search-pill-input"
+          type="search"
+          role="combobox"
+          aria-label="Search for a title"
+          aria-expanded="false"
+          aria-controls="search-stage-results"
+          aria-autocomplete="list"
+          autocomplete="off"
+          spellcheck="false"
+          {placeholder}
+        />
+      </label>
       {#if value}
         <button
           type="button"
