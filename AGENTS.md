@@ -81,7 +81,7 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 1. `bun run typecheck` — 0 errors (checks `src/`, `worker/`, `tests/`, `vite.config.ts`, `playwright.config.ts`).
 2. `bun run lint` — **0 warnings, 0 errors**.
 3. `bun run build` — succeeds cleanly (`dist/`).
-4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **116/116** across 20 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
+4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **122/122** across 21 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
 5. `npm run test:logic` — 8 pure-Node specs pass with zero browser launch.
 6. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 7. Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
@@ -181,7 +181,7 @@ src/
     sha256.ts, ai-diagnostics.ts, ai-engine.ts, ai-worker.ts, llm.ts
 tests/
   fixtures.ts                   mockTmdb, mockSearchResults, completeQuiz, toResults, openSettings
-  unit/*.test.ts                20 pure-logic suites (116 tests; node:test + assert/strict; Bun + Node 26)
+  unit/*.test.ts                21 pure-logic suites (122 tests; node:test + assert/strict; Bun + Node 26)
   *.spec.ts                     23 Playwright specs (8 pure-Node in `logic` + 15 UI specs incl. focus-hitboxes.spec.ts; duplicate local-ai-matrix.spec.ts deleted)
 ```
 

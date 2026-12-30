@@ -11,7 +11,10 @@ Nothing about you is stored on any server this project runs. Everything
 Moodsift "remembers" about you lives in your browser's `localStorage` (and
 optional IndexedDB for Taste v3 embedding vectors),
 on your device only. Network calls go through Moodsift's own Cloudflare Worker
-relays — plus, only if you opt into on-device AI, public CDN runtime fetches.
+relays — plus public CDN runtime fetches for on-device AI (optional for
+rewording; the default Balanced mode can automatically download the shadow-only
+Taste v3 embedding runtime, while Lightweight / data-saver mode downloads
+nothing).
 
 ## What's stored locally, on your device
 
@@ -30,7 +33,8 @@ versioned plain-JSON record (`MOODPROFILE|3|json|…`, via `profile-codec.ts`).
 This is **not encryption**: anyone with access to this browser profile can read
 it. Legacy compressed (`MOODPROFILE|2|lz-utf16|…`) and v1 plain-JSON migration
 support were removed in v1.15.0; unreadable data is set aside (never overwritten
-or deleted).
+or deleted during normal use, though explicit taste-memory erasure deletes the
+legacy v1 key and unreadable v2 copies).
 
 None of this is sent anywhere. Clear site data in your browser, use **Reset my
 data** in the profile popover, or use **Settings → Profile & Taste** to pause
@@ -49,15 +53,18 @@ session-only mode and says so plainly.
   rather than a direct connection from your browser.
 - **JustWatch data via TMDB** — streaming/watch-provider availability is
   fetched through the same TMDB proxy path, not directly from JustWatch.
-- **Optional on-device AI** (`src/lib/ai-worker.ts`) loads Transformers.js from
-  a public CDN (`esm.sh`, `cdn.jsdelivr.net`, or `unpkg.com`) only when opted
-  in, then runs entirely in your browser via WebGPU or WASM. Model files are
-  requested from Moodsift's own `/models/` relay (`worker/model-proxy.ts`),
-  which validates exact allowlisted repos and 40-char commit SHAs and fetches
-  from Hugging Face server-side:
+- **On-device AI** (`src/lib/ai-worker.ts`, `src/lib/taste/embedding-worker.ts`)
+  loads Transformers.js from a public CDN (`esm.sh`, `cdn.jsdelivr.net`, or
+  `unpkg.com`) — for explanation rewording only when opted in, and
+  automatically without an explicit opt-in in the default **Balanced** mode
+  (as well as Fastest/Best) for shadow-only Taste v3 embeddings — then runs
+  entirely in your browser via WebGPU or WASM. Model files are requested from
+  Moodsift's own `/models/` relay (`worker/model-proxy.ts`), which validates
+  exact allowlisted repos and 40-char commit SHAs and fetches from Hugging Face
+  server-side:
   - Rewording: **Qwen3-0.6B-ONNX** and **LFM2.5-350M-ONNX** (`Qwen2.5`,
     `SmolLM2`, and `Gemma-3-270M` were removed).
-  - Taste v3 embeddings (shadow-only evaluation with no visible reordering; auto-downloads in Balanced/Fastest/Best AI modes, never in Lightweight/data-saver; WebGPU-first with WASM fallback; IndexedDB cache keyed by `revision:textVersion:mediaKey`):
+  - Taste v3 embeddings (shadow-only evaluation with no visible reordering; auto-downloads in Balanced/Fastest/Best AI modes without an explicit opt-in, never in Lightweight/data-saver; WebGPU-first with WASM fallback; IndexedDB cache keyed by `revision:textVersion:mediaKey` and validated against a fingerprint of the effective embedding text):
     **Xenova/bge-small-en-v1.5** (`q8` ~34 MB, MIT), cached locally via
     bounded IndexedDB (`src/lib/taste/embedding-cache.ts`, cleared on Erase
     Taste Memory). Zero downloads or cache access in **Lightweight / data saver**
