@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { trapFocus } from '../../lib/a11y';
-  import { randomizePalette, undo } from '../../lib/appearance';
+  import { effectiveMode, randomizePalette, toggleQuickMode, undo } from '../../lib/appearance';
   import { ICON } from '../../lib/icons';
   import { keyOf } from '../../lib/media-key';
   import { historyAsCatalogItems } from '../../lib/profile';
   import { parseNaturalQuery } from '../../lib/query-parser';
   import { highlightMatchRanges } from '../../lib/search-highlight';
-  import { getTheme, toggleTheme } from '../../lib/theme';
   import { searchMulti, searchPeople } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, PersonSummary } from '../../lib/types';
@@ -49,9 +48,9 @@
       {
         id: 'mode',
         group: 'Actions',
-        label: getTheme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
+        label: effectiveMode() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
         keywords: 'theme dark light toggle',
-        run: () => toggleTheme(),
+        run: () => toggleQuickMode(),
       },
       {
         id: 'surprise',

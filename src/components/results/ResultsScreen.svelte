@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
-  import { subscribeAiMode } from '../../lib/ai-settings';
+  import { getAiMode, subscribeAiMode } from '../../lib/ai-settings';
   import { guardArtworkAccent } from '../../lib/adaptive-theme';
   import { extractArtworkPalette } from '../../lib/artwork';
   import { BoundedCatalogCache } from '../../lib/catalog-cache';
@@ -19,9 +19,10 @@
     isPersonalizationPaused,
     recordRating,
   } from '../../lib/profile';
-  import { ResourceGuard } from '../../lib/resource-guard';
+  import { defaultResourceGuard } from '../../lib/resource-guard';
   import { runShadowComparison, v2ToScoredItem, type EngineMode } from '../../lib/taste/shadow';
   import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
+  import { runV3ShadowEvaluation, type V3ShadowSummary } from '../../lib/taste/v3-client';
   import { backdropUrl, discoverCandidates, isTmdbConfigured, posterUrl, TmdbUnavailableError } from '../../lib/tmdb';
   import { showToast } from '../../lib/toast';
   import type { CatalogItem, RatingValue, ResultsMode, ScoredItem } from '../../lib/types';
@@ -52,8 +53,9 @@
   const ENRICH_CONCURRENCY = 6;
   const ENRICH_BUDGET_MS = 6000;
   const DISCOVERY_CACHE = new BoundedCatalogCache<CatalogItem[]>({ maxEntries: 12, ttlMs: 10 * 60_000 });
-  const enrichGuard = new ResourceGuard();
   const enrichAbort = new AbortController();
+  let lastV3Shadow = $state<V3ShadowSummary | null>(null);
+  let v3ShadowRan = false;
 
   type ViewStatus = 'loading' | 'config-error' | 'outage' | 'error' | 'empty' | 'ready';
 
@@ -249,7 +251,7 @@
       while (next < top.length && !cancelled && Date.now() < deadline) {
         const entry = top[next++]!;
         try {
-          const ext = await enrichGuard.run(
+          const ext = await defaultResourceGuard.run(
             'light',
             'omdb',
             () => fetchExternalRatings(entry.title, entry.year),
@@ -326,6 +328,24 @@
     viewStatus = 'ready';
     appState.setResults(results);
     if (getLlmStatus() === 'ready') void refreshReasons(results);
+    scheduleV3Shadow();
+  }
+
+  function scheduleV3Shadow() {
+    if (cancelled || v3ShadowRan || getAiMode() === 'lightweight' || isPersonalizationPaused()) return;
+    const signals: RatingSignal[] = historyAsCatalogItems().map(({ item, rating, imported, ratedAt }) => ({
+      key: keyOf(item),
+      value: Math.max(1, Math.min(5, Math.round(rating))) as RatingValue,
+      source: imported ? 'letterboxd' : 'in-app',
+      timestampMs: ratedAt,
+    }));
+    if (signals.length < 4 || allCandidates.length < 4) return;
+    v3ShadowRan = true;
+    // Strict shadow-only in v1.15.0: never reorders active results.
+    void runV3ShadowEvaluation(allCandidates, signals, quizAnswers, { signal: enrichAbort.signal }).then((summary) => {
+      if (!cancelled && summary) lastV3Shadow = summary;
+      void lastV3Shadow;
+    });
   }
 
   async function run() {
@@ -435,7 +455,7 @@
   async function onAiClick() {
     const status = getLlmStatus();
     if (status === 'disabled') {
-      uiState.openAppearancePanel('ai');
+      uiState.openAppearancePanel('ai-performance');
       return;
     }
     if (status === 'ready' || status === 'loading') return;
@@ -553,8 +573,15 @@
       aiRun += 1;
       aiReasons = {};
     });
+    const onVisibility = () => {
+      if (document.hidden) DISCOVERY_CACHE.pruneExpired();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     void initMoodsiftCore();
     void run();
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   });
 
   onDestroy(() => {
@@ -573,7 +600,7 @@
     <div class="state-message">
       <h2>TMDB isn’t configured yet</h2>
       <p>
-        Add a free TMDB API read token as VITE_TMDB_TOKEN in a local .env file, then restart the dev server. See README for the two-minute setup.
+        Add a free TMDB API read token as TMDB_TOKEN in a local .env file, then restart the dev server. See README for the two-minute setup.
       </p>
       <button class="btn btn-ghost" type="button" onclick={() => appState.setScreen('landing')}>
         ← Back
