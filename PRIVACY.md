@@ -19,8 +19,8 @@ relays — plus, only if you opt into on-device AI, public CDN runtime fetches.
 not a server account, just a private identity scoped to one browser:
 
 - A randomly generated display name and avatar (you can change either)
-- Your rating history from calibration, Results, **Search**, and CSV imports (Letterboxd or IMDb), with `ratedAt` timestamps for recency decay
-- Your watchlist and `"Not for me"` dismissals (`dismissedKeys`)
+- Your rating history (0.5–5 half-star precision) from calibration, Results, **Search**, the **Log watched & rated titles** modal, and CSV imports (Letterboxd or IMDb), with `ratedAt` timestamps for 180-day recency decay, plus optional bounded semantic metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`) saved on logged/rated entries for on-device Taste v2/v3 scoring
+- Your optional `watched[]` list (exposure without requiring a rating), watchlist, and `"Not for me"` dismissals (`dismissedKeys`)
 - Your streaming-region preference (`cinematch-region`, via `storage.ts`)
 - Your appearance preferences (`cinematch-appearance:v1`), workspace preferences (`cinematch-workspace:v1`), and saved looks (`cinematch-looks:v1`)
 - Your on-device AI mode (`cinematch-local-ai:v1`) and crash-diagnostics opt-out (`cinematch-telemetry:v1`)
@@ -57,7 +57,7 @@ session-only mode and says so plainly.
   from Hugging Face server-side:
   - Rewording: **Qwen3-0.6B-ONNX** and **LFM2.5-350M-ONNX** (`Qwen2.5`,
     `SmolLM2`, and `Gemma-3-270M` were removed).
-  - Taste v3 embeddings (strict shadow-only in v1.15.0):
+  - Taste v3 embeddings (active selectable `Taste v3` / `Auto` mode; auto-downloads in Balanced/Best AI modes, never in Lightweight/data-saver; WebGPU-first with WASM fallback; IndexedDB cache keyed by `revision:textVersion:mediaKey`):
     **Xenova/bge-small-en-v1.5** (`q8` ~34 MB, MIT), cached locally via
     bounded IndexedDB (`src/lib/taste/embedding-cache.ts`, cleared on Erase
     Taste Memory). Zero downloads or cache access in **Lightweight / data saver**

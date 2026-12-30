@@ -26,14 +26,16 @@ this device**, **Session only**, or **Not saved — storage unavailable**.
 
 `HistoryEntry.source` accepts `'calibration' | 'result' | 'search' | 'import'`:
 
-- **Search ratings:** rating a title on Search's Top Shelf hero, title detail view, history shelf, or result cards calls `profileState.rateItem(item, value, 'search')`, keyed by composite `media-key.ts` (`movie:123` / `tv:123`) with a real `ratedAt` timestamp. Search *discovery* stays on TMDB endpoints; only *ratings* flow into Taste Memory.
-- **Taste v2 recency decay & holdout gate:** `ResultsScreen.svelte` passes `timestampMs: ratedAt` from `historyAsCatalogItems()` into `runShadowComparison()` (`src/lib/taste/shadow.ts`), activating Taste v2's 180-day recency decay. In `auto` mode, Taste v2 activates only when `evaluatedRatings >= 4 && ndcgAtK > v1 && precisionAtK >= v1`; otherwise Taste v1 remains active.
-- **Taste v3 runtime (strict shadow-only):** `src/lib/taste/embeddings.ts` (`Xenova/bge-small-en-v1.5`, 384-d), `embedding-cache.ts` (bounded IndexedDB, cleared on Erase Taste Memory), `embedding-worker.ts`, and `v3-client.ts` evaluate v3 vs v2 lazily in the background when `aiMode !== 'lightweight'` and `>= 4` rated titles exist, without reordering active Results in v1.15.0.
+- **Search ratings & Watched tracking:** rating a title on Search's Top Shelf hero, title detail view, history shelf, result cards, or the **Log watched & rated titles** modal calls `profileState.rateItem(item, value, 'search')` with **0.5–5 half-star** precision, keyed by composite `media-key.ts` (`movie:123` / `tv:123`) with a real `ratedAt` timestamp and optional bounded TMDB metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`). A separate `watched[]` list records titles you've seen without requiring a star rating. Search *discovery* stays on TMDB endpoints.
+- **Taste v2 recency decay & profile catalog:** `ResultsScreen.svelte` builds a dedicated `profileCatalog` (`getProfileCatalogItems()` + session ratings) and passes `timestampMs: ratedAt` into `runShadowComparison()` (`src/lib/taste/shadow.ts`) and `runV3ShadowEvaluation()` (`src/lib/taste/v3-client.ts`), eliminating profile starvation across v1, v2, and v3 and activating 180-day recency decay.
+- **Taste v3 runtime (WebGPU-first, selectable `Auto / v3 / v2 / v1`):** `src/lib/taste/embeddings.ts` (`Xenova/bge-small-en-v1.5`, 384-d), `embedding-cache.ts` (bounded IndexedDB keyed by `revision:textVersion:mediaKey`, cleared on Erase Taste Memory), `embedding-worker.ts` (WebGPU-first with WASM fallback), and `v3-client.ts` (Rust/WASM ABI v5 kernels: Rocchio pos/neg centroid, multi-interest soft max-sim, z-score/rank fusion, adaptive blend weight, MMR diversity) run automatically in Balanced/Best AI modes — never in Lightweight mode. See [Taste-Engine-Benchmark.md](./Taste-Engine-Benchmark.md).
 
 ## Controls (Settings → Profile & Taste)
 
 - **Pause personalization** keeps ratings while stopping them from influencing new picks (already-rated titles remain excluded from unseen results; current-quiz ratings still apply).
-- **"Not for me" dismissals** (`dismissedKeys`) store composite media keys so dismissed titles stay suppressed in Taste v2.
+- **"Not for me" dismissals** (`dismissedKeys`) store composite media keys so dismissed titles stay suppressed in Taste v2 & v3.
+- **Log watched & rated titles** (`WatchedLoggerModal.svelte`) offers live TMDB search + trending starter grid with half-star `0.5–5` ratings, watched toggles, and automatic metadata enrichment.
+- **Taste Diagnostics & JSON export** (`TasteDiagnosticsCard.svelte`) surfaces live v1/v2/v3 holdout metrics, runtime backend (`WebGPU` / `WASM`), profile coverage, **Clear embedding cache**, and privacy-safe JSON export (zero titles/overviews).
 - **Export backup** → readable JSON (`{"format":"moodsift-taste-memory","formatVersion":1,"profile":{…}}`).
 - **Import backup** validates and **previews** counts before modifying anything (*Merge* or *Replace*).
 - **Erase** removes every key above and resets in-memory state.

@@ -26,7 +26,9 @@ Moodsift targets **WCAG 2.2 Level AA** across desktop, tablet, and mobile (`320p
 - Focus trapping and Escape unwind/restore inside `SettingsShell` (clears search → reverses mobile drill-in → closes), `CommandPalette`, `ShortcutHelpModal`, and `TitleDetailModal`.
 - `SettingsNav` supports vertical arrow roving tabindex (`Home`/`End`, `aria-label`, `ResizeObserver`-synced indicator pill disabled under Motion Off) and directional `12px` / `220ms` section crossfades bypassed on `jumpToSetting` and Motion Off / `prefers-reduced-motion: reduce`.
 - `SearchFilterBar` supports keyboard toggle/close (`Escape` closes the Genre multiselect popover cleanly) and `aria-pressed` on genre chips & `All selected` / `Any selected` toggle.
-- Inline `StarRating` inside Search cards, Top Shelf hero, and title detail stops click propagation so rating never accidentally opens the detail modal, and exposes title-specific `aria-label`s.
+- Inline `StarRating` inside Search cards, Top Shelf hero, `WatchedLoggerModal`, and title detail stops click propagation so rating never accidentally opens the detail modal, supports **0.5–5 half-star** pointer & keyboard (`ArrowLeft`/`ArrowRight`/`Delete`) stepping with `onClear`, and exposes title-specific `aria-label`s.
+- `WatchedButton` exposes `aria-pressed` and title-specific `aria-label`s (`Mark <title> as watched` / `Unmark <title> as watched`); `WatchedLoggerModal` traps focus, closes on `Escape`, restores opener focus, and uses `overscroll-behavior: contain`.
+- Initial `#boot-loader img` pulse respects both `:root[data-motion='off']` and `prefers-reduced-motion: reduce` from first paint.
 - Global shortcuts: `/` or `Ctrl/Cmd+K` (Command Palette), `?` (Shortcut Help), `Ctrl/Cmd+B` (toggle optional Sidebar).
 - Minimum `44 × 44 px` touch targets on coarse-pointer / primary controls (safe non-overlapping `::after` expansion on `.star`, `.stg-switch`, `.modal-close`, and `.sidebar-collapse-btn`; `24px` desktop / `32px` coarse profile swatches and `28px` / `40px` emoji choices inside the `300px` popover).
 - Top Shelf hero applies a dark scrim over TMDB backdrops so overlaid typography maintains WCAG AA contrast.

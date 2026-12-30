@@ -67,11 +67,11 @@ them with `VITE_`):
 
 | Project | Purpose | License | Link |
 | --- | --- | --- | --- |
-| **Rust (`moodsift-core`)** | Zero-dependency WASM crate (ABI v4) for scoring calibration, Bayesian quality, batch cosine similarity (`moodsift_cosine_batch`), DCG, and fuzzy search | Apache 2.0 | In-repo (`crates/moodsift-core/`) |
+| **Rust (`moodsift-core`)** | Zero-dependency WASM crate (**ABI v5**) for scoring calibration, Bayesian quality, batch cosine similarity, z-score/rank norm, Rocchio pos/neg centroid, multi-interest max-sim, MMR diversity, DCG, and fuzzy search | Apache 2.0 | In-repo (`crates/moodsift-core/`) |
 | **`@huggingface/transformers`** | Optional on-device explanation rewriter (`ort-web`, WebGPU/WASM) loaded lazily from public CDN | Apache 2.0 | https://github.com/huggingface/transformers.js |
 | **Qwen3-0.6B-ONNX** | Optional commit-pinned **Best quality** explanation rewriter relayed via `/models/` (`79346d3`, `/no_think`) | Apache 2.0 | https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX |
 | **LFM2.5-350M-ONNX** | Commit-pinned **Balanced / Fastest** default explanation rewriter relayed via `/models/` (`7dd4999`) | `other` (Liquid Open License — review before commercial use) | https://huggingface.co/onnx-community/LFM2.5-350M-ONNX |
-| **bge-small-en-v1.5 (ONNX)** | Commit-pinned Taste v3 embedding model (`ea104da`, 384-d, 512 ctx, `q8` ~34 MB; strict shadow-only runtime) | MIT | https://huggingface.co/Xenova/bge-small-en-v1.5 |
+| **bge-small-en-v1.5 (ONNX)** | Commit-pinned Taste v3 embedding model (`ea104da`, 384-d, 512 ctx, `q8` ~34 MB; WebGPU-first with WASM fallback) | MIT | https://huggingface.co/Xenova/bge-small-en-v1.5 |
 | **`@sentry/svelte`** | Optional anonymous crash-only reporting (default ON outside localhost when DSN set; live opt-out) | MIT | https://github.com/getsentry/sentry-javascript |
 
 ## Fonts

@@ -40,22 +40,27 @@ or supporting files):
 | `qwen3-0.6b` | `onnx-community/Qwen3-0.6B-ONNX` | `79346d370dfae34801d26993fda9ae2372900fd0` | ~570 MB | ~618 MB | Apache 2.0 |
 | `lfm2.5-350m` | `onnx-community/LFM2.5-350M-ONNX` | `7dd4999565b0342c381ba90a3d8fc467d6df19c4` | ~255 MB | ~510 MB | `other` (Liquid Open License — review before commercial use) |
 
-### Taste v3 embedding model (strict shadow-only in v1.15.0)
+### Taste v3 embedding model (WebGPU-first, selectable `Auto / v3 / v2 / v1`)
 
 `src/lib/taste/embeddings.ts` pins an optional content-embedding model wired
 into `src/lib/taste/embedding-worker.ts` and `src/lib/taste/v3-client.ts`
 (allowlisted in `worker/model-proxy.ts`, verified against
 `src/data/ai-manifest.json`, and cached in bounded IndexedDB via
-`src/lib/taste/embedding-cache.ts`, cleared on Erase Taste Memory):
+`src/lib/taste/embedding-cache.ts`, keyed by `revision:textVersion:mediaKey` and
+cleared on Erase Taste Memory):
 
 | Model family | Repository | Pinned commit SHA | Dtype / size | Dims / ctx | License |
 |---|---|---|---|---|---|
 | `bge-small-en-v1.5` | `Xenova/bge-small-en-v1.5` | `ea104dacec62c0de699686887e3f920caeb4f3e3` | `q8` ~34.0 MB | 384-d / 512 | MIT |
 
-Runs strictly shadow-only in v1.15.0 (never reorders active Results), skips
-entirely in `Lightweight / data saver` mode or with `< 4` rated titles, shares
-`defaultResourceGuard` (`heavy` / `ai`) with `llm.ts`, unloads after `60 s`
-idle, and uses ABI v4 `moodsift_cosine_batch` with `cosineBatchTs` fallback.
+Auto-downloads in **Balanced / Best** AI modes (never in **Lightweight / data
+saver** mode) with a subtle status banner, probes `navigator.gpu?.requestAdapter()`
+(`shader-f16` aware) before falling back to WASM (`wasmMaxThreads` bounded via
+`browser-profile.ts`), shares `defaultResourceGuard` (`heavy` / `ai`) with
+`llm.ts`, unloads after `60 s` idle, and computes ranking math via **Rust/WASM
+ABI v5** (`cosine`, `zscore`, `rank_norm`, `rocchio_centroid`,
+`multi_interest_max_sim`, `mmr_select`) with pure-TS fallbacks. See
+[Taste-Engine-Benchmark.md](./Taste-Engine-Benchmark.md) for synthetic metrics.
 
 ## Required decision and execution order
 

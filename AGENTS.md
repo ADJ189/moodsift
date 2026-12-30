@@ -39,13 +39,14 @@ bun run dev                          # Vite dev server on :5173 (mounts worker/d
 bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
 bun run build                        # npm run typecheck && vite build → dist/
-bun test tests/unit                  # fast local unit suite (~250 ms, 20 files / 116 tests with scripts/bun-preload.ts)
+bun test tests/unit                  # fast local unit suite (~250 ms, 21 files / 122 tests with scripts/bun-preload.ts)
+npm run taste:eval                   # synthetic 6-persona × 5-seed Taste v1/v2/v3 benchmark (docs/Taste-Engine-Benchmark.md)
 npm run test:logic                   # 8 pure-Node Playwright specs (no browser launched)
-npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v4, baseline + SIMD + checksums)
+npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v5 single canonical binary + checksums)
 npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
-npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (116 tests)
+npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (122 tests)
 npm run build:e2e                    # dist-e2e/ (set VITE_TMDB_KEY=test-fixture-key)
 npm run build:e2e:nokey              # dist-e2e-nokey/ via scripts/build-e2e-nokey.mjs
 npm run worker:dev                   # run the real Cloudflare Worker locally against dist/
@@ -111,8 +112,8 @@ tsconfig.json                   strict TS 7, allowImportingTsExtensions, noEmit,
 .oxlintrc.json                  oxlint plugins: typescript, unicorn, oxc, import
 lighthouserc.json               Lighthouse CI assertions
 bunfig.toml                     Bun preload configuration (scripts/bun-preload.ts)
-crates/moodsift-core/           pure-Cargo Rust/WASM crate (ABI v4: score, rank, eval, import, artwork, search, cosine batch)
-public/wasm/                    moodsift_core.wasm (27,035 B / 13,127 B gz) & moodsift_core_simd.wasm (26,048 B / 12,710 B gz)
+crates/moodsift-core/           pure-Cargo Rust/WASM crate (ABI v5: score, cosine, zscore, rank_norm, rocchio, multi-interest, MMR, fuzzy search)
+public/wasm/                    moodsift_core.wasm (46,609 B / 20,180 B gz; single canonical binary)
 worker/
   index.ts                      Worker entry: ASSETS + COOP/COEP + enforced CSP + /api/* + /wasm/*.wasm + /models/* + .map block
   cors.ts                       strict CORS origin validator + preflight handler
@@ -127,6 +128,7 @@ scripts/
   build-e2e-nokey.mjs           cross-platform keyless build wrapper
   build-wasm.mjs                pure-Cargo Rust/WASM build + SHA-256 allowlist generator
   generate-ai-manifest.mjs      regenerates/verifies src/data/ai-manifest.json from upstream HF commits
+  taste-eval.mjs                  multi-engine benchmark (v1/v2/v3, 6 personas × 5 seeds + real CSV/backup dataset mode)
 src/
   main.ts                       app bootstrap (static SIL OFL Fontsource defaults)
   App.svelte                    Svelte 5 shell (Top Bar default, optional Sidebar / Compact dock)
@@ -157,7 +159,7 @@ src/
     browser-profile.ts          6 Blink/WebKit/Gecko × Desktop/Mobile profiles + zero-network SIMD probe
     # Scoring & Taste engines
     engine.ts                   deterministic Taste v1 engine; era is HARD filter
-    taste/                      spec, features, reference-v2, eval, shadow (strict holdout gate), embeddings (bge-small-en-v1.5), embedding-cache
+    taste/                      spec, features, reference-v2, eval, shadow (profileCatalog + v1/v2/v3 comparator), embeddings (bge-small-en-v1.5 + ABI v5 TS fallbacks), embedding-cache, embedding-worker (WebGPU-first), v3-client, v3-status
     wasm/                       verifiedWasm, wasmChecksums, coreBridge, engine-worker (ABI v4)
     # Local persistence & imports
     storage.ts                  safe localStorage wrappers
@@ -222,7 +224,7 @@ no cookies, no accounts. Flag any new outbound request or storage key and update
 
 | Key | Purpose |
 | --- | --- |
-| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (v3-only; legacy v2 `lz-utf16` and v1 plain-JSON removed in v1.15.0) — ratings, watchlist, dismissedKeys, avatar |
+| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (v3-only) — ratings (`0.5–5` half-stars), optional `watched[]`, optional bounded metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`), watchlist, `dismissedKeys`, avatar |
 | `cinematch.profile.v2.unreadable` | Unreadable record set aside — never overwritten or deleted |
 | `cinematch.taste-memory:v1` | `{ version, paused }` |
 | `cinematch-appearance:v1` | Appearance preferences (`palette: 'graphite'`, `mode`, `cardType`, `designStyle`, `surfaceStyle`, `adaptiveTint`, `navLayout`, `compactMode`, `engineVersion`, `browserEngine`, motion, effects, `customAccent`) |

@@ -16,7 +16,7 @@ Workers + Rust/WASM stack.
 2. **Zero API keys in client bundles.** `TMDB_TOKEN`/`TMDB_KEY` and `OMDB_KEY` live exclusively in Cloudflare Worker secrets (or local `.env` via `worker/dev-proxy.ts`).
 3. Every proxy handler enforces strict route/parameter allowlists, per-relay rate limits (`worker/rate-limit.ts`), CORS origin validation (`worker/cors.ts`), empty `HEAD` bodies, and null-body status guards (`101`, `204`, `205`, `304`).
 4. `worker/index.ts` enforces `Content-Security-Policy`, `COOP: same-origin`, `COEP: credentialless`, and blocks public `*.map` asset requests.
-5. `/wasm/*.wasm` responses carry `Content-Type: application/wasm`, `Cross-Origin-Resource-Policy: same-origin`, and immutable caching; clients verify SHA-256 checksums before instantiating (ABI v4).
+5. `/wasm/*.wasm` responses carry `Content-Type: application/wasm`, `Cross-Origin-Resource-Policy: same-origin`, and immutable caching; clients verify SHA-256 checksums before instantiating (ABI v5).
 
 ## 3. UI, Accessibility & Hallmark Floor
 
@@ -29,7 +29,7 @@ Workers + Rust/WASM stack.
 
 ## 4. Pre-Release Checklist
 
-- [ ] `npm run test:unit` and `bun test tests/unit` report **identical pass counts** (currently `110/110` across 19 files; CI floor `>= 105`).
+- [ ] `npm run test:unit` and `bun test tests/unit` report **identical pass counts** (currently `122/122` across 21 files on Node 26; CI floor `>= 105`).
 - [ ] `npm run lint` (`oxlint`) reports **0 warnings, 0 errors**.
 - [ ] `npm run typecheck` (`tsc` + `svelte-check`) reports **0 errors**.
 - [ ] `npm run test:logic` passes all 8 pure-Node Playwright specs.
