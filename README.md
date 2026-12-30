@@ -53,7 +53,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 ### Personalize — a profile with no account
 
-- **Local profile.** Created automatically on first visit: rating history (calibration, results, search, imports), watchlist, and `"Not for me"` dismissals persist in `localStorage` as plain versioned JSON (`MOODPROFILE|3|json|…`) with seamless dual-read migration from legacy `MOODPROFILE|2|lz-utf16|…` records. No signup, no sync, nothing sent anywhere.
+- **Local profile.** Created automatically on first visit: rating history (calibration, results, search, imports), watchlist, and `"Not for me"` dismissals persist in `localStorage` as plain versioned JSON (`MOODPROFILE|3|json|…`; legacy `lz-string` and v1 migration removed in v1.15.0). No signup, no sync, nothing sent anywhere.
 - **Taste memory controls.** **Settings → Profile & Taste** shows saved counts and storage size, lets you pause personalization, export or import a readable JSON backup (preview first; Merge or Replace), and erase everything. Unreadable saved data is set aside, never overwritten or deleted.
 - **Watchlist & Compare shortlist.** Bookmark any title from cards or detail sheet; compare 2–3 results side by side (unavailable fields say so rather than guessing).
 
@@ -74,7 +74,7 @@ Seven quick questions, a few titles you already know, and a live pull from thous
 
 - Turns each result's rule-based reasons into one natural sentence inside a Web Worker (`@huggingface/transformers` v4). Ranking stays strictly deterministic.
 - **Pinned compact lineup:** **LFM2.5-350M** (`q4f16` ~255 MB WebGPU / `q8` ~510 MB WASM, default for Balanced & Fastest — `license=other`, confirm before commercial use) and **Qwen3-0.6B** (`q4f16` ~570 MB WebGPU / `q8` ~618 MB WASM, Apache-2.0, `/no_think` soft switch for Best quality). Earlier `Qwen2.5-0.5B`, `SmolLM2-360M`, `SmolLM2-135M`, and `Gemma-3-270M` tiers were dropped.
-- **Taste v3 embedding foundation:** `Xenova/bge-small-en-v1.5` (`q8` ~34 MB, 384-d, 512 ctx, MIT) is pinned, allowlisted in `/models/`, backed by a bounded IndexedDB cache (`src/lib/taste/embedding-cache.ts`), and included in the 26-entry SHA-256 manifest (`src/data/ai-manifest.json`). Runtime Web Worker wiring into shadow scoring is planned next.
+- **Taste v3 embedding runtime (strict shadow-only):** `Xenova/bge-small-en-v1.5` (`q8` ~34 MB, 384-d, 512 ctx, MIT) is pinned, allowlisted in `/models/`, backed by a bounded IndexedDB cache (`src/lib/taste/embedding-cache.ts`, cleared on Erase Taste Memory), and wired via `embedding-worker.ts` + `v3-client.ts` behind `defaultResourceGuard` with idle unload. Runs only when `aiMode !== 'lightweight'` and `>= 4` rated titles exist; never reorders active Results in v1.15.0.
 - **Same-origin `/models/` relay.** `worker/model-proxy.ts` accepts only exact repos and 40-char commit SHAs from `src/lib/ai-policy.ts` and `src/lib/taste/embeddings.ts`, follows HTTPS Hugging Face redirects server-side (max 5 hops), relays `GET`/`HEAD`/`Range`, and streams bodies back. **Test on this device** exercises the same load path and produces a privacy-safe copyable report.
 
 ### Privacy
@@ -115,7 +115,7 @@ Svelte 5 + Strict TypeScript 7 (`strict: true`) + Vite 8 (Rolldown / Oxc, Rust).
 | **Data** | [TMDB](https://www.themoviedb.org/documentation/api) (required, proxied), [OMDb](https://www.omdbapi.com/) (optional, proxied) |
 | **Diagnostics** | Optional, opt-out anonymous crash-only Sentry (`@sentry/svelte`, env-only `VITE_SENTRY_DSN`); Cloudflare Worker logs (`traces.enabled: false`) |
 | **On-device AI** | [`@huggingface/transformers`](https://huggingface.co/docs/transformers.js) v4 (`ort-web` WebGPU/WASM), model files via `/models/` relay, Web Worker |
-| **Tests** | Playwright + axe across Chromium, WebKit, Firefox + browser-free `logic` project; Node 26 / Bun unit, Chaos Monkey, perf-budget & hallmark suites (`tests/unit/`, 19 files / 110 tests); Cargo + Clippy (`wasm32`) |
+| **Tests** | Playwright + axe across Chromium, WebKit, Firefox + browser-free `logic` project; Node 26 / Bun unit, Chaos Monkey, perf-budget & hallmark suites (`tests/unit/`, 20 files / 116 tests); Cargo + Clippy (`wasm32`) |
 | **Runtime** | Node 26 (canonical for CI, Worker deploy, Playwright); Bun recommended locally for fast scripts and unit tests |
 | **Deploy target** | Cloudflare Workers (`wrangler.jsonc`, Workers Static Assets, `run_worker_first: true`) |
 
@@ -136,8 +136,8 @@ npm run dev        # local Vite dev server (mounts worker/dev-proxy.ts relays)
 | `npm run lint` | oxlint (0 warnings, 0 errors expected) |
 | `npm run build` | Typecheck, then production build to `dist/` |
 | `npm run worker:dev` | Run the real Cloudflare Worker locally via Wrangler serving `dist/` |
-| `npm run test:unit` | Pure-logic unit tests via Node 26 (`node --test`, 110 tests) |
-| `bun test tests/unit` | Same 110 unit tests via Bun (with `scripts/bun-preload.ts`) |
+| `npm run test:unit` | Pure-logic unit tests via Node 26 (`node --test`, 116 tests) |
+| `bun test tests/unit` | Same 116 unit tests via Bun (with `scripts/bun-preload.ts`) |
 | `npm run test:logic` | 8 non-browser Playwright specs (zero browser launch) |
 | `npm test` | Fast Playwright UI gate: Chromium desktop + mobile |
 | `npm run test:devices` | Tablet, 320 px, landscape, WebKit/Firefox mobile |
@@ -166,14 +166,14 @@ wrangler secret put ALLOWED_ORIGINS   # optional comma-separated CORS allowlist
 | **OMDb** | Optional | Rotten Tomatoes / Metacritic / IMDb secondary signal (proxied via `/api/omdb`) |
 | **Letterboxd** | Optional | Local `ratings.csv` import for taste calibration |
 | **IMDb** | Optional | Local "Your Ratings" CSV import (1–10 → 0.5–5 stars; episodes/games skipped & counted) |
-| **Local profile** | Always on | Plain JSON v3 (`MOODPROFILE|3|json|…`) localStorage profile with v2 LZ-String dual-read |
+| **Local profile** | Always on | Plain JSON v3 (`MOODPROFILE|3|json|…`) localStorage profile |
 | **On-device AI** | Optional, opt-in | Lazy quantized ONNX models via same-origin `/models/` relay (never part of `npm install`) |
 
 ## Testing
 
 Playwright pins **`workers: 3`** across all projects. The 8 pure-Node specs (`ai-manifest-script`, `local-ai-diagnostics`, `local-ai-engine`, `local-ai-integrity`, `local-ai-policy`, `model-proxy`, `profile-storage`, `worker-route`) live in the browser-free **`logic`** project (`npm run test:logic`) instead of repeating inside every browser engine. The duplicate `tests/local-ai-matrix.spec.ts` was removed (covered by `tests/unit/local-ai-matrix.test.ts`).
 
-The **19 pure-logic unit suites (110 tests)** in `tests/unit/` use `node:test` + `node:assert/strict` and pass identically on Node 26 (`npm run test:unit`) and Bun (`bun test tests/unit`).
+The **20 pure-logic unit suites (116 tests)** in `tests/unit/` use `node:test` + `node:assert/strict` and pass identically on Node 26 (`npm run test:unit`) and Bun (`bun test tests/unit`).
 
 In GitHub Actions:
 - **`ci.yml`** runs `typecheck`, `oxlint`, and Node 26 unit tests (`>= 105` passing floor) in parallel, builds `dist/`, runs path-filtered `rust-wasm` tests/clippy + WASM SHA-256 verification, and runs `npm audit --audit-level=high`.
@@ -226,7 +226,7 @@ worker/
   cors.ts, rate-limit.ts, tmdb-proxy.ts, omdb-proxy.ts, image-proxy.ts, model-proxy.ts, dev-proxy.ts
 public/wasm/         moodsift_core.wasm (13.1 KB gz) & moodsift_core_simd.wasm (12.7 KB gz)
 tests/               23 Playwright specs (8 pure-Node in `logic` + 15 UI specs)
-tests/unit/          19 pure-logic suites (110 tests): engine, taste-v2, chaos-monkey, perf-budgets, hallmark, privacy
+tests/unit/          20 pure-logic suites (116 tests): engine, taste-v2, taste-v3-client, chaos-monkey, perf-budgets, hallmark, privacy
 .github/workflows/   ci.yml, e2e.yml, codeql.yml, lighthouse.yml
 ```
 
@@ -255,9 +255,7 @@ Full contract: [`docs/Moodsift-Local-AI-Engine-Policy.md`](docs/Moodsift-Local-A
 
 ## Roadmap
 
-- **Taste v3 runtime wiring** — wire `embedding-worker.ts` and `v3-client.ts` on top of the existing `Xenova/bge-small-en-v1.5` manifest/allowlist/IndexedDB cache and shadow-evaluate v3 vs v2 on holdout NDCG@K/precision@K.
-- **Real on-device AI eval harness** — add `scripts/eval-ai-models.mjs` to benchmark `LFM2.5-350M` and `Qwen3-0.6B` on real WebGPU/WASM hardware (faithfulness, `<think>` leakage, latency, peak memory) and confirm Liquid Open License terms before any commercial use.
-- **`lz-string` removal** — drop the dependency in the release after plain JSON v3 dual-read ships.
+- **Taste v3 promotion & live hardware eval** — run `scripts/eval-ai-models.mjs --mode=live` on real WebGPU/WASM hardware (`LFM2.5-350M`, `Qwen3-0.6B`, and `bge-small-en-v1.5`), confirm Liquid Open License terms before any commercial use, and evaluate promoting Taste v3 once real-device holdout metrics beat v2.
 - **TMDB logo & Jellyfin integration** — revisit official TMDB logo in Settings → About before public launch; Jellyfin `/library` and `/collections` remain on hold.
 - **Letterboxd reviews** — `letterboxd.ts` currently parses `ratings.csv` only.
 

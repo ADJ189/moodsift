@@ -10,7 +10,7 @@ For humans: see [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What Moodsift is
 
-Moodsift (`v1.14.2`) is a Svelte 5 movie and TV recommendation web app. A
+Moodsift (`v1.15.0`) is a Svelte 5 movie and TV recommendation web app. A
 7-question adaptive quiz plus ratings feeds a **deterministic, client-side
 scoring engine** over proxied TMDB catalog data. An optional on-device AI Web
 Worker only rewords rule-based explanation text — it never selects or reorders
@@ -39,13 +39,13 @@ bun run dev                          # Vite dev server on :5173 (mounts worker/d
 bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
 bun run build                        # npm run typecheck && vite build → dist/
-bun test tests/unit                  # fast local unit suite (~225 ms, 19 files / 110 tests with scripts/bun-preload.ts)
+bun test tests/unit                  # fast local unit suite (~250 ms, 20 files / 116 tests with scripts/bun-preload.ts)
 npm run test:logic                   # 8 pure-Node Playwright specs (no browser launched)
 npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v4, baseline + SIMD + checksums)
 npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
-npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (110 tests)
+npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (116 tests)
 npm run build:e2e                    # dist-e2e/ (set VITE_TMDB_KEY=test-fixture-key)
 npm run build:e2e:nokey              # dist-e2e-nokey/ via scripts/build-e2e-nokey.mjs
 npm run worker:dev                   # run the real Cloudflare Worker locally against dist/
@@ -80,7 +80,7 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 1. `bun run typecheck` — 0 errors (checks `src/`, `worker/`, `tests/`, `vite.config.ts`, `playwright.config.ts`).
 2. `bun run lint` — **0 warnings, 0 errors**.
 3. `bun run build` — succeeds cleanly (`dist/`).
-4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **110/110** across 19 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
+4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **116/116** across 20 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
 5. `npm run test:logic` — 8 pure-Node specs pass with zero browser launch.
 6. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 7. Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
@@ -179,7 +179,7 @@ src/
     sha256.ts, ai-diagnostics.ts, ai-engine.ts, ai-worker.ts, llm.ts
 tests/
   fixtures.ts                   mockTmdb, mockSearchResults, completeQuiz, toResults, openSettings
-  unit/*.test.ts                19 pure-logic suites (110 tests; node:test + assert/strict; Bun + Node 26)
+  unit/*.test.ts                20 pure-logic suites (116 tests; node:test + assert/strict; Bun + Node 26)
   *.spec.ts                     23 Playwright specs (8 pure-Node in `logic` + 15 UI specs incl. focus-hitboxes.spec.ts; duplicate local-ai-matrix.spec.ts deleted)
 ```
 
@@ -198,7 +198,7 @@ Architecture section, update `README.md` (and this map) in the same change.
    - **Settings UI** stays on the `cabfc44` desktop left-rail + animated pill layout (Concept 2 desktop card index was reverted in `2a13d6b` at user request), keeping `defaultValue: 'graphite'` and the Apple-style gear icon (`ICON.settings`).
    - **TMDB attribution** is text-only inside **Settings → About & Advanced** (`data-tmdb-attribution`), absent from Landing, zero logo SVG (enforced by `hallmark.test.ts`).
    - **Jellyfin routes** (`/library`, `/collections`) stay absent from `src/lib/router.ts` (enforced by `hallmark.test.ts`).
-   - **`APP_VERSION`** stays `1.14.2` matching `package.json` until maintainer approves a bump.
+   - **`APP_VERSION`** is `1.15.0` matching `package.json` (enforced by `hallmark.test.ts` and `tests/local-ai-diagnostics.spec.ts`).
 
 ## Domain invariants (easy to break)
 
@@ -222,13 +222,11 @@ no cookies, no accounts. Flag any new outbound request or storage key and update
 
 | Key | Purpose |
 | --- | --- |
-| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (reads legacy `MOODPROFILE\|2\|lz-utf16\|…`) — ratings, watchlist, dismissedKeys, avatar |
-| `cinematch.profile.v1` | Legacy plain JSON; removed only after v2 is written, read back, verified |
+| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (v3-only; legacy v2 `lz-utf16` and v1 plain-JSON removed in v1.15.0) — ratings, watchlist, dismissedKeys, avatar |
 | `cinematch.profile.v2.unreadable` | Unreadable record set aside — never overwritten or deleted |
 | `cinematch.taste-memory:v1` | `{ version, paused }` |
 | `cinematch-appearance:v1` | Appearance preferences (`palette: 'graphite'`, `mode`, `cardType`, `designStyle`, `surfaceStyle`, `adaptiveTint`, `navLayout`, `compactMode`, `engineVersion`, `browserEngine`, motion, effects, `customAccent`) |
 | `cinematch-workspace:v1` | Workspace prefs (family-safe filter, exploration count, spaces) |
-| `cinematch-theme` | Legacy theme key (read once on first run for migration) |
 | `cinematch-looks:v1` | Saved appearance looks (up to 3) |
 | `cinematch-vibe:v1` | One-time landing vibe selector state |
 | `cinematch-local-ai:v1` | On-device AI mode (independent of appearance undo/redo, looks, export, reset) |
@@ -241,7 +239,9 @@ Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-En
 
 - **Reword only.** Any failure, timeout, `<think>` leakage, wrong year, or invalid format keeps the original reasons.
 - **Lineup:** `lfm2.5-350m` (Balanced & Fastest default; `license=other` — verify before commercial use) and `qwen3-0.6b` (Best, Apache-2.0, `/no_think` soft switch). `Gemma-3-270M`, `SmolLM2`, and `Qwen2.5` are removed.
-- **Taste v3 embedding foundation:** `Xenova/bge-small-en-v1.5` (`q8` 34 MB, 384-d, 512 ctx, MIT) pinned in `src/lib/taste/embeddings.ts`, allowlisted in `worker/model-proxy.ts`, cached via `src/lib/taste/embedding-cache.ts` (IndexedDB). Runtime Worker wiring not yet added.
+- **Taste v3 embedding runtime (strict shadow-only):** `Xenova/bge-small-en-v1.5` (`q8` 34 MB, 384-d, 512 ctx, MIT) pinned in `src/lib/taste/embeddings.ts`, allowlisted in `worker/model-proxy.ts`, cached via `src/lib/taste/embedding-cache.ts` (IndexedDB, cleared on Erase Taste Memory), and wired via `embedding-worker.ts` + `v3-client.ts`. Runs lazily only when `aiMode !== 'lightweight'` and `>= 4` rated titles exist; never reorders active Results in v1.15.0.
+- **Unified resource management & idle worker unload:** `defaultResourceGuard` coordinates OMDb enrichment (`ResultsScreen.svelte`), WASM batch calls (`coreBridge.ts`), LLM load/generation (`llm.ts`), and Taste v3 embeddings (`v3-client.ts`). Workers terminate automatically when idle (`60 s` WASM & embedding, `120 s` LLM preserving its 150-entry string cache).
+- **Eval harness:** `scripts/eval-ai-models.mjs` (`npm run ai:eval`) runs offline policy/output checks (`--mode=dry-run`); `--mode=live` documents manual hardware benchmarks.
 - **Ready = init + smoke check + integrity.** Serial & deterministic. Lightweight / data saver returns immediately with zero imports, cache opens, hashes, or network requests.
 - **Same-origin `/models/` relay** (`worker/model-proxy.ts`, mirrored in `worker/dev-proxy.ts`): allow-listed repos and 40-char commit SHAs only; GET/HEAD/Range only; HTTPS Hugging Face redirects (max 5); streamed body; never forward client credentials/query strings; reject `main`/branches/tags.
 - **Do not override `wasmPaths`** in `src/lib/ai-worker.ts`. Multi-threaded WASM only when `self.crossOriginIsolated`; WebGPU only after `navigator.gpu.requestAdapter()` with `shader-f16`.
@@ -269,10 +269,8 @@ Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-En
 
 ## Known limitations / backlog
 
-- **Taste v3 runtime wiring** (`embedding-worker.ts`, `v3-client.ts`, shadow evaluation) not yet wired.
-- **Live on-device AI eval harness** (`scripts/eval-ai-models.mjs`) & real WebGPU/WASM hardware benchmark not yet run; verify Liquid Open License for `LFM2.5-350M` before commercial use.
-- **`lz-string` removal** waits for the release after plain JSON v3 dual-read ships.
+- **Live on-device AI hardware benchmark** (`scripts/eval-ai-models.mjs --mode=live`) & real WebGPU/WASM timing not yet run; verify Liquid Open License for `LFM2.5-350M` before commercial use.
 - **TMDB logo SVG** deferred (text-only notice in Settings → About; revisit before public launch).
 - **Jellyfin integration** (`/library`, `/collections`, Server Connect) remains deferred.
-- **`lighthouse.yml`** still builds `dist/` standalone instead of reusing CI's `dist/` artifact.
+- **Letterboxd `reviews.csv`** deferred (`letterboxd.ts` parses `ratings.csv` only).
 - **Cross-engine Playwright (`npm run test:engines`)** not re-run since `2a13d6b` revert.

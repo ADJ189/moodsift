@@ -71,8 +71,7 @@ them with `VITE_`):
 | **`@huggingface/transformers`** | Optional on-device explanation rewriter (`ort-web`, WebGPU/WASM) loaded lazily from public CDN | Apache 2.0 | https://github.com/huggingface/transformers.js |
 | **Qwen3-0.6B-ONNX** | Optional commit-pinned **Best quality** explanation rewriter relayed via `/models/` (`79346d3`, `/no_think`) | Apache 2.0 | https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX |
 | **LFM2.5-350M-ONNX** | Commit-pinned **Balanced / Fastest** default explanation rewriter relayed via `/models/` (`7dd4999`) | `other` (Liquid Open License — review before commercial use) | https://huggingface.co/onnx-community/LFM2.5-350M-ONNX |
-| **bge-small-en-v1.5 (ONNX)** | Commit-pinned Taste v3 embedding model foundation (`ea104da`, 384-d, 512 ctx, `q8` ~34 MB; runtime worker not yet wired) | MIT | https://huggingface.co/Xenova/bge-small-en-v1.5 |
-| **`lz-string`** | Legacy dual-read decoder for `MOODPROFILE|2|lz-utf16|` records only (new writes are plain JSON v3; removal planned next release) | WTFPL / MIT | https://github.com/pieroxy/lz-string |
+| **bge-small-en-v1.5 (ONNX)** | Commit-pinned Taste v3 embedding model (`ea104da`, 384-d, 512 ctx, `q8` ~34 MB; strict shadow-only runtime) | MIT | https://huggingface.co/Xenova/bge-small-en-v1.5 |
 | **`@sentry/svelte`** | Optional anonymous crash-only reporting (default ON outside localhost when DSN set; live opt-out) | MIT | https://github.com/getsentry/sentry-javascript |
 
 ## Fonts

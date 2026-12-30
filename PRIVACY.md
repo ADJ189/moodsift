@@ -28,11 +28,9 @@ not a server account, just a private identity scoped to one browser:
 The profile is saved in `localStorage` under `cinematch.profile.v2` as a
 versioned plain-JSON record (`MOODPROFILE|3|json|…`, via `profile-codec.ts`).
 This is **not encryption**: anyone with access to this browser profile can read
-it. Existing legacy compressed records (`MOODPROFILE|2|lz-utf16|…`) are still
-read seamlessly and migrated on next save, older plain-JSON data
-(`cinematch.profile.v1`) is removed only after the new copy has been written and
-read back identically, and unreadable data is set aside (never overwritten or
-deleted).
+it. Legacy compressed (`MOODPROFILE|2|lz-utf16|…`) and v1 plain-JSON migration
+support were removed in v1.15.0; unreadable data is set aside (never overwritten
+or deleted).
 
 None of this is sent anywhere. Clear site data in your browser, use **Reset my
 data** in the profile popover, or use **Settings → Profile & Taste** to pause
@@ -59,9 +57,11 @@ session-only mode and says so plainly.
   from Hugging Face server-side:
   - Rewording: **Qwen3-0.6B-ONNX** and **LFM2.5-350M-ONNX** (`Qwen2.5`,
     `SmolLM2`, and `Gemma-3-270M` were removed).
-  - Taste v3 embeddings foundation (not yet wired into runtime scoring):
+  - Taste v3 embeddings (strict shadow-only in v1.15.0):
     **Xenova/bge-small-en-v1.5** (`q8` ~34 MB, MIT), cached locally via
-    bounded IndexedDB (`src/lib/taste/embedding-cache.ts`).
+    bounded IndexedDB (`src/lib/taste/embedding-cache.ts`, cleared on Erase
+    Taste Memory). Zero downloads or cache access in **Lightweight / data saver**
+    mode.
   No title data, rating, quiz answer, or prompt is ever sent to any cloud AI
   service. In **Lightweight / data saver** mode (**Settings → AI &
   Performance**) nothing is downloaded. Downloaded model files are verified
