@@ -1,6 +1,7 @@
 // Architectural & anti-slop compliance gate (adapted from CompressZ's hallmark.test.ts).
 // Runs in milliseconds on both Node 26 (`node --test`) and Bun (`bun test`).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -193,4 +194,31 @@ test('v1.15.0 legacy removal gate: lz-string, theme facade, PosterShelf, SIMD wa
   assert.equal(existsSync(resolve(ROOT, 'src/components/cards/PosterShelf.svelte')), false, 'orphaned PosterShelf.svelte must be deleted');
   assert.equal(existsSync(resolve(ROOT, 'public/wasm/moodsift_core_simd.wasm')), false, 'duplicate SIMD wasm must be deleted');
   assert.equal(read('src/state/ui.svelte.ts').includes('LEGACY_MAP'), false, 'LEGACY_MAP must stay removed from ui.svelte.ts');
+});
+
+test('CSS cascade & naming hygiene: touch.css imported last and index-cards.css renamed to nav.css', () => {
+  assert.equal(existsSync(resolve(ROOT, 'src/styles/settings/index-cards.css')), false, 'index-cards.css must stay renamed to nav.css');
+  assert.equal(existsSync(resolve(ROOT, 'src/styles/settings/nav.css')), true, 'settings/nav.css must exist');
+  const mainSrc = read('src/main.ts');
+  const cssImports = [...mainSrc.matchAll(/import\s+'\.\/styles\/([^']+\.css)';/g)].map((m) => m[1]);
+  assert.equal(cssImports[cssImports.length - 1], 'touch.css', 'touch.css must be the last stylesheet import so coarse-pointer rules win');
+  assert.equal(cssImports.includes('settings/nav.css'), true, 'main.ts must import settings/nav.css');
+});
+
+test('CSP boot-script hash matches index.html inline script and script-src avoids unsafe-inline', () => {
+  const html = read('index.html').replace(/\r\n/g, '\n');
+  const match = /<script>([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(match, 'index.html must contain the inline boot script');
+  const expectedHash = `'sha256-${createHash('sha256').update(match[1]!, 'utf8').digest('base64')}'`;
+  const workerSrc = read('worker/index.ts');
+  assert.ok(workerSrc.includes(expectedHash), `worker/index.ts CSP must include ${expectedHash}`);
+  const scriptSrcLine = workerSrc.split(/\r?\n/).find((line) => line.includes('script-src ')) ?? '';
+  assert.ok(scriptSrcLine.length > 0, 'worker/index.ts must define script-src');
+  assert.equal(scriptSrcLine.includes("'unsafe-inline'"), false, 'script-src must not allow unsafe-inline');
+});
+
+test('safeHttpsUrl invariant: WatchProviders link is sanitized to https-only in tmdb.ts', () => {
+  const tmdbSrc = read('src/lib/tmdb.ts');
+  assert.ok(tmdbSrc.includes('export function safeHttpsUrl'), 'tmdb.ts must export safeHttpsUrl');
+  assert.ok(tmdbSrc.includes('link: safeHttpsUrl(entry.link)'), 'watch provider links must pass through safeHttpsUrl');
 });

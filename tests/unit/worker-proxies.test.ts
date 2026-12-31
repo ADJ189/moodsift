@@ -377,3 +377,30 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
     omdbConfigured: true,
   });
 });
+
+test('worker blocks percent-encoded %2emap, omdb-proxy caps streaming bodies at 64 KiB, and rate-limit ignores x-forwarded-for', async () => {
+  const assets = { fetch: async () => new Response('ok', { status: 200 }) };
+  const encMap = await workerIndex.default.fetch(new Request(`${ORIGIN}/assets/index%2emap`), { ASSETS: assets });
+  assert.equal(encMap.status, 404);
+  assert.equal(encMap.headers.get('Cache-Control'), 'no-store');
+
+  const bigUrl = new URL(`${ORIGIN}/api/omdb?t=Arrival&y=2016`);
+  const oversized = new Response('x'.repeat(70 * 1024), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const bigRes = await handleOmdbProxy(
+    new Request(bigUrl.toString()),
+    bigUrl,
+    { OMDB_KEY: 'k' },
+    { fetchImpl: async () => oversized }
+  );
+  assert.equal(bigRes.status, 502);
+  assert.deepEqual(JSON.parse(await bigRes.text()), { error: 'omdb-response-too-large' });
+
+  // Spoofing x-forwarded-for without cf-connecting-ip shares the 'local' bucket instead of bypassing limits.
+  const { __resetRateLimitsForTests, checkRateLimit } = await import('../../worker/rate-limit.ts');
+  __resetRateLimitsForTests();
+  const tinyRule = { name: 'test-xff', capacity: 1, refillPerSec: 0.01 };
+  const r1 = checkRateLimit(new Request(ORIGIN, { headers: { 'x-forwarded-for': '1.2.3.4' } }), tinyRule, 1000);
+  const r2 = checkRateLimit(new Request(ORIGIN, { headers: { 'x-forwarded-for': '5.6.7.8' } }), tinyRule, 1000);
+  assert.equal(r1.allowed, true);
+  assert.equal(r2.allowed, false);
+});

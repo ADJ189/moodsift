@@ -36,6 +36,18 @@ test.describe('Worker static assets & security headers', () => {
     expect(csp).toContain("worker-src 'self' blob:");
     const scriptSrc = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
     expect(scriptSrc).not.toContain('blob:');
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).toMatch(/'sha256-[A-Za-z0-9+/=]+'/);
+    expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+    expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
+  });
+
+  test('blocks .map and percent-encoded %2emap asset requests with 404', async () => {
+    for (const path of ['/assets/index.js.map', '/assets/index.js%2emap', '/assets/INDEX.JS.MAP']) {
+      const res = await worker.fetch(new Request(`${ORIGIN}${path}`), env());
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+    }
   });
 
   test('only dedicated on-device AI worker bundles allow blob: in script-src', async () => {

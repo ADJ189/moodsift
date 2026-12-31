@@ -180,13 +180,99 @@ test.describe('focus language & hit-target floor', () => {
     }
 
     // Verify center of magnifier icon routes directly to the search input or its label via elementFromPoint.
+    await page.locator('.search-hitarea-icon').scrollIntoViewIfNeeded();
     const hitTargetTag = await page.evaluate(() => {
       const icon = document.querySelector('.search-hitarea-icon');
       if (!icon) return '';
       const r = icon.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return hit?.closest('label.search-hitarea') ? 'hitarea' : (hit?.tagName ?? '');
+      return hit?.closest('label.search-hitarea') ? 'hitarea' : `${hit?.tagName ?? ''}.${(hit as HTMLElement | null)?.className ?? ''} y=${Math.round(r.top)}`;
     });
     expect(hitTargetTag).toBe('hitarea');
+
+    // Verify no iOS focus-zoom inputs (<16px) and coarse-pointer 44px height on facets/sort.
+    await page.getByRole('button', { name: 'Show filters' }).click();
+    const inputChecks = await page.evaluate((coarse) => {
+      const badInputs: string[] = [];
+      for (const el of document.querySelectorAll('.facet-input, .facet-select, .sfb-sort')) {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (parseFloat(cs.fontSize) < 15.9) badInputs.push(`${el.className}:font=${cs.fontSize}`);
+        if (coarse && r.height < 43.5) badInputs.push(`${el.className}:h=${r.height}`);
+      }
+      return {
+        badInputs,
+        themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? '',
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    }, isCoarse);
+    expect(inputChecks.badInputs).toEqual([]);
+    expect(inputChecks.themeColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(inputChecks.overflow).toBeLessThanOrEqual(0);
+  });
+
+  test('narrow phone (320x640) and landscape (844x390) keep zero overflow, valid hex theme-color, and 44px coarse targets', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, motion: 'off', cardType: 'compact' }));
+      localStorage.setItem('cinematch-vibe:v1', 'skipped');
+    });
+    await mockSearchResults(page);
+
+    for (const vp of [{ width: 320, height: 640 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(vp);
+      await page.goto('/');
+      const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+      const landing = await page.evaluate((coarse) => {
+        const nav = document.querySelector('.lc-nav') as HTMLElement | null;
+        const pause = document.querySelector('.lc-pause') as HTMLElement | null;
+        return {
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? '',
+          navW: nav ? nav.getBoundingClientRect().width : null,
+          navH: nav ? nav.getBoundingClientRect().height : null,
+          pauseW: pause ? pause.getBoundingClientRect().width : null,
+          pauseH: pause ? pause.getBoundingClientRect().height : null,
+          coarse,
+        };
+      }, isCoarse);
+      expect(landing.overflow, `${vp.width}x${vp.height} landing overflow`).toBeLessThanOrEqual(0);
+      expect(landing.themeColor).toMatch(/^#[0-9a-f]{6}$/i);
+      if (isCoarse && landing.navW) {
+        expect(landing.navW).toBeGreaterThanOrEqual(44);
+        expect(landing.navH ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      if (isCoarse && landing.pauseW) {
+        expect(landing.pauseW).toBeGreaterThanOrEqual(44);
+        expect(landing.pauseH ?? 0).toBeGreaterThanOrEqual(44);
+      }
+
+      // Profile popover swatches & display name input
+      await page.locator('.profile-btn').first().click();
+      await expect(page.locator('.profile-popover.open')).toBeVisible();
+      const pop = await page.evaluate((coarse) => {
+        const swatch = document.querySelector('.avatar-swatch') as HTMLElement | null;
+        const emoji = document.querySelector('.avatar-emoji-choice') as HTMLElement | null;
+        const nameInp = document.querySelector('.profile-name-input') as HTMLElement | null;
+        return {
+          swatchW: swatch ? swatch.getBoundingClientRect().width : 0,
+          emojiW: emoji ? emoji.getBoundingClientRect().width : 0,
+          nameFs: nameInp ? parseFloat(getComputedStyle(nameInp).fontSize) : 0,
+          coarse,
+        };
+      }, isCoarse);
+      expect(pop.nameFs).toBeGreaterThanOrEqual(15.9);
+      if (isCoarse) {
+        expect(pop.swatchW).toBeGreaterThanOrEqual(44);
+        expect(pop.emojiW).toBeGreaterThanOrEqual(44);
+      }
+      await page.keyboard.press('Escape');
+
+      // Search filters + Settings search font-size & overflow
+      await page.goto('/search');
+      await page.getByRole('button', { name: 'Show filters' }).click();
+      const searchOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(searchOverflow, `${vp.width}x${vp.height} search overflow`).toBeLessThanOrEqual(0);
+    }
   });
 });
