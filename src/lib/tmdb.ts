@@ -1169,3 +1169,105 @@ export async function discoverMultiSourceCandidates(
   }
   return combined;
 }
+
+export interface TvSeasonSummary {
+  readonly seasonNumber: number;
+  readonly name: string;
+  readonly episodeCount: number;
+  readonly airDate: string | null;
+}
+
+export interface TvSeriesMeta {
+  readonly id: number;
+  readonly numberOfSeasons: number;
+  readonly numberOfEpisodes: number;
+  readonly status: string;
+  readonly firstAirDate: string | null;
+  readonly lastAirDate: string | null;
+  readonly seasons: readonly TvSeasonSummary[];
+}
+
+export interface TvEpisodeMeta {
+  readonly seasonNumber: number;
+  readonly episodeNumber: number;
+  readonly name: string;
+  readonly overview: string;
+  readonly airDate: string | null;
+  readonly runtime: number | null;
+}
+
+interface TmdbTvMetaRaw {
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+  status?: string;
+  first_air_date?: string | null;
+  last_air_date?: string | null;
+  seasons?: { season_number?: number; name?: string; episode_count?: number; air_date?: string | null }[];
+}
+
+interface TmdbSeasonRaw {
+  season_number?: number;
+  episodes?: {
+    episode_number?: number;
+    name?: string;
+    overview?: string;
+    air_date?: string | null;
+    runtime?: number | null;
+  }[];
+}
+
+/** Lazy TMDB TV season summary (keeps `CatalogItem` slim on ranking/list paths). */
+export async function getTvSeriesMeta(id: number, signal?: AbortSignal): Promise<TvSeriesMeta | null> {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  try {
+    const raw = await tmdbFetch<TmdbTvMetaRaw>(`/tv/${id}`, {}, signal);
+    const seasons: TvSeasonSummary[] = Array.isArray(raw.seasons)
+      ? raw.seasons
+          .filter((s) => Number.isInteger(s.season_number) && (s.season_number as number) >= 0)
+          .map((s) => ({
+            seasonNumber: s.season_number as number,
+            name: typeof s.name === 'string' && s.name.trim() ? s.name.trim() : `Season ${s.season_number}`,
+            episodeCount: Number.isFinite(s.episode_count) ? Math.max(0, Math.floor(s.episode_count as number)) : 0,
+            airDate: typeof s.air_date === 'string' && s.air_date.trim() ? s.air_date.trim() : null,
+          }))
+      : [];
+    return {
+      id,
+      numberOfSeasons: Number.isFinite(raw.number_of_seasons) ? Math.max(0, Math.floor(raw.number_of_seasons as number)) : seasons.length,
+      numberOfEpisodes: Number.isFinite(raw.number_of_episodes) ? Math.max(0, Math.floor(raw.number_of_episodes as number)) : 0,
+      status: typeof raw.status === 'string' ? raw.status : '',
+      firstAirDate: typeof raw.first_air_date === 'string' && raw.first_air_date.trim() ? raw.first_air_date.trim() : null,
+      lastAirDate: typeof raw.last_air_date === 'string' && raw.last_air_date.trim() ? raw.last_air_date.trim() : null,
+      seasons,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Lazy TMDB episode titles/overviews for one season (uses allowlisted `/tv/{id}/season/{n}`). */
+export async function getTvSeasonEpisodes(
+  id: number,
+  seasonNumber: number,
+  signal?: AbortSignal,
+): Promise<TvEpisodeMeta[]> {
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isInteger(seasonNumber) || seasonNumber < 0 || seasonNumber > 999) {
+    return [];
+  }
+  try {
+    const raw = await tmdbFetch<TmdbSeasonRaw>(`/tv/${id}/season/${seasonNumber}`, {}, signal);
+    if (!Array.isArray(raw.episodes)) return [];
+    return raw.episodes
+      .filter((e) => Number.isInteger(e.episode_number) && (e.episode_number as number) > 0)
+      .map((e) => ({
+        seasonNumber,
+        episodeNumber: e.episode_number as number,
+        name: typeof e.name === 'string' && e.name.trim() ? e.name.trim() : `Episode ${e.episode_number}`,
+        overview: typeof e.overview === 'string' ? e.overview.trim() : '',
+        airDate: typeof e.air_date === 'string' && e.air_date.trim() ? e.air_date.trim() : null,
+        runtime: Number.isFinite(e.runtime) && (e.runtime as number) > 0 ? Math.floor(e.runtime as number) : null,
+      }));
+  } catch {
+    return [];
+  }
+}
