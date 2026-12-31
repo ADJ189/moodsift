@@ -200,12 +200,14 @@
         </div>
       {/if}
 
-      <svg
-        class="ep-trend-svg"
-        viewBox={`0 0 ${chart.width} ${chart.height}`}
-        role="img"
-        aria-label={chart.ariaSummary}
-      >
+      <div class="ep-trend-scroll">
+        <svg
+          class="ep-trend-svg"
+          style={`--trend-min-w: ${chart.width}px;`}
+          viewBox={`0 0 ${chart.width} ${chart.height}`}
+          role="img"
+          aria-label={chart.ariaSummary}
+        >
         <defs>
           <linearGradient id="ep-trend-area-grad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color={chart.areaColor} stop-opacity="0.34" />
@@ -267,6 +269,7 @@
             aria-label={`Season ${node.season} average ${node.avg.toFixed(2)}, ${formatBandLabel(node.band)}, ${node.votes} votes`}
             onpointerenter={() => (activeSeason = node.season)}
             onfocus={() => (activeSeason = node.season)}
+            onblur={() => (activeSeason = null)}
             onpointerleave={() => (activeSeason = null)}
             onclick={() => onSelectSeason?.(node.season)}
             onkeydown={(ev) => {
@@ -276,6 +279,7 @@
               }
             }}
           >
+            <circle cx={node.x} cy={node.y} r="22" fill="transparent" class="ep-trend-hit" />
             <circle
               cx={node.x}
               cy={node.y}
@@ -290,7 +294,8 @@
             {/if}
           </g>
         {/each}
-      </svg>
+        </svg>
+      </div>
     </div>
   </section>
 {/if}

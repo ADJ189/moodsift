@@ -48,6 +48,7 @@ async function mockSeriesGraphApi(
             { season: 2, episode: 2, rating: 7.2, votes: 95 },
             { season: 3, episode: 1, rating: 8.9, votes: 310 },
             { season: 3, episode: 2, rating: 9.4, votes: 540 },
+            { season: 3, episode: 3, rating: null, votes: 0 },
           ],
         }),
       });
@@ -210,8 +211,21 @@ test('TV episode-ratings page: column default, invert toggle, spoiler reveal, ke
   await expect(page.locator('.ep-legend')).toContainText('Peak');
   await expect(page.locator('.ep-legend')).toContainText('Weak');
   await expect(page.locator('.ep-avg-row .ep-avg-label')).toHaveText('AVG.');
-  const emptyTexts = await page.locator('.ep-cell-empty').allTextContents();
+  const emptyCells = page.locator('.ep-cell-empty');
+  await expect(emptyCells).toHaveCount(3);
+  const emptyTexts = await emptyCells.allTextContents();
   expect(emptyTexts.every((t) => t.trim() === '')).toBe(true);
+
+  // Theme radio group supports roving tabindex + arrow-key navigation
+  const classicRadio = page.getByRole('radio', { name: /Classic/i });
+  await expect(classicRadio).toHaveAttribute('tabindex', '0');
+  await classicRadio.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: /Cinema/i })).toBeFocused();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'cinema');
+  await page.keyboard.press('ArrowLeft');
+  await expect(classicRadio).toBeFocused();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'classic');
 
   // Creative curved Season Trend chart (SVG path + spread whiskers + dashed mean)
   await expect(page.locator('svg.ep-trend-svg path.ep-trend-line')).toBeVisible();

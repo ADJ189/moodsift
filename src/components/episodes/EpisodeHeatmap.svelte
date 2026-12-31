@@ -175,6 +175,21 @@
     const next = e.relatedTarget as Node | null;
     if (!target || !next || !target.contains(next)) clearCrosshair();
   }
+  function handleThemeKeydown(e: KeyboardEvent, idx: number) {
+    const len = HEATMAP_THEMES.length;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % len;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + len) % len;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = len - 1;
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    const target = HEATMAP_THEMES[nextIdx];
+    if (!target) return;
+    onChangeTheme(target.id);
+    const group = (e.currentTarget as HTMLElement).closest('[role="radiogroup"]');
+    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIdx]?.focus();
+  }
 </script>
 
 <section class="ep-section ep-heatmap-section" aria-label="Episode ratings heatmap">
@@ -188,13 +203,15 @@
 
     <div class="ep-controls" role="group" aria-label="Heatmap controls">
       <div class="ep-theme-picker" role="radiogroup" aria-label="Heatmap colour theme">
-        {#each HEATMAP_THEMES as theme (theme.id)}
+        {#each HEATMAP_THEMES as theme, idx (theme.id)}
           <button
             type="button"
             role="radio"
             class="ep-theme-btn"
+            tabindex={heatmapTheme === theme.id ? 0 : -1}
             aria-checked={heatmapTheme === theme.id ? 'true' : 'false'}
             onclick={() => onChangeTheme(theme.id)}
+            onkeydown={(ev) => handleThemeKeydown(ev, idx)}
           >
             <span class="ep-theme-dots" aria-hidden="true">
               {#each theme.swatch as dot, di (di)}

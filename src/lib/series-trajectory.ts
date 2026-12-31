@@ -18,11 +18,11 @@ export interface BandMeta {
 /** Ordered best -> worst for the single-row dot legend. */
 export const HEATMAP_BANDS: readonly BandMeta[] = [
   { id: 'peak', label: 'Peak', rangeLabel: '9.7–10' },
-  { id: 'awesome', label: 'Awesome', rangeLabel: '9.0–9.6' },
-  { id: 'great', label: 'Great', rangeLabel: '8.0–8.9' },
-  { id: 'good', label: 'Good', rangeLabel: '7.0–7.9' },
-  { id: 'average', label: 'Average', rangeLabel: '6.0–6.9' },
-  { id: 'bad', label: 'Bad', rangeLabel: '5.0–5.9' },
+  { id: 'awesome', label: 'Awesome', rangeLabel: '9.0–< 9.7' },
+  { id: 'great', label: 'Great', rangeLabel: '8.0–< 9.0' },
+  { id: 'good', label: 'Good', rangeLabel: '7.0–< 8.0' },
+  { id: 'average', label: 'Average', rangeLabel: '6.0–< 7.0' },
+  { id: 'bad', label: 'Bad', rangeLabel: '5.0–< 6.0' },
   { id: 'weak', label: 'Weak', rangeLabel: '< 5.0' },
 ];
 

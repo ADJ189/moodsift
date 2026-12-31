@@ -869,7 +869,8 @@ a.sg-comment-author:focus-visible {
 
 .ep-matrix-scroll {
   width: 100%;
-  overflow: visible;
+  overflow-x: auto;
+  overflow-y: visible;
   background: transparent;
 }
 
@@ -888,8 +889,8 @@ a.sg-comment-author:focus-visible {
   border-collapse: separate;
   border-spacing: 6px;
   margin: 0;
-  width: 100%;
-  table-layout: fixed;
+  width: max-content;
+  table-layout: auto;
 }
 
 .ep-sticky-corner,
@@ -946,10 +947,11 @@ a.sg-comment-author:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
+  width: var(--ep-cell-size);
+  height: var(--ep-cell-size);
+  min-width: 44px;
+  min-height: 44px;
   aspect-ratio: 1 / 1;
-  min-width: 0;
-  min-height: 0;
   border-radius: 18%;
   border: 1.5px solid transparent;
   font-family: var(--font-mono);
@@ -1005,13 +1007,13 @@ button.ep-cell:focus-visible {
   background: currentColor;
 }
 
-/* Crosshair dimming when hovering/focusing a cell */
-.ep-matrix[data-crosshair-active='true'] button.ep-cell:not(.ep-cell-cross) {
-  opacity: 0.62;
+/* Contrast-preserving crosshair highlight (never lowers cell opacity below AA) */
+.ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: inset 0 0 0 2px var(--text-primary);
 }
 
-.ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-cross {
-  opacity: 1;
+.ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-peak.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: 0 0 0 2px var(--sg-peak-ring), inset 0 0 0 2px var(--text-primary);
 }
 
 /* AVG. footer row & inverted row-end avg */
@@ -1114,10 +1116,20 @@ button.ep-cell:focus-visible {
   font-size: 0.7rem;
 }
 
+.ep-trend-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .ep-trend-svg {
   width: 100%;
   height: auto;
   display: block;
+}
+
+.ep-trend-hit {
+  pointer-events: all;
 }
 
 .ep-trend-grid {
@@ -1236,6 +1248,10 @@ button.ep-peak-card:focus-visible {
 }
 
 @media (min-width: 1400px) {
+  .ep-trend-svg {
+    min-width: var(--trend-min-w, 540px);
+  }
+
   .ep-top-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
@@ -1455,6 +1471,10 @@ button.ep-peak-card:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .ep-trend-svg {
+    min-width: var(--trend-min-w, 540px);
+  }
+
   .ep-top-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1537,6 +1557,10 @@ button.ep-peak-card:focus-visible {
     width: 82px;
   }
 
+  .ep-trend-svg {
+    min-width: var(--trend-min-w, 540px);
+  }
+
   .ep-top-grid {
     display: flex;
     overflow-x: auto;
@@ -1587,12 +1611,12 @@ button.ep-peak-card:focus-visible {
   transform: none;
 }
 
-:root[data-motion='off'] .ep-cell-peak {
+:root[data-motion='off'] .ep-cell-peak:not(:focus-visible):not(.ep-cell-selected) {
   box-shadow: 0 0 0 2px var(--sg-peak-ring);
 }
 
-:root[data-motion='off'] .ep-matrix[data-crosshair-active='true'] button.ep-cell:not(.ep-cell-cross) {
-  opacity: 1;
+:root[data-motion='off'] .ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-peak.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: 0 0 0 2px var(--sg-peak-ring), inset 0 0 0 2px var(--text-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1611,11 +1635,11 @@ button.ep-peak-card:focus-visible {
     transform: none;
   }
 
-  .ep-cell-peak {
+  .ep-cell-peak:not(:focus-visible):not(.ep-cell-selected) {
     box-shadow: 0 0 0 2px var(--sg-peak-ring);
   }
 
-  .ep-matrix[data-crosshair-active='true'] button.ep-cell:not(.ep-cell-cross) {
-    opacity: 1;
+  .ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-peak.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+    box-shadow: 0 0 0 2px var(--sg-peak-ring), inset 0 0 0 2px var(--text-primary);
   }
 }

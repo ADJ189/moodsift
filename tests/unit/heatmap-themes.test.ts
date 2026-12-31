@@ -126,4 +126,10 @@ test('all 8 heatmap themes x dark/light x 7 bands meet WCAG AA >= 4.5:1 contrast
       }
     }
   }
+
+  // Crosshair state must never dim rating cell text below full opacity (AA)
+  const crosshairBlocks = css.match(/\[data-crosshair-active='true'\][^{]*\{[^}]*\}/g) ?? [];
+  for (const block of crosshairBlocks) {
+    assert.ok(!/opacity\s*:\s*(?:0(?:\.\d+)?|\.\d+)/.test(block), `Crosshair rule dims cell opacity: ${block}`);
+  }
 });

@@ -297,15 +297,15 @@ test('7-band scale boundaries, thin preservation, labels, and top-6 tie breaking
   });
 
   assert.deepEqual(
-    HEATMAP_BANDS.map((b) => [b.id, b.label]),
+    HEATMAP_BANDS.map((b) => [b.id, b.label, b.rangeLabel]),
     [
-      ['peak', 'Peak'],
-      ['awesome', 'Awesome'],
-      ['great', 'Great'],
-      ['good', 'Good'],
-      ['average', 'Average'],
-      ['bad', 'Bad'],
-      ['weak', 'Weak'],
+      ['peak', 'Peak', '9.7–10'],
+      ['awesome', 'Awesome', '9.0–< 9.7'],
+      ['great', 'Great', '8.0–< 9.0'],
+      ['good', 'Good', '7.0–< 8.0'],
+      ['average', 'Average', '6.0–< 7.0'],
+      ['bad', 'Bad', '5.0–< 6.0'],
+      ['weak', 'Weak', '< 5.0'],
     ],
   );
 
