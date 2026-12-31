@@ -52,13 +52,13 @@
         </button>
         <div class="search-top-shelf-body">
           <span class="search-hero-badge">Top shelf</span>
-          <h3>
+          <h2>
             <button type="button" class="search-hero-title-btn" onclick={() => onSelectTitle(heroTitle)}>
               {#each highlightMatchRanges(heroTitle.title, highlightQuery) as seg, si (si)}
                 {#if seg.hit}<mark class="search-hl">{seg.text}</mark>{:else}{seg.text}{/if}
               {/each}
             </button>
-          </h3>
+          </h2>
           <p class="search-hero-meta">
             {heroTitle.year || '—'} / {heroTitle.tmdbType === 'tv' ? 'TV Series' : 'Movie'}
             {#if heroTitle.voteCount > 0} / TMDB {heroTitle.voteAverage.toFixed(1)}{/if}
@@ -90,7 +90,7 @@
 
   {#if localMatches.length > 0}
     <section class="search-shelf" aria-label="Matches from your history">
-      <h3 class="search-shelf-title">In your history &amp; watchlist</h3>
+      <h2 class="search-shelf-title">In your history &amp; watchlist</h2>
       <div class="search-grid search-momentum-shelf">
         {#each localMatches as item (keyOf(item))}
           {const k = $derived(keyOf(item))}
@@ -128,7 +128,7 @@
 
   {#if people.length > 0}
     <section class="search-shelf" aria-label="People and directors">
-      <h3 class="search-shelf-title">People &amp; Directors</h3>
+      <h2 class="search-shelf-title">People &amp; Directors</h2>
       <div class="search-people-row">
         {#each people as person (person.id)}
           <button type="button" class="search-person-card search-focus-tile" onclick={() => onSelectPerson(person)}>
@@ -155,7 +155,7 @@
 
   {#if shelfTitles.length > 0}
     <section class="search-shelf" aria-label="Movies and TV shows">
-      <h3 class="search-shelf-title">Movies &amp; TV Shows ({titles.length})</h3>
+      <h2 class="search-shelf-title">Movies &amp; TV Shows ({titles.length})</h2>
       <div class="search-grid">
         {#each shelfTitles as item (keyOf(item))}
           {const k = $derived(keyOf(item))}

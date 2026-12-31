@@ -164,7 +164,7 @@
       <p class="modal-overview">{item.overview || 'No synopsis available.'}</p>
 
       <div class="why-box">
-        <h4>Why this recommendation?</h4>
+        <h3>Why this recommendation?</h3>
         <ul>
           {#each item.reasons as r (r)}
             <li>{r}</li>
