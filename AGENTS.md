@@ -120,6 +120,7 @@ worker/
   rate-limit.ts                 per-relay in-memory rate limits
   tmdb-proxy.ts                 same-origin allowlisted TMDB v3 relay (TMDB_TOKEN/TMDB_KEY Worker secrets)
   omdb-proxy.ts                 optional same-origin OMDb relay (OMDB_KEY Worker secret)
+  series-graph-proxy.ts         optional same-origin Series/Films Graph relay (SERIES_GRAPH_KEY, split 6h/no-store cache)
   image-proxy.ts                same-origin allowlisted TMDB artwork relay (/api/img/{size}/{file})
   model-proxy.ts                strict same-origin Hugging Face relay (allow-listed repos + 40-char SHAs from ai-policy & embeddings)
   dev-proxy.ts                  Vite dev/preview middleware wrapping all Worker relays

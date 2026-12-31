@@ -15,6 +15,7 @@ Moodsift itself is licensed under the **Apache License 2.0** ([LICENSE](./LICENS
 | **TMDB (The Movie Database)** | Core movie & TV catalog, genres, cast/crew, director credits, recommendations, similarity, and watch providers. Proxied server-side through `/api/tmdb/*` and `/api/img/*`. | Free non-commercial API key required (not endorsed or certified by TMDB; text-only notice in Settings → About) | https://www.themoviedb.org/ |
 | **JustWatch** | Streaming/watch-provider availability supplied through TMDB's `/watch/providers` endpoint. | Provided via TMDB API | https://www.justwatch.com/ |
 | **OMDb API** | Optional secondary rating signal (Rotten Tomatoes, Metacritic, IMDb scores). Proxied server-side through `/api/omdb`. | Free tier (1,000 req/day) with API key | https://www.omdbapi.com/ |
+| **Series Graph & Films Graph** | Optional read-only TV episode community ratings/trajectories/comments (`/title/tv/:id/episodes`) and inline movie community ratings/comments. Proxied server-side through `/api/series-graph/*`; official light/dark attribution badge SVGs shipped locally under `public/badges/` (required exception distinct from TMDB's text-only rule). | Free/read-only API key (`SERIES_GRAPH_KEY`, no `VITE_` fallback), 5 req/s shared cap | https://seriesgraph.com/developers |
 | **Letterboxd** | Parses user-exported `ratings.csv` locally in the browser (`src/lib/letterboxd.ts`). No API or server access. | Local user file only | https://letterboxd.com/ |
 | **IMDb** | Parses user-exported "Your Ratings" CSV locally in the browser (`src/lib/imdb.ts`). No scraping or server access. | Local user file only | https://www.imdb.com/ |
 
@@ -44,7 +45,14 @@ them with `VITE_`):
    wrangler secret put OMDB_KEY
    ```
 
-### 3. Sentry (optional — anonymous crash-only error reporting)
+### 3. Series Graph / Films Graph (optional — TV episode ratings & member comments)
+1. Create a read-only API key at <https://seriesgraph.com/developers>.
+2. Add it to Cloudflare Workers (or `.env` locally; never use `VITE_`):
+   ```bash
+   wrangler secret put SERIES_GRAPH_KEY
+   ```
+
+### 4. Sentry (optional — anonymous crash-only error reporting)
 1. Create a free account at <https://sentry.io/> and create a **Svelte** project.
 2. Pass the DSN as a **build-time** variable (`VITE_SENTRY_DSN`).
 3. Leave `VITE_SENTRY_DSN` unset to disable Sentry completely.
