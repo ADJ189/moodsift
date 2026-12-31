@@ -65,6 +65,8 @@ let diagCancelled = false;
 
 let loadingPromise: Promise<void> | null = null;
 let loadSettle: { resolve: () => void; reject: (e: Error) => void } | null = null;
+let activeLoadRequest: { mode: ReturnType<typeof getAiMode>; coarsePointer: boolean; diagnose?: { quality: boolean } } | null = null;
+let retriedFreshWorker = false;
 let engineGeneration = 0;
 let resetAbort = new AbortController();
 let idleTimer: number | null = null;
@@ -227,6 +229,8 @@ function failLoad(message: string, result?: DiagnosticResult): void {
   statusDetail = message;
   stageText = '';
   activeModelKey = '';
+  activeLoadRequest = null;
+  retriedFreshWorker = false;
   const settle = loadSettle;
   loadSettle = null;
   notify();
@@ -244,6 +248,8 @@ function resetEngine(): void {
   const settle = loadSettle;
   loadSettle = null;
   loadingPromise = null;
+  activeLoadRequest = null;
+  retriedFreshWorker = false;
   status = 'unavailable';
   statusDetail = '';
   stageText = '';
@@ -320,6 +326,8 @@ function onWorkerMessage(w: Worker, msg: WorkerOutMsg): void {
       lastResult = msg.result;
       const backend = msg.backend === 'webgpu' ? 'WebGPU' : 'WASM (CPU)';
       statusDetail = `On-device model: ${msg.model} · ${backend} · ${msg.dtype} · about ${msg.approxMb} MB of model weights`;
+      activeLoadRequest = null;
+      retriedFreshWorker = false;
       const settle = loadSettle;
       loadSettle = null;
       notify();
@@ -331,6 +339,36 @@ function onWorkerMessage(w: Worker, msg: WorkerOutMsg): void {
       if (status !== 'loading') return;
       failLoad(msg.message || "This browser can't run the on-device model.", msg.result);
       return;
+    case 'retry-fresh-worker': {
+      if (status !== 'loading') return;
+      if (retriedFreshWorker || !activeLoadRequest) {
+        failLoad("This browser can't run the on-device model.");
+        return;
+      }
+      retriedFreshWorker = true;
+      const req = activeLoadRequest;
+      dropWorker();
+      let fresh: Worker;
+      try {
+        fresh = getWorker();
+      } catch {
+        failLoad("This browser can't run the on-device model.");
+        return;
+      }
+      stageText = 'Retrying on-device AI…';
+      armIdleTimer();
+      notify();
+      fresh.postMessage({
+        type: 'load',
+        mode: req.mode,
+        coarsePointer: req.coarsePointer,
+        ...(req.diagnose ? { diagnose: req.diagnose } : {}),
+        allowFreshWorkerRetry: false,
+        skipKeys: msg.skipKeys,
+        priorAttempts: msg.priorAttempts,
+      });
+      return;
+    }
     case 'fatal-timeout':
       // H-04: terminate wedged worker immediately so orphaned inference stops.
       failLoad(msg.message || 'The on-device model timed out during verification.');
@@ -428,12 +466,20 @@ export async function enableLocalAi(diagnoseOptions?: { quality: boolean }): Pro
             return;
           }
           loadSettle = { resolve, reject };
+          retriedFreshWorker = false;
+          activeLoadRequest = { mode: getAiMode(), coarsePointer, ...(diagnoseOptions ? { diagnose: diagnoseOptions } : {}) };
           armIdleTimer();
           hardTimer = window.setTimeout(
             () => failLoad('Loading the on-device model took too long. Try again on a faster connection.'),
             LOAD_HARD_TIMEOUT_MS
           );
-          w.postMessage({ type: 'load', mode: getAiMode(), coarsePointer, ...(diagnoseOptions ? { diagnose: diagnoseOptions } : {}) });
+          w.postMessage({
+            type: 'load',
+            mode: activeLoadRequest.mode,
+            coarsePointer: activeLoadRequest.coarsePointer,
+            ...(activeLoadRequest.diagnose ? { diagnose: activeLoadRequest.diagnose } : {}),
+            allowFreshWorkerRetry: true,
+          });
         }),
       { signal }
     )

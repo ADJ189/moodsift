@@ -58,6 +58,13 @@ export interface LoadMsg {
   /** "Test on this device": re-download unrecorded cached files so they are
    * verified, and optionally run the small format-check set. */
   diagnose?: { quality: boolean };
+  /** Internal: opt in to asking the host for a fresh worker if ORT latches
+   * `initWasm()` as failed before trying the next fallback candidate. */
+  allowFreshWorkerRetry?: boolean;
+  /** Internal: candidate keys already tried before a fresh-worker retry. */
+  skipKeys?: string[];
+  /** Internal: attempt records carried over from the pre-retry worker. */
+  priorAttempts?: AttemptRecord[];
 }
 export interface GenerateMsg {
   type: 'generate';
@@ -73,6 +80,7 @@ export type OutMsg =
   | { type: 'activity' }
   | { type: 'ready'; model: string; backend: 'webgpu' | 'wasm'; dtype: string; approxMb: number; result: DiagnosticResult }
   | { type: 'error'; message: string; result: DiagnosticResult }
+  | { type: 'retry-fresh-worker'; skipKeys: string[]; priorAttempts: AttemptRecord[] }
   | { type: 'fatal-timeout'; message: string }
   | { type: 'started'; id: number }
   | { type: 'result'; id: number; text: string | null };
@@ -265,7 +273,8 @@ export function createEngine(deps: EngineDeps) {
     }
     const previousGenerator = generator;
     const started = deps.now();
-    const attempts: AttemptRecord[] = [];
+    const attempts: AttemptRecord[] = Array.isArray(msg.priorAttempts) ? [...msg.priorAttempts] : [];
+    const skipKeys = new Set(Array.isArray(msg.skipKeys) ? msg.skipKeys : []);
     let resources: DiagnosticResult['resources'];
     let eligible: string[] = [];
 
@@ -295,10 +304,11 @@ export function createEngine(deps: EngineDeps) {
 
       stage('detecting');
       resources = await deps.detect(msg.coarsePointer === true);
-      const candidates = buildCandidates(msg.mode, resources);
+      const allCandidates = buildCandidates(msg.mode, resources);
+      const candidates = allCandidates.filter((c) => !skipKeys.has(c.key));
       eligible = eligibleLabels(msg.mode, resources);
       if (candidates.length === 0) {
-        fail('No on-device model is suitable for this device.');
+        fail(attempts.length > 0 ? summarizeFailures(attempts) : 'No on-device model is suitable for this device.');
         return;
       }
 
@@ -351,6 +361,7 @@ export function createEngine(deps: EngineDeps) {
         }
       };
       const store = cacheStore(deps.cacheStorage);
+      const triedKeysInWorker: string[] = [];
 
       for (const candidate of candidates) {
         const t0 = deps.now();
@@ -431,7 +442,7 @@ export function createEngine(deps: EngineDeps) {
           }
           attempts.push({ key: candidate.key, label: candidate.label, backend: candidate.backend, dtype: candidate.dtype, revision: candidate.revision, ok: true, ms: deps.now() - t0 });
           const result: DiagnosticResult = {
-            outcome: outcomeOf(attempts, candidate, buildCandidates(msg.mode, resources)[0]?.key),
+            outcome: outcomeOf(attempts, candidate, allCandidates[0]?.key),
             mode: msg.mode,
             model: { label: candidate.label, family: candidate.family, backend: candidate.backend, dtype: candidate.dtype, revision: candidate.revision, approxMb: candidate.approxMb },
             integrity,
@@ -454,6 +465,21 @@ export function createEngine(deps: EngineDeps) {
         } catch (err) {
           const net = tracker.lastFailure();
           const message = cleanMessage(err) || 'failed to start';
+          // ONNX Runtime caches a rejected initWasm() promise for the lifetime
+          // of the Worker. When a fallback candidate hits that latch after an
+          // earlier candidate failed in this Worker, ask the host to spawn a
+          // clean Worker once instead of abandoning the fallback.
+          const initWasmPoisoned =
+            triedKeysInWorker.length > 0 && /previous call to ['"]?initwasm\(\)['"]? failed/i.test(message);
+          if (initWasmPoisoned && msg.allowFreshWorkerRetry === true) {
+            await disposeGenerator(built);
+            deps.post({
+              type: 'retry-fresh-worker',
+              skipKeys: [...skipKeys, ...triedKeysInWorker],
+              priorAttempts: attempts,
+            });
+            return;
+          }
           const stageNow: FailureStage = tracker.hasMismatch() ? 'integrity' : ph.v;
           const timedOut = /timed out/i.test(message);
           attempts.push({
@@ -471,6 +497,7 @@ export function createEngine(deps: EngineDeps) {
             message,
             ms: deps.now() - t0,
           });
+          triedKeysInWorker.push(candidate.key);
           // H-04: timed-out inference cannot be cancelled in JS; mark worker wedged
           // and request host termination instead of disposing/reusing concurrently.
           if (timedOut && (stageNow === 'smoke inference' || stageNow === 'generation')) {
