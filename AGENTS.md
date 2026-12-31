@@ -194,7 +194,7 @@ Architecture section, update `README.md` (and this map) in the same change.
 1. **Svelte 5 runes architecture, zero React.** Build UI with Svelte 5 components under `src/components/` and runes state bridges under `src/state/*.svelte.ts`. Keep pure domain modules in `src/lib/` free of Svelte imports and Node 26 strip-only safe (explicit `.ts` extensions on relative runtime imports).
 2. **Strict TypeScript, zero new `any`.** `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch` are on.
 3. **Deterministic ranking.** `src/lib/engine.ts` and `src/lib/taste/reference-v2.ts` own scoring and ordering. On-device AI only rewords supplied rule-based reasons.
-4. **Presentation stays presentation-only.** Never override Reduced Motion, Reduced Transparency, High Contrast, text size, or user layout prefs. **"Motion: Off always wins."**
+4. **Presentation stays presentation-only.** Never override Reduced Motion, Reduced Transparency, High Contrast, text size, or user layout prefs. **"Motion: Off always wins."** Tailored desktop vs. mobile UI layouts are explicitly encouraged where ergonomics differ (e.g., wide unboxed desktop matrices/split grids vs. swipeable mobile carousels and `44px` horizontal-scroll grids), rather than forcing one cramped layout onto both.
 5. **Honest UX copy.** Plain JSON v3 marker is not encryption; model sizes are approximate weight-file sizes; device heuristics aren't free RAM; unavailable fields say so instead of guessing; landing gallery titles are popular, not personalised.
 6. **Accessibility & Hallmark floor:** keyboard operable (roving tabindex, focus traps, Escape unwind/restore), screen-reader labelled, WCAG 2.2 AA contrast in every palette (dark & light), `:focus-visible` outlines, no `transition: all`, no uppercase eyebrows, no decorative `·` separators, no purple-blue gradients, no card-in-card nesting.
 7. **Locked product decisions:**
@@ -235,6 +235,7 @@ no cookies, no accounts. Flag any new outbound request or storage key and update
 | `cinematch-local-ai:v1` | On-device AI mode (independent of appearance undo/redo, looks, export, reset) |
 | `cinematch-telemetry:v1` | Anonymous crash-only Sentry opt-out preference |
 | `cinematch-region` | Streaming region override (via `storage.ts`) |
+| `cinematch-heatmap-theme:v1` | Episode-ratings heatmap colour theme (`classic` default, 8 themes, via `storage.ts`) |
 
 ## On-device AI invariants
 

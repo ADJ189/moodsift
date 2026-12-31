@@ -27,6 +27,7 @@ not a server account, just a private identity scoped to one browser:
 - Your streaming-region preference (`cinematch-region`, via `storage.ts`)
 - Your appearance preferences (`cinematch-appearance:v1`), workspace preferences (`cinematch-workspace:v1`), and saved looks (`cinematch-looks:v1`)
 - Your on-device AI mode (`cinematch-local-ai:v1`) and crash-diagnostics opt-out (`cinematch-telemetry:v1`)
+- Your episode-ratings heatmap colour theme (`cinematch-heatmap-theme:v1`)
 
 The profile is saved in `localStorage` under `cinematch.profile.v2` as a
 versioned plain-JSON record (`MOODPROFILE|3|json|…`, via `profile-codec.ts`).
