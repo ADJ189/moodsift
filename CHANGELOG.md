@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Series Graph & Films Graph read-only integration** (`worker/series-graph-proxy.ts`, `src/lib/{series-graph,series-comments,series-trajectory,url-safety}.ts`, `src/components/series/{SeriesAttribution,CommentThread,SeriesTrajectoryTeaser}.svelte`, `src/components/episodes/{EpisodeRatingsScreen,EpisodeHeatmap,SeasonTrendChart,EpisodeDetailPanel}.svelte`, `src/styles/episodes.css`, `public/badges/series-graph-{light,dark}.svg`, `scripts/audit-series-graph.mjs`, `tests/unit/series-graph.test.ts`, `tests/series-graph.spec.ts`):
+  - Server-side `/api/series-graph/*` Cloudflare Worker relay using `SERIES_GRAPH_KEY` only (no `VITE_` fallback), strict route/param allowlists, per-route `readBoundedText` caps (32 KiB show/film, 512 KiB episodes, 256 KiB comments), `429 Retry-After` passthrough, per-isolate rate limit (`15` / `1.5 req/s`), `seriesGraphConfigured` in `/api/health`, and split cache headers (`6h` edge / `1h` browser for ratings; `no-store` ephemeral comments).
+  - Allowlisted TMDB `/tv/{id}/season/{n}` in `worker/tmdb-proxy.ts` with lazy `getTvSeriesMeta()` and `getTvSeasonEpisodes()` helpers in `src/lib/tmdb.ts`.
+  - Shared `SeriesTrajectoryTeaser` mounted in both `TitleDetailModal.svelte` (Results) and `SearchStage.svelte` (`/title/tv/:id` & `/title/movie/:id` deep links) with TV trajectory sparkline + inline **Films Graph** movie ratings and spoiler-safe member comments.
+  - Custom lazy-loaded `/title/tv/:id/episodes` page: default **seasons as columns** heatmap with **Invert axis** toggle, sticky top/left headers, single-season filter chips, accessible **Table view** toggle, roving keyboard navigation, inline SVG season trend chart, peaks & dips cards, collapsed Season `0` Specials toggle, TMDB episode detail panel/sheet, and plain-text spoiler-safe member comments (DOM-hidden until revealed, zero `{@html}`, safe `@[id:Name]` mention tokens, depth-3 cap, `safeHttpsUrl()` links).
+  - Bundled official light/dark Series Graph attribution badge SVGs locally under `public/badges/` (zero hotlinking; documented exception distinct from TMDB's text-only rule) and updated `PRIVACY.md`, `CREDITS.md`, `LIMITATIONS.md`, and `AGENTS.md`.
+- **Phase 0 coverage-audit script** (`scripts/audit-series-graph.mjs`): manual throttled (`<= 2 req/s`) CLI sampling 30 TV series + 12 movies against the go/no-go gate without writing raw API payloads to disk.
+
+### Fixed
+
+- **CSS hygiene & `AppRoute` narrowing** (`src/styles/settings/index-cards.css`, `src/App.svelte`): removed stale duplicate `src/styles/settings/index-cards.css` on `quens` and narrowed `screen === 'episodes'` before the `return { name: screen }` fallback in `routeForCurrentState()`.
+- **CodeQL & SonarCloud cleanup** (`tests/unit/hallmark.test.ts`, `src/lib/{series-graph,series-comments}.ts`): replaced the inline `<script>` regex in `hallmark.test.ts` with case-insensitive `indexOf` extraction (resolving CodeQL `js/bad-tag-filter` alert) and switched `NaN` to `Number.NaN` across `series-graph.ts` and `series-comments.ts`.
+
 ## [1.15.0] — 2026-12-30
 
 Consolidates every unreleased `Quadro` and Svelte 5 milestone change alongside the v1.15.0 roadmap release: full Tier 1–3 legacy removal (incl. `lz-string`), unified `defaultResourceGuard` + idle worker termination, strict shadow-only Taste v3 runtime wiring (`bge-small-en-v1.5`), `scripts/eval-ai-models.mjs`, CI `ci-dist` artifact reuse for Lighthouse, and Fontsource patch updates.

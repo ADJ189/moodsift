@@ -61,13 +61,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function finiteNonNegInt(value: unknown): number {
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
   if (!Number.isFinite(n) || n < 0) return 0;
   return Math.floor(n);
 }
 
 function finiteRating(value: unknown): number | null {
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
   if (!Number.isFinite(n) || n < 0 || n > 10) return null;
   return Math.round(n * 10) / 10;
 }

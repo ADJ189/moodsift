@@ -208,9 +208,13 @@ test('CSS cascade & naming hygiene: touch.css imported last and index-cards.css 
 
 test('CSP boot-script hash matches index.html inline script and script-src avoids unsafe-inline', () => {
   const html = read('index.html').replace(/\r\n/g, '\n');
-  const match = /<script>([\s\S]*?)<\/script>/.exec(html);
-  assert.ok(match, 'index.html must contain the inline boot script');
-  const expectedHash = `'sha256-${createHash('sha256').update(match[1]!, 'utf8').digest('base64')}'`;
+  const lowerHtml = html.toLowerCase();
+  const openTag = '<script>';
+  const openStart = lowerHtml.indexOf(openTag);
+  const closeStart = openStart >= 0 ? lowerHtml.indexOf('</script>', openStart + openTag.length) : -1;
+  assert.ok(openStart >= 0 && closeStart > openStart, 'index.html must contain the inline boot script');
+  const scriptBody = html.slice(openStart + openTag.length, closeStart);
+  const expectedHash = `'sha256-${createHash('sha256').update(scriptBody, 'utf8').digest('base64')}'`;
   const workerSrc = read('worker/index.ts');
   assert.ok(workerSrc.includes(expectedHash), `worker/index.ts CSP must include ${expectedHash}`);
   const scriptSrcLine = workerSrc.split(/\r?\n/).find((line) => line.includes('script-src ')) ?? '';
