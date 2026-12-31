@@ -1,0 +1,97 @@
+/* src/styles/touch.css — Final cascade layer for coarse-pointer hit-target
+   floors (WCAG 2.2 AA + 44px Apple/Material target floor). Imported LAST in
+   src/main.ts so component min-height rules (e.g. 40px/38px/33px) can never
+   silently override @media (pointer: coarse). */
+
+/* Providers link stays comfortable to tap on both mouse and touch (>=24px WCAG 2.2). */
+.providers-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+@media (pointer: coarse) {
+  .theme-toggle,
+  .header-search-btn,
+  .app-header-link,
+  .profile-btn,
+  .modal-close,
+  .sidebar-collapse-btn,
+  .avatar-swatch,
+  .avatar-emoji-choice,
+  .watchlist-row-remove,
+  .result-quick-btn,
+  .watchlist-btn,
+  .lc-nav,
+  .lc-pause {
+    min-width: var(--hit);
+    min-height: var(--hit);
+  }
+
+  .chip-btn,
+  .btn-text,
+  .btn-text-danger,
+  .toast-action,
+  .sfb-chip,
+  .sfb-sort,
+  .sfb-seg,
+  .sfb-genre-chip,
+  .ssf-token,
+  .facet-input,
+  .facet-select,
+  .facet-suggestion-btn,
+  .region-select,
+  .stg-search,
+  .stg-seg-btn,
+  .profile-name-input,
+  .mode-btn,
+  .compare-btn,
+  .results-toolbar .btn-ghost,
+  .search-stage-head .btn-ghost,
+  .search-hero-title-btn,
+  .result-title-btn {
+    min-height: var(--hit);
+  }
+
+  /* Compact cards inherit the same 44px floor for compare & watchlist. */
+  :root[data-card-type='compact'] .compare-btn,
+  :root[data-card-type='compact'] .result-actions .watchlist-btn {
+    min-height: var(--hit);
+  }
+
+  :root[data-card-type='compact'] .result-actions .watchlist-btn {
+    min-width: var(--hit);
+  }
+
+  /* Short single-token filter chips ("All") keep full 44px width without
+     inflating long chips at 320px. */
+  .sfb-seg[aria-pressed],
+  .facet-pills .chip-btn {
+    min-width: var(--hit);
+  }
+
+  .providers-link {
+    min-height: var(--hit);
+  }
+
+  /* Modal stars have full room for 44x44; card-inline stars stay 32-36x44
+     so 5-star rows never overflow 2-column 320px phone cards (Decision A2). */
+  .modal-card .star {
+    min-width: var(--hit);
+    min-height: var(--hit);
+  }
+
+  .star {
+    min-height: var(--hit);
+  }
+
+  .avatar-picker-row {
+    gap: 8px;
+  }
+
+  .avatar-swatch,
+  .avatar-emoji-choice {
+    width: var(--hit);
+    height: var(--hit);
+  }
+}

@@ -5,26 +5,6 @@
    feature — only what's genuinely different (the search bar, the hero,
    streaming availability) gets new rules here. */
 
-.search-screen {
-  max-width: var(--content-width);
-  margin: 0 auto;
-  padding: 32px 20px 80px;
-}
-
-.search-header h2 {
-  margin: 12px 0 4px;
-  font-family: var(--font-display);
-  font-size: 1.625rem;
-}
-
-.search-sub {
-  max-width: 640px;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  line-height: 1.55;
-  margin-bottom: 18px;
-}
-
 .search-input {
   flex: 1;
   min-width: 0;
@@ -55,12 +35,13 @@
 
 .region-select {
   appearance: none;
+  max-width: 100%;
   background: var(--surface);
   color: var(--text-secondary);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 5px 26px 5px 10px;
-  font-size: 0.6875rem;
+  padding: 6px 28px 6px 10px;
+  font-size: 1rem;
   font-family: var(--font-body);
   cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M5.5 8l4.5 4.5L14.5 8' stroke='%23a79fc4' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -179,8 +160,7 @@
   cursor: pointer;
 }
 
-.search-recents,
-.search-filter-chips {
+.search-recents {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -190,17 +170,6 @@
 .search-recents-label {
   font-size: 0.8125rem;
   color: var(--text-secondary);
-}
-
-.search-stage-layout {
-  display: grid;
-  grid-template-columns: minmax(220px, 270px) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.search-stage-layout.facets-hidden {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .search-facets {
@@ -241,13 +210,13 @@
 .facet-select {
   width: 100%;
   min-height: 40px;
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm, 8px);
   border: 1px solid var(--border);
   background: var(--bg-0);
   color: var(--text-primary);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .facet-selected {
@@ -341,20 +310,6 @@
 .search-tile .result-meta span {
   color: var(--text-secondary);
   font-size: 0.78rem;
-}
-
-.search-hero-card {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px;
-  border-radius: var(--radius-md, 14px);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
 }
 
 .search-hero-badge {
@@ -455,16 +410,9 @@
 }
 
 @media (max-width: 860px) {
-  .search-stage-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .search-detail-hero {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.chip-exclude {
-  border-style: dashed;
 }
 
 .search-hl {
@@ -672,7 +620,7 @@
   background: var(--bg-1);
   color: var(--text-secondary);
   font-family: var(--font-body);
-  font-size: 0.84rem;
+  font-size: 1rem;
   font-weight: 500;
   cursor: pointer;
   transition: border-color var(--dur-fast), color var(--dur-fast), background-color var(--dur-fast);

@@ -569,10 +569,6 @@
   .lc-explore {
     padding: 8px 12px;
   }
-
-  .lc-nav {
-    width: 40px;
-  }
 }
 
 @supports not (width: 1cqw) {

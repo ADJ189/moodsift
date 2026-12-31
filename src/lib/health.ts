@@ -9,6 +9,7 @@ export interface RuntimeHealth {
   readonly ok: boolean;
   readonly tmdbConfigured: boolean;
   readonly omdbConfigured: boolean;
+  readonly seriesGraphConfigured: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 2500;
@@ -23,6 +24,7 @@ export async function probeRuntimeHealth(force = false): Promise<RuntimeHealth> 
     ok: false,
     tmdbConfigured: import.meta.env?.VITE_TMDB_DISABLED !== 'true',
     omdbConfigured: import.meta.env?.VITE_OMDB_DISABLED !== 'true',
+    seriesGraphConfigured: true,
   };
 
   inflight = fetch('/api/health', {
@@ -36,6 +38,7 @@ export async function probeRuntimeHealth(force = false): Promise<RuntimeHealth> 
         ok: data.ok === true,
         tmdbConfigured: data.tmdbConfigured === true,
         omdbConfigured: data.omdbConfigured === true,
+        seriesGraphConfigured: data.seriesGraphConfigured === true,
       };
       cached = next;
       return next;

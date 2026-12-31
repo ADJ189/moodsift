@@ -15,6 +15,7 @@
   import PosterImage from '../ui/PosterImage.svelte';
   import StarRating from '../ui/StarRating.svelte';
   import WatchProviders from '../ui/WatchProviders.svelte';
+  import SeriesTrajectoryTeaser from '../series/SeriesTrajectoryTeaser.svelte';
 
   interface Props {
     item: ScoredItem;
@@ -163,8 +164,21 @@
 
       <p class="modal-overview">{item.overview || 'No synopsis available.'}</p>
 
+      <SeriesTrajectoryTeaser
+        tmdbId={item.id}
+        tmdbType={item.tmdbType}
+        title={item.title}
+        onOpenEpisodes={item.tmdbType === 'tv'
+          ? () => {
+              const targetId = item.id;
+              close();
+              appState.openEpisodes(targetId, 'results');
+            }
+          : undefined}
+      />
+
       <div class="why-box">
-        <h4>Why this recommendation?</h4>
+        <h3>Why this recommendation?</h3>
         <ul>
           {#each item.reasons as r (r)}
             <li>{r}</li>

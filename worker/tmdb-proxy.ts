@@ -43,6 +43,7 @@ const ALLOWED_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/find\/tt\d{5,12}$/,
   /^\/(?:movie|tv)\/\d{1,12}$/,
   /^\/(?:movie|tv)\/\d{1,12}\/(?:credits|recommendations|similar|watch\/providers)$/,
+  /^\/tv\/\d{1,12}\/season\/\d{1,4}$/,
   /^\/person\/\d{1,12}$/,
   /^\/person\/\d{1,12}\/combined_credits$/,
 ];

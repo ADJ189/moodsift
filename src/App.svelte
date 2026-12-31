@@ -24,6 +24,7 @@
     rating: () => import('./components/rating/RatingScreen.svelte').then((m) => m.default),
     results: () => import('./components/results/ResultsScreen.svelte').then((m) => m.default),
     search: () => import('./components/search/SearchStage.svelte').then((m) => m.default),
+    episodes: () => import('./components/episodes/EpisodeRatingsScreen.svelte').then((m) => m.default),
   };
 
   let hostEl = $state<HTMLElement | null>(null);
@@ -73,6 +74,11 @@
       const section = uiState.settingsInitial;
       return section && section !== 'appearance' ? { name: 'settings', section } : { name: 'settings' };
     }
+    if (screen === 'episodes') {
+      return appState.activeEpisodesId
+        ? { name: 'episodes', id: appState.activeEpisodesId }
+        : { name: 'landing' };
+    }
     if (screen === 'search') {
       const target = appState.activeSearchTarget;
       if (target?.kind === 'title') {
@@ -92,7 +98,14 @@
     return resolveSettingsSection(raw);
   }
 
-  function applyRoute(route: AppRoute) {
+  function readEpisodesReturnScreen(historyState: unknown): 'results' | 'search' | 'landing' | undefined {
+    if (!historyState || typeof historyState !== 'object') return undefined;
+    const raw = (historyState as { episodesReturnScreen?: unknown }).episodesReturnScreen;
+    if (raw === 'results' || raw === 'search' || raw === 'landing') return raw;
+    return undefined;
+  }
+
+  function applyRoute(route: AppRoute, historyState?: unknown) {
     syncingFromPopstate = true;
     try {
       if (route.name === 'settings') {
@@ -118,6 +131,8 @@
         }
       } else if (route.name === 'title') {
         appState.openInSearch({ kind: 'title', tmdbType: route.mediaType, id: route.id });
+      } else if (route.name === 'episodes') {
+        appState.openEpisodes(route.id, readEpisodesReturnScreen(historyState) ?? 'search');
       } else if (route.name === 'person') {
         appState.openInSearch({ kind: 'person', id: route.id });
       } else {
@@ -144,12 +159,12 @@
 
     const initialRoute = parseRoute(window.location.pathname, window.location.search);
     if (initialRoute.name !== 'landing') {
-      applyRoute(initialRoute);
+      applyRoute(initialRoute, window.history.state);
     }
     routerReady = true;
 
-    const onPopState = () => {
-      applyRoute(parseRoute(window.location.pathname, window.location.search));
+    const onPopState = (ev: PopStateEvent) => {
+      applyRoute(parseRoute(window.location.pathname, window.location.search), ev.state);
     };
     window.addEventListener('popstate', onPopState);
 
@@ -165,8 +180,10 @@
     const settingsOpen = uiState.settingsOpen;
     const settingsSection = uiState.settingsInitial;
     const activeTarget = appState.activeSearchTarget;
+    const activeEpisodesId = appState.activeEpisodesId;
     void settingsSection;
     void activeTarget;
+    void activeEpisodesId;
     if (!routerReady || syncingFromPopstate) return;
     if (settingsOpen) {
       const next = routeForCurrentState();
@@ -184,8 +201,10 @@
       return;
     }
     const next = routeForCurrentState();
+    const historyState =
+      next.name === 'episodes' ? { episodesReturnScreen: appState.episodesReturnScreen } : null;
     const isInitialLanding = s === 'landing' && window.location.pathname === '/';
-    navigateToRoute(next, isInitialLanding || window.location.pathname.startsWith('/settings'));
+    navigateToRoute(next, isInitialLanding || window.location.pathname.startsWith('/settings'), historyState);
   });
 
   function arrive(initial: boolean) {

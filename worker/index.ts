@@ -6,31 +6,39 @@
 //   1. /api/health        -> JSON status (never exposes secrets)
 //   2. /api/tmdb/*        -> allowlisted TMDB v3 relay (worker/tmdb-proxy.ts)
 //   3. /api/omdb          -> optional OMDb relay (worker/omdb-proxy.ts)
-//   4. /api/img/*         -> allowlisted TMDB image relay (worker/image-proxy.ts)
-//   5. /models/*          -> pinned Hugging Face model relay (worker/model-proxy.ts)
-//   6. /wasm/*.wasm       -> self-hosted WASM with strict MIME & immutable cache
-//   7. /*                 -> static assets via env.ASSETS with COOP/COEP + CSP
+//   4. /api/series-graph/* -> optional Series/Films Graph relay (worker/series-graph-proxy.ts)
+//   5. /api/img/*         -> allowlisted TMDB image relay (worker/image-proxy.ts)
+//   6. /models/*          -> pinned Hugging Face model relay (worker/model-proxy.ts)
+//   7. /wasm/*.wasm       -> self-hosted WASM with strict MIME & immutable cache
+//   8. /*                 -> static assets via env.ASSETS with COOP/COEP + CSP
 //
-// Secrets (`TMDB_TOKEN` or `TMDB_KEY`, optional `OMDB_KEY`) live in Cloudflare
-// Worker Secrets — never baked into the client bundle.
+// Secrets (`TMDB_TOKEN` or `TMDB_KEY`, optional `OMDB_KEY`, optional
+// `SERIES_GRAPH_KEY`) live in Cloudflare Worker Secrets — never baked into the
+// client bundle.
 
 import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
 import { checkRateLimit, RELAY_LIMITS } from './rate-limit.ts';
+import { handleSeriesGraphProxy, resolveSeriesGraphKey, SERIES_GRAPH_PREFIX, type SeriesGraphProxyEnv } from './series-graph-proxy.ts';
+export { SeriesGraphRateLimiter } from './series-graph-limiter.ts';
 import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
-export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
+export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv, SeriesGraphProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
 const HEALTH_PATH = '/api/health';
 const WASM_PREFIX = '/wasm/';
 
+// SHA-256 of the LF-normalized inline boot script in index.html (verified by
+// tests/unit/hallmark.test.ts). Keep in sync if the boot script changes.
+const BOOT_SCRIPT_CSP_HASH = "'sha256-UFIdoQIZMt2eQgc9PRM0Zj0y0qYBKJdfO3zy2cCBWNE='";
+
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com",
+  `script-src 'self' ${BOOT_SCRIPT_CSP_HASH} 'wasm-unsafe-eval' https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
@@ -59,9 +67,28 @@ const ISOLATION_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'credentialless',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Content-Security-Policy': CSP_POLICY,
 };
+
+function applyIsolationHeaders(headers: Headers, url: URL): void {
+  for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+  if (url.protocol === 'https:') {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+}
+
+function isSourceMapPath(pathname: string): boolean {
+  let candidate = pathname;
+  try {
+    // Decode percent-encoded separators/dots (e.g. %2emap) before checking.
+    candidate = decodeURIComponent(pathname);
+  } catch {
+    return true;
+  }
+  return candidate.toLowerCase().endsWith('.map');
+}
 
 function handleHealth(request: Request, env: Env): Response {
   if (request.method === 'OPTIONS') {
@@ -84,6 +111,7 @@ function handleHealth(request: Request, env: Env): Response {
     ok: true,
     tmdbConfigured: Boolean(tmdbAuth.token || tmdbAuth.apiKey),
     omdbConfigured: Boolean(resolveOmdbKey(env)),
+    seriesGraphConfigured: Boolean(resolveSeriesGraphKey(env)),
   });
   return new Response(body, { status: 200, headers });
 }
@@ -104,7 +132,11 @@ function enforceRateLimit(
   });
 }
 
-async function dispatch(request: Request, env: Env): Promise<Response> {
+interface ExecutionContextLike {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+async function dispatch(request: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
   const url = new URL(request.url);
 
   if (url.pathname === HEALTH_PATH) {
@@ -121,6 +153,14 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
     const limited = enforceRateLimit(request, env, RELAY_LIMITS.omdb);
     if (limited) return limited;
     return handleOmdbProxy(request, url, env);
+  }
+
+  if (url.pathname.startsWith(SERIES_GRAPH_PREFIX)) {
+    const limited = enforceRateLimit(request, env, RELAY_LIMITS.seriesGraph);
+    if (limited) return limited;
+    return handleSeriesGraphProxy(request, url, env, {
+      waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : undefined,
+    });
   }
 
   if (url.pathname.startsWith(IMAGE_PREFIX)) {
@@ -154,8 +194,9 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
     return jsonError(request, 404, 'not-found', env);
   }
 
-  // Never serve source maps publicly from static assets (defense-in-depth for H-01).
-  if (url.pathname.toLowerCase().endsWith('.map')) {
+  // Never serve source maps publicly from static assets (defense-in-depth for H-01,
+  // including percent-encoded variants such as /assets/app.js%2emap).
+  if (isSourceMapPath(url.pathname)) {
     return new Response(null, {
       status: 404,
       headers: {
@@ -171,7 +212,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
     }
     const wasmRes = await env.ASSETS.fetch(request);
     const headers = new Headers(wasmRes.headers);
-    for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+    applyIsolationHeaders(headers, url);
     if (wasmRes.ok) {
       headers.set('Content-Type', 'application/wasm');
       headers.set('Cross-Origin-Resource-Policy', 'same-origin');
@@ -187,7 +228,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 
   const assetResponse = await env.ASSETS.fetch(request);
   const headers = new Headers(assetResponse.headers);
-  for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+  applyIsolationHeaders(headers, url);
   if (AI_WORKER_SCRIPT_RE.test(url.pathname)) {
     headers.set('Content-Security-Policy', CSP_AI_WORKER_POLICY);
   }
@@ -200,9 +241,9 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
     try {
-      return await dispatch(request, env);
+      return await dispatch(request, env, ctx);
     } catch (err) {
       const name = err instanceof Error ? err.name : 'UnknownError';
       console.error('Worker dispatch failure:', name);

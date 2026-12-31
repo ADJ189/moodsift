@@ -44,13 +44,18 @@ session-only mode and says so plainly.
 
 ## What's sent over the network, and to whom
 
-- **TMDB** (`api.themoviedb.org`), **OMDb** (`omdbapi.com`, optional), and
+- **TMDB** (`api.themoviedb.org`), **OMDb** (`omdbapi.com`, optional), **Series Graph / Films Graph** (`api.seriesgraph.com`, optional), and
   **TMDB artwork** (`image.tmdb.org`) — every call is proxied through
-  Moodsift's own Cloudflare Worker (`/api/tmdb/*`, `/api/omdb`, `/api/img/*`).
+  Moodsift's own Cloudflare Worker (`/api/tmdb/*`, `/api/omdb`, `/api/series-graph/*`, `/api/img/*`).
   API keys live strictly as Worker secrets (never in the client bundle).
   Cloudflare sees normal request metadata including your IP address as the
-  site host; upstream TMDB/OMDb/image.tmdb.org receive the Worker's request
-  rather than a direct connection from your browser.
+  site host; upstream APIs receive the Worker's request rather than a direct
+  connection from your browser. When you open a TV series or movie detail view
+  (or `/title/tv/{id}/episodes`), only that title's TMDB ID leaves Moodsift via
+  the Worker — no profile, ratings, quiz answers, or watch history are sent.
+  Attribution badges are shipped locally under `/badges/` (never hotlinked).
+  Community ratings cache for up to 6h (12h stale-on-error ceiling); member
+  comments are served `no-store` and stay strictly ephemeral in memory.
 - **JustWatch data via TMDB** — streaming/watch-provider availability is
   fetched through the same TMDB proxy path, not directly from JustWatch.
 - **On-device AI** (`src/lib/ai-worker.ts`, `src/lib/taste/embedding-worker.ts`)

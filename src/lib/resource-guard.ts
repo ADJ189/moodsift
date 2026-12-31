@@ -10,7 +10,7 @@
 import { resolveBrowserProfile, type BrowserProfile } from './browser-profile.ts';
 
 export type WorkloadClass = 'light' | 'medium' | 'heavy';
-export type JobKind = 'tmdb' | 'omdb' | 'artwork' | 'wasm' | 'ai' | 'import' | 'cache';
+export type JobKind = 'tmdb' | 'omdb' | 'series-graph' | 'artwork' | 'wasm' | 'ai' | 'import' | 'cache';
 
 export interface ResourceSnapshot {
   readonly profileId: string;

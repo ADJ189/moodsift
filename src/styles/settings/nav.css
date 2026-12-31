@@ -1,5 +1,5 @@
-/* src/styles/settings/index-cards.css — Concept 2 Apple TV grouped cards
-   with flat editorial hairlines, crisp SVG icons, Space Grotesk titles, and
+/* src/styles/settings/nav.css — Live Settings desktop left-rail navigation
+   with animated active-item pill, crisp SVG icons, Space Grotesk titles, and
    Geist Mono live current-state lines. Zero card-in-card nesting, zero emoji. */
 
 .stg-nav-wrap {

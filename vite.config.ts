@@ -60,6 +60,7 @@ export default defineConfig(({ command, mode }) => {
     TMDB_TOKEN: pick('TMDB_TOKEN', 'VITE_TMDB_TOKEN'),
     TMDB_KEY: pick('TMDB_KEY', 'VITE_TMDB_KEY'),
     OMDB_KEY: pick('OMDB_KEY', 'VITE_OMDB_KEY'),
+    SERIES_GRAPH_KEY: pick('SERIES_GRAPH_KEY'),
     ALLOWED_ORIGINS: pick('ALLOWED_ORIGINS'),
   };
 

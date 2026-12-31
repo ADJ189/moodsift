@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { checkCorsOrigin, handleCorsPreflight } from '../../worker/cors.ts';
 import { handleImageProxy, parseImagePath } from '../../worker/image-proxy.ts';
 import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
+import { handleSeriesGraphProxy, parseSeriesGraphRoute } from '../../worker/series-graph-proxy.ts';
 import { handleTmdbProxy, parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
 import * as workerIndex from '../../worker/index.ts';
 
@@ -298,8 +299,8 @@ test('proxy handlers return 502 without leaking upstream error details on fetch 
   assert.deepEqual(JSON.parse(await imgRes.text()), { error: 'image-upstream-failed' });
 });
 
-test('worker/index.ts only exports default handler (no non-handler string/function entrypoints)', () => {
-  assert.deepEqual(Object.keys(workerIndex), ['default']);
+test('worker/index.ts only exports default handler and SeriesGraphRateLimiter DO class', () => {
+  assert.deepEqual(Object.keys(workerIndex).sort(), ['SeriesGraphRateLimiter', 'default']);
 });
 
 test('worker blocks .map asset requests, rejects foreign /models Origin, enforces rate limits, and handles thrown errors', async () => {
@@ -375,5 +376,267 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
     ok: true,
     tmdbConfigured: true,
     omdbConfigured: true,
+    seriesGraphConfigured: false,
   });
+});
+
+test('Series Graph proxy: allowlist, no VITE_ fallback, split cache, 429 Retry-After, body cap, TMDB season route', async () => {
+  const { __resetSeriesGraphLimiterForTests } = await import('../../worker/series-graph-limiter.ts');
+  __resetSeriesGraphLimiterForTests();
+
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/tv/1396/season/1'), { ok: true, routePath: '/tv/1396/season/1' });
+  assert.equal(parseTmdbRoute('/api/tmdb/tv/1396/season/abc').ok, false);
+
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/episodes').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/comments').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/seasons/1/episodes/2/comments').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/films/27205').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/films/27205/comments').ok, true);
+
+  // Reject batch, traversal, OAuth/write paths, bad IDs
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/0').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/../films/1').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/%2e%2e').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/seasons/1/episodes/2').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/me/ratings').ok, false);
+
+  // Unconfigured & strictly ignores VITE_SERIES_GRAPH_KEY
+  const showUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396`);
+  const unconf = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { VITE_SERIES_GRAPH_KEY: 'ignored' } as never,
+  );
+  assert.equal(unconf.status, 503);
+
+  // POST rejected
+  const postRes = await handleSeriesGraphProxy(
+    new Request(showUrl.toString(), { method: 'POST' }),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'sg-secret' },
+  );
+  assert.equal(postRes.status, 405);
+
+  // Ratings response: X-API-Key header injected, 6h edge cache
+  let capturedKey = '';
+  let capturedUrl = '';
+  const showOk = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'sg-secret' },
+    {
+      fetchImpl: async (input, init) => {
+        capturedUrl = String(input);
+        capturedKey = new Headers(init?.headers).get('x-api-key') ?? '';
+        return new Response(JSON.stringify({ id: 1396, rating: 9.1, votes: 1200 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  );
+  assert.equal(showOk.status, 200);
+  assert.equal(capturedKey, 'sg-secret');
+  assert.equal(capturedUrl, 'https://api.seriesgraph.com/v1/shows/1396');
+  assert.equal(showOk.headers.get('Cache-Control'), 'public, max-age=3600, s-maxage=21600');
+  assert.equal((await showOk.text()).includes('sg-secret'), false);
+
+  // Comments response: always no-store, strict sort/limit param allowlist
+  const commUrl = new URL(`${ORIGIN}/api/series-graph/films/27205/comments?sort=best&limit=20&evil=1`);
+  let commUpstreamUrl = '';
+  const commOk = await handleSeriesGraphProxy(
+    new Request(commUrl.toString()),
+    commUrl,
+    { SERIES_GRAPH_KEY: 'sg-secret' },
+    {
+      fetchImpl: async (input) => {
+        commUpstreamUrl = String(input);
+        return new Response(JSON.stringify({ comments: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  );
+  assert.equal(commOk.status, 200);
+  assert.equal(commOk.headers.get('Cache-Control'), 'no-store');
+  assert.equal(commUpstreamUrl, 'https://api.seriesgraph.com/v1/films/27205/comments?sort=best&limit=20');
+
+  // Invalid sort / limit rejected
+  const badSortUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396/comments?sort=random`);
+  assert.equal((await handleSeriesGraphProxy(new Request(badSortUrl.toString()), badSortUrl, { SERIES_GRAPH_KEY: 'k' })).status, 400);
+  const badLimitUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396/comments?limit=99`);
+  assert.equal((await handleSeriesGraphProxy(new Request(badLimitUrl.toString()), badLimitUrl, { SERIES_GRAPH_KEY: 'k' })).status, 400);
+
+  // 429 forwards sanitized Retry-After
+  const rlRes = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'k' },
+    {
+      fetchImpl: async () => new Response('rate limited', { status: 429, headers: { 'Retry-After': '7' } }),
+    },
+  );
+  assert.equal(rlRes.status, 429);
+  assert.equal(rlRes.headers.get('Retry-After'), '7');
+
+  // Oversized show body (> 32 KiB) rejected with 502
+  const bigShow = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'k' },
+    {
+      fetchImpl: async () => new Response('x'.repeat(40 * 1024), { status: 200 }),
+    },
+  );
+  assert.equal(bigShow.status, 502);
+  assert.deepEqual(JSON.parse(await bigShow.text()), { error: 'series-graph-response-too-large' });
+
+  // /api/health reports seriesGraphConfigured boolean only
+  const healthRes = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/health`), {
+    ASSETS: { fetch: async () => new Response('ok') },
+    SERIES_GRAPH_KEY: 'do-not-leak',
+  });
+  const healthText = await healthRes.text();
+  assert.equal(healthText.includes('do-not-leak'), false);
+  assert.equal(JSON.parse(healthText).seriesGraphConfigured, true);
+});
+
+test('SeriesGraphRateLimiter DO enforces <= 5 req/s across clients/isolates and fails closed on error', async () => {
+  const { SeriesGraphRateLimiter, acquireSeriesGraphUpstreamSlot } = await import(
+    '../../worker/series-graph-limiter.ts'
+  );
+  const store = new Map<string, unknown>();
+  const state = {
+    storage: {
+      async get<T>(key: string): Promise<T | undefined> {
+        return store.get(key) as T | undefined;
+      },
+      async put(key: string, value: unknown): Promise<void> {
+        store.set(key, value);
+      },
+    },
+    async blockConcurrencyWhile<T>(cb: () => Promise<T>): Promise<T> {
+      return cb();
+    },
+  };
+  const limiterObj = new SeriesGraphRateLimiter(state);
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: (input: string | URL | Request, init?: RequestInit) => limiterObj.fetch(new Request(input, init)),
+    }),
+  };
+
+  for (let i = 0; i < 5; i++) {
+    assert.deepEqual(await acquireSeriesGraphUpstreamSlot(namespace), { allowed: true, retryAfterSec: 0 });
+  }
+  const sixth = await acquireSeriesGraphUpstreamSlot(namespace);
+  assert.equal(sixth.allowed, false);
+  assert.ok(sixth.retryAfterSec >= 1);
+
+  const failingNamespace = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: async () => {
+        throw new Error('DO unavailable');
+      },
+    }),
+  };
+  const failed = await acquireSeriesGraphUpstreamSlot(failingNamespace);
+  assert.equal(failed.allowed, false);
+  assert.ok(failed.retryAfterSec >= 1);
+});
+
+test('Series Graph proxy edge cache stores CORS-free ratings only, skips comments, and applies CORS per request', async () => {
+  const { __resetSeriesGraphLimiterForTests } = await import('../../worker/series-graph-limiter.ts');
+  __resetSeriesGraphLimiterForTests();
+
+  const cacheMap = new Map<string, Response>();
+  const fakeCache = {
+    async match(req: RequestInfo | URL): Promise<Response | undefined> {
+      const key = typeof req === 'string' ? req : req instanceof URL ? req.toString() : req.url;
+      return cacheMap.get(key)?.clone();
+    },
+    async put(req: RequestInfo | URL, res: Response): Promise<void> {
+      const key = typeof req === 'string' ? req : req instanceof URL ? req.toString() : req.url;
+      cacheMap.set(key, res.clone());
+    },
+  } as unknown as Cache;
+
+  let upstreamCalls = 0;
+  const fetchImpl = async () => {
+    upstreamCalls += 1;
+    return new Response(JSON.stringify({ id: 1396, rating: 9.5, votes: 2000 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const env = { SERIES_GRAPH_KEY: 'sg-secret', ALLOWED_ORIGINS: 'https://a.example, https://b.example' };
+  const showUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396`);
+
+  const r1 = await handleSeriesGraphProxy(
+    new Request(showUrl.toString(), { headers: { Origin: 'https://a.example' } }),
+    showUrl,
+    env,
+    { fetchImpl, edgeCache: fakeCache },
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('Access-Control-Allow-Origin'), 'https://a.example');
+  assert.equal(upstreamCalls, 1);
+
+  const stored = [...cacheMap.values()][0];
+  assert.ok(stored, 'ratings response must be stored in edge cache');
+  assert.equal(stored.headers.get('Access-Control-Allow-Origin'), null, 'cached copy must not include CORS header');
+
+  // Second request from a different allowed origin hits cache and receives its own CORS header
+  const r2 = await handleSeriesGraphProxy(
+    new Request(showUrl.toString(), { headers: { Origin: 'https://b.example' } }),
+    showUrl,
+    env,
+    { fetchImpl, edgeCache: fakeCache },
+  );
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get('Access-Control-Allow-Origin'), 'https://b.example');
+  assert.equal(upstreamCalls, 1, 'cache hit must not hit upstream');
+
+  // Comments must never populate edge cache
+  const commUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396/comments?sort=best&limit=5`);
+  const beforeSize = cacheMap.size;
+  const rc = await handleSeriesGraphProxy(new Request(commUrl.toString()), commUrl, env, {
+    fetchImpl: async () => new Response(JSON.stringify({ comments: [] }), { status: 200 }),
+    edgeCache: fakeCache,
+  });
+  assert.equal(rc.status, 200);
+  assert.equal(rc.headers.get('Cache-Control'), 'no-store');
+  assert.equal(cacheMap.size, beforeSize, 'comments must never enter edge cache');
+});
+
+test('worker blocks percent-encoded %2emap, omdb-proxy caps streaming bodies at 64 KiB, and rate-limit ignores x-forwarded-for', async () => {
+  const assets = { fetch: async () => new Response('ok', { status: 200 }) };
+  const encMap = await workerIndex.default.fetch(new Request(`${ORIGIN}/assets/index%2emap`), { ASSETS: assets });
+  assert.equal(encMap.status, 404);
+  assert.equal(encMap.headers.get('Cache-Control'), 'no-store');
+
+  const bigUrl = new URL(`${ORIGIN}/api/omdb?t=Arrival&y=2016`);
+  const oversized = new Response('x'.repeat(70 * 1024), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const bigRes = await handleOmdbProxy(
+    new Request(bigUrl.toString()),
+    bigUrl,
+    { OMDB_KEY: 'k' },
+    { fetchImpl: async () => oversized }
+  );
+  assert.equal(bigRes.status, 502);
+  assert.deepEqual(JSON.parse(await bigRes.text()), { error: 'omdb-response-too-large' });
+
+  // Spoofing x-forwarded-for without cf-connecting-ip shares the 'local' bucket instead of bypassing limits.
+  const { __resetRateLimitsForTests, checkRateLimit } = await import('../../worker/rate-limit.ts');
+  __resetRateLimitsForTests();
+  const tinyRule = { name: 'test-xff', capacity: 1, refillPerSec: 0.01 };
+  const r1 = checkRateLimit(new Request(ORIGIN, { headers: { 'x-forwarded-for': '1.2.3.4' } }), tinyRule, 1000);
+  const r2 = checkRateLimit(new Request(ORIGIN, { headers: { 'x-forwarded-for': '5.6.7.8' } }), tinyRule, 1000);
+  assert.equal(r1.allowed, true);
+  assert.equal(r2.allowed, false);
 });

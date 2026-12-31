@@ -11,6 +11,7 @@ export type AppRoute =
   | { name: 'results' }
   | { name: 'search'; query?: string }
   | { name: 'title'; mediaType: 'movie' | 'tv'; id: number }
+  | { name: 'episodes'; id: number }
   | { name: 'person'; id: number }
   | { name: 'settings'; section?: string };
 
@@ -39,7 +40,14 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
   const segs = cleanPath.split('/').filter(Boolean);
   if (segs[0] === 'title' && (segs[1] === 'movie' || segs[1] === 'tv') && /^\d+$/.test(segs[2] ?? '')) {
     const id = Number(segs[2]);
-    if (Number.isSafeInteger(id) && id > 0) return { name: 'title', mediaType: segs[1], id };
+    if (Number.isSafeInteger(id) && id > 0) {
+      if (segs.length === 4 && segs[1] === 'tv' && segs[3] === 'episodes') {
+        return { name: 'episodes', id };
+      }
+      if (segs.length === 3) {
+        return { name: 'title', mediaType: segs[1], id };
+      }
+    }
   }
   if (segs[0] === 'person' && /^\d+$/.test(segs[1] ?? '')) {
     const id = Number(segs[1]);
@@ -66,6 +74,8 @@ export function formatRoute(route: AppRoute): string {
       return route.query ? `/search?q=${encodeURIComponent(route.query.slice(0, 200))}` : '/search';
     case 'title':
       return `/title/${route.mediaType}/${route.id}`;
+    case 'episodes':
+      return `/title/tv/${route.id}/episodes`;
     case 'person':
       return `/person/${route.id}`;
     case 'settings':
@@ -73,10 +83,10 @@ export function formatRoute(route: AppRoute): string {
   }
 }
 
-export function navigateToRoute(route: AppRoute, replace = false): void {
+export function navigateToRoute(route: AppRoute, replace = false, state: unknown = null): void {
   if (typeof window === 'undefined' || !window.history) return;
   const target = formatRoute(route);
   if (`${window.location.pathname}${window.location.search}` === target) return;
-  if (replace) window.history.replaceState(null, '', target);
-  else window.history.pushState(null, '', target);
+  if (replace) window.history.replaceState(state, '', target);
+  else window.history.pushState(state, '', target);
 }
