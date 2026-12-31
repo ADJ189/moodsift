@@ -481,10 +481,28 @@ export function applyPreferences(p: AppearancePreferences = prefs): void {
   syncBrowserChrome(root);
 }
 
+/** Palette hex backgrounds mirroring index.html's pre-paint BG map so
+ * `<meta name="theme-color">` always receives `#rrggbb` instead of raw
+ * `oklch(...)` / `lab(...)` strings that older mobile browsers ignore. */
+const PALETTE_THEME_HEX: Readonly<Record<string, readonly [string, string]>> = {
+  graphite: ['#111216', '#f4f1ea'],
+  aurora: ['#0a0b12', '#f7f3ee'],
+  'noir-gold': ['#0b0a08', '#f6f2e9'],
+  oceanic: ['#050d14', '#edf5f8'],
+  ember: ['#0f0709', '#fbf2ec'],
+  forest: ['#050d09', '#edf4ee'],
+  'velvet-rose': ['#0e0612', '#faf0f5'],
+  'indie-paper': ['#14100b', '#f5efe0'],
+  monochrome: ['#000000', '#ffffff'],
+};
+
 /** Keeps the browser UI colour, form controls and the pre-paint boot
  * background in step with the palette that is actually showing. */
 function syncBrowserChrome(root: HTMLElement): void {
-  const bg = getComputedStyle(root).getPropertyValue('--bg-0').trim();
+  const palette = root.getAttribute('data-palette') ?? 'graphite';
+  const mode = root.getAttribute('data-theme') === 'light' ? 1 : 0;
+  const pair = PALETTE_THEME_HEX[palette] ?? PALETTE_THEME_HEX.graphite;
+  const bg = pair ? pair[mode] : getComputedStyle(root).getPropertyValue('--bg-0').trim();
   if (!bg) return;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => {
     if (i > 0) m.remove(); // the media-split pair from index.html is replaced by one live tag

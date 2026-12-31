@@ -31,6 +31,17 @@ export function backdropUrl(path: string | null): string | null {
   return `${IMAGE_BASE}${SIZES.xl}/${clean}`;
 }
 
+/** Allows only valid `https:` URLs for third-party links returned by TMDB. */
+export function safeHttpsUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Public TMDB page for a title — used by the "check before you watch" detail view. */
 export function tmdbDetailsUrl(id: number, tmdbType: 'movie' | 'tv'): string {
   return `https://www.themoviedb.org/${tmdbType}/${id}`;
@@ -737,7 +748,7 @@ export async function getWatchProviders(id: number, tmdbType: 'movie' | 'tv'): P
       // Set when the chosen region had no entry and we fell back to US, so
       // the UI can say so instead of silently showing another market.
       fallbackFrom: data.results[region] ? undefined : region,
-      link: entry.link ?? null,
+      link: safeHttpsUrl(entry.link),
       stream: toList(entry.flatrate),
       rent: toList(entry.rent),
       buy: toList(entry.buy),

@@ -23,11 +23,12 @@ import './styles/modal.css';
 import './styles/search.css';
 import './styles/credits.css';
 import './styles/settings/shell.css';
-import './styles/settings/index-cards.css';
+import './styles/settings/nav.css';
 import './styles/settings/controls.css';
 import './styles/settings/cards.css';
 import './styles/effects.css';
 import './styles/cards.css';
+import './styles/touch.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';
