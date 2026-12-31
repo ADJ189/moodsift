@@ -475,7 +475,8 @@
 }
 
 .cmd-bar:focus-within {
-  box-shadow: inset 0 -2px 0 var(--violet);
+  outline: 2px solid transparent;
+  box-shadow: inset 0 -2px 0 var(--violet), 0 0 0 2px color-mix(in srgb, var(--violet) 32%, transparent);
 }
 
 .cmd-list {

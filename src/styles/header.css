@@ -196,19 +196,7 @@
   transition: background var(--dur-fast), transform var(--dur-fast) var(--ease-spring);
 }
 
-@media (pointer: coarse) {
-  .avatar-picker-row {
-    gap: 8px;
-  }
-  .avatar-swatch {
-    width: 32px;
-    height: 32px;
-  }
-  .avatar-emoji-choice {
-    width: 40px;
-    height: 40px;
-  }
-}
+/* Coarse-pointer avatar picker sizes live in src/styles/touch.css (44x44). */
 
 .avatar-emoji-choice:hover {
   transform: scale(1.08);
@@ -247,7 +235,7 @@
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: 300px;
+  width: min(300px, calc(100vw - 24px));
   max-height: min(70vh, 520px);
   overflow-y: auto;
   display: flex;
@@ -259,14 +247,16 @@
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
   opacity: 0;
+  visibility: hidden;
   transform: translateY(-6px) scale(0.98);
   pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease-smooth), transform var(--dur-fast) var(--ease-smooth);
+  transition: opacity var(--dur-fast) var(--ease-smooth), transform var(--dur-fast) var(--ease-smooth), visibility var(--dur-fast) var(--ease-smooth);
   z-index: 50;
 }
 
 .profile-popover.open {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
@@ -283,7 +273,7 @@
   padding: 6px 10px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: var(--text-primary);
   background: var(--bg-1);
   border: 1px solid var(--border);

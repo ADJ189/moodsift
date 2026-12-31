@@ -219,34 +219,8 @@ p {
   background: var(--surface);
 }
 
-/* Touch targets: coarse-pointer controls keep at least a 44px hit area. */
-@media (pointer: coarse) {
-  .theme-toggle,
-  .header-search-btn,
-  .modal-close,
-  .sidebar-collapse-btn {
-    min-width: var(--hit);
-    min-height: var(--hit);
-  }
-  .chip-btn,
-  .btn-text,
-  .btn-text-danger,
-  .toast-action,
-  .sfb-chip,
-  .sfb-sort,
-  .sfb-seg,
-  .sfb-genre-chip,
-  .ssf-token,
-  .facet-input,
-  .facet-select,
-  .facet-suggestion-btn,
-  .region-select,
-  .stg-search,
-  .stg-seg-btn,
-  .profile-name-input {
-    min-height: var(--hit);
-  }
-}
+/* Coarse-pointer 44px touch-target overrides live in src/styles/touch.css
+   (imported last in src/main.ts) so later component rules cannot override them. */
 
 /* A flex-column screen's children default to min-width:auto, so one
    unbreakable row (a toolbar at 125% text, say) could widen the whole page

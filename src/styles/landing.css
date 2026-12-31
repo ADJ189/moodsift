@@ -100,7 +100,7 @@
   max-width: 100%;
 }
 
-.landing-title:focus {
+.landing-title:focus:not(:focus-visible) {
   outline: none;
 }
 
