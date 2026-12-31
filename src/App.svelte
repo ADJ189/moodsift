@@ -24,6 +24,7 @@
     rating: () => import('./components/rating/RatingScreen.svelte').then((m) => m.default),
     results: () => import('./components/results/ResultsScreen.svelte').then((m) => m.default),
     search: () => import('./components/search/SearchStage.svelte').then((m) => m.default),
+    episodes: () => import('./components/episodes/EpisodeRatingsScreen.svelte').then((m) => m.default),
   };
 
   let hostEl = $state<HTMLElement | null>(null);
@@ -73,6 +74,9 @@
       const section = uiState.settingsInitial;
       return section && section !== 'appearance' ? { name: 'settings', section } : { name: 'settings' };
     }
+    if (screen === 'episodes' && appState.activeEpisodesId) {
+      return { name: 'episodes', id: appState.activeEpisodesId };
+    }
     if (screen === 'search') {
       const target = appState.activeSearchTarget;
       if (target?.kind === 'title') {
@@ -118,6 +122,8 @@
         }
       } else if (route.name === 'title') {
         appState.openInSearch({ kind: 'title', tmdbType: route.mediaType, id: route.id });
+      } else if (route.name === 'episodes') {
+        appState.openEpisodes(route.id, 'search');
       } else if (route.name === 'person') {
         appState.openInSearch({ kind: 'person', id: route.id });
       } else {
@@ -165,8 +171,10 @@
     const settingsOpen = uiState.settingsOpen;
     const settingsSection = uiState.settingsInitial;
     const activeTarget = appState.activeSearchTarget;
+    const activeEpisodesId = appState.activeEpisodesId;
     void settingsSection;
     void activeTarget;
+    void activeEpisodesId;
     if (!routerReady || syncingFromPopstate) return;
     if (settingsOpen) {
       const next = routeForCurrentState();

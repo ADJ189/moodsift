@@ -28,6 +28,7 @@ import './styles/settings/controls.css';
 import './styles/settings/cards.css';
 import './styles/effects.css';
 import './styles/cards.css';
+import './styles/episodes.css';
 import './styles/touch.css';
 
 import { mount } from 'svelte';
