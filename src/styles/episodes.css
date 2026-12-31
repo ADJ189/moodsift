@@ -2,35 +2,315 @@
  *
  * Styles for Series Graph / Films Graph attribution, shared detail teaser,
  * spoiler-safe member comments, and the custom /title/tv/:id/episodes page.
- * Uses Moodsift's OKLCH tokens + a single muted lightness-driven rating band
- * scale (colourblind-safe: lightness carries signal, numbers always shown).
- * Explicit property transitions only, zero uppercase eyebrows, zero middle dots.
+ * Ships 8 contrast-verified heatmap themes (Classic default) with explicit
+ * dark/light tokens, desktop unboxed grid + Option 2 split layout, tailored
+ * mobile carousel order, creative curved trend chart, and Motion: Off gates.
  */
 
-:root {
-  --sg-band-weaker-bg: oklch(0.28 0.04 28);
-  --sg-band-weaker-fg: oklch(0.92 0.01 80);
-  --sg-band-good-bg: oklch(0.36 0.035 72);
-  --sg-band-good-fg: oklch(0.96 0.008 85);
-  --sg-band-great-bg: oklch(0.46 0.055 150);
-  --sg-band-great-fg: oklch(0.97 0.006 85);
-  --sg-band-peak-bg: oklch(0.78 0.095 82);
-  --sg-band-peak-fg: oklch(0.16 0.015 80);
-  --sg-band-thin-bg: var(--bg-2);
-  --sg-band-thin-fg: var(--text-muted);
+:root,
+[data-heatmap-theme='classic'] {
+  --sg-band-peak-bg: #1da1f2;
+  --sg-band-peak-fg: #000000;
+  --sg-band-awesome-bg: #186a3b;
+  --sg-band-awesome-fg: #ffffff;
+  --sg-band-great-bg: #28b463;
+  --sg-band-great-fg: #000000;
+  --sg-band-good-bg: #f4d03f;
+  --sg-band-good-fg: #000000;
+  --sg-band-average-bg: #f39c12;
+  --sg-band-average-fg: #000000;
+  --sg-band-bad-bg: #e74c3c;
+  --sg-band-bad-fg: #000000;
+  --sg-band-weak-bg: #633974;
+  --sg-band-weak-fg: #ffffff;
+  --sg-peak-ring: #7dd3fc;
+  --sg-peak-glow: rgba(29, 161, 242, 0.36);
 }
 
-:root[data-theme='light'] {
-  --sg-band-weaker-bg: oklch(0.89 0.035 28);
-  --sg-band-weaker-fg: oklch(0.22 0.025 28);
-  --sg-band-good-bg: oklch(0.87 0.04 82);
-  --sg-band-good-fg: oklch(0.22 0.02 75);
-  --sg-band-great-bg: oklch(0.80 0.065 152);
-  --sg-band-great-fg: oklch(0.18 0.025 152);
-  --sg-band-peak-bg: oklch(0.34 0.075 82);
-  --sg-band-peak-fg: oklch(0.97 0.008 85);
-  --sg-band-thin-bg: var(--bg-2);
-  --sg-band-thin-fg: var(--text-muted);
+:root[data-theme='light'],
+:root[data-theme='light'] [data-heatmap-theme='classic'] {
+  --sg-band-peak-bg: #1da1f2;
+  --sg-band-peak-fg: #000000;
+  --sg-band-awesome-bg: #186a3b;
+  --sg-band-awesome-fg: #ffffff;
+  --sg-band-great-bg: #28b463;
+  --sg-band-great-fg: #000000;
+  --sg-band-good-bg: #f4d03f;
+  --sg-band-good-fg: #000000;
+  --sg-band-average-bg: #f39c12;
+  --sg-band-average-fg: #000000;
+  --sg-band-bad-bg: #e74c3c;
+  --sg-band-bad-fg: #000000;
+  --sg-band-weak-bg: #633974;
+  --sg-band-weak-fg: #ffffff;
+  --sg-peak-ring: #0369a1;
+  --sg-peak-glow: rgba(3, 105, 161, 0.24);
+}
+
+[data-heatmap-theme='cinema'] {
+  --sg-band-peak-bg: #e6b84c;
+  --sg-band-peak-fg: #111111;
+  --sg-band-awesome-bg: #1b6d4a;
+  --sg-band-awesome-fg: #f7faf8;
+  --sg-band-great-bg: #3ca374;
+  --sg-band-great-fg: #0d1410;
+  --sg-band-good-bg: #d9a03d;
+  --sg-band-good-fg: #141008;
+  --sg-band-average-bg: #c47329;
+  --sg-band-average-fg: #120c05;
+  --sg-band-bad-bg: #a8333a;
+  --sg-band-bad-fg: #fff5f5;
+  --sg-band-weak-bg: #5a2c53;
+  --sg-band-weak-fg: #fdf4fc;
+  --sg-peak-ring: #f6dc8d;
+  --sg-peak-glow: rgba(230, 184, 76, 0.4);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='cinema'] {
+  --sg-band-peak-bg: #7a5200;
+  --sg-band-peak-fg: #fff8e7;
+  --sg-band-awesome-bg: #165c3d;
+  --sg-band-awesome-fg: #f5fbf7;
+  --sg-band-great-bg: #267a54;
+  --sg-band-great-fg: #f5fbf7;
+  --sg-band-good-bg: #e8be5a;
+  --sg-band-good-fg: #1d1504;
+  --sg-band-average-bg: #df9042;
+  --sg-band-average-fg: #1d1003;
+  --sg-band-bad-bg: #a62c34;
+  --sg-band-bad-fg: #fff6f6;
+  --sg-band-weak-bg: #5e2d57;
+  --sg-band-weak-fg: #fcf3fb;
+  --sg-peak-ring: #a16f0c;
+  --sg-peak-glow: rgba(122, 82, 0, 0.25);
+}
+
+[data-heatmap-theme='aurora'] {
+  --sg-band-peak-bg: oklch(0.82 0.10 198);
+  --sg-band-peak-fg: oklch(0.16 0.02 200);
+  --sg-band-awesome-bg: oklch(0.46 0.11 286);
+  --sg-band-awesome-fg: oklch(0.97 0.01 286);
+  --sg-band-great-bg: oklch(0.68 0.10 282);
+  --sg-band-great-fg: oklch(0.16 0.02 282);
+  --sg-band-good-bg: oklch(0.76 0.08 175);
+  --sg-band-good-fg: oklch(0.16 0.02 175);
+  --sg-band-average-bg: oklch(0.74 0.10 75);
+  --sg-band-average-fg: oklch(0.17 0.02 75);
+  --sg-band-bad-bg: oklch(0.56 0.14 25);
+  --sg-band-bad-fg: oklch(0.98 0.01 25);
+  --sg-band-weak-bg: oklch(0.32 0.08 320);
+  --sg-band-weak-fg: oklch(0.94 0.01 320);
+  --sg-peak-ring: oklch(0.90 0.08 198);
+  --sg-peak-glow: rgba(94, 202, 216, 0.35);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='aurora'] {
+  --sg-band-peak-bg: oklch(0.44 0.09 205);
+  --sg-band-peak-fg: oklch(0.98 0.005 205);
+  --sg-band-awesome-bg: oklch(0.42 0.14 286);
+  --sg-band-awesome-fg: oklch(0.98 0.005 286);
+  --sg-band-great-bg: oklch(0.78 0.08 282);
+  --sg-band-great-fg: oklch(0.18 0.03 282);
+  --sg-band-good-bg: oklch(0.84 0.06 175);
+  --sg-band-good-fg: oklch(0.18 0.03 175);
+  --sg-band-average-bg: oklch(0.84 0.09 78);
+  --sg-band-average-fg: oklch(0.20 0.03 78);
+  --sg-band-bad-bg: oklch(0.50 0.16 25);
+  --sg-band-bad-fg: oklch(0.98 0.005 25);
+  --sg-band-weak-bg: oklch(0.34 0.08 320);
+  --sg-band-weak-fg: oklch(0.97 0.005 320);
+  --sg-peak-ring: oklch(0.38 0.09 205);
+  --sg-peak-glow: rgba(9, 112, 127, 0.22);
+}
+
+[data-heatmap-theme='ember'] {
+  --sg-band-peak-bg: oklch(0.84 0.14 82);
+  --sg-band-peak-fg: oklch(0.18 0.03 70);
+  --sg-band-awesome-bg: oklch(0.68 0.15 55);
+  --sg-band-awesome-fg: oklch(0.15 0.02 45);
+  --sg-band-great-bg: oklch(0.74 0.13 38);
+  --sg-band-great-fg: oklch(0.16 0.03 35);
+  --sg-band-good-bg: oklch(0.74 0.11 12);
+  --sg-band-good-fg: oklch(0.16 0.03 12);
+  --sg-band-average-bg: oklch(0.54 0.14 22);
+  --sg-band-average-fg: oklch(0.98 0.01 22);
+  --sg-band-bad-bg: oklch(0.42 0.12 12);
+  --sg-band-bad-fg: oklch(0.96 0.01 12);
+  --sg-band-weak-bg: oklch(0.28 0.07 355);
+  --sg-band-weak-fg: oklch(0.94 0.01 355);
+  --sg-peak-ring: #fde68a;
+  --sg-peak-glow: rgba(251, 191, 36, 0.34);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='ember'] {
+  --sg-band-peak-bg: oklch(0.48 0.12 62);
+  --sg-band-peak-fg: oklch(0.99 0.005 70);
+  --sg-band-awesome-bg: oklch(0.48 0.14 38);
+  --sg-band-awesome-fg: oklch(0.99 0.005 38);
+  --sg-band-great-bg: oklch(0.82 0.10 72);
+  --sg-band-great-fg: oklch(0.19 0.03 65);
+  --sg-band-good-bg: oklch(0.83 0.08 42);
+  --sg-band-good-fg: oklch(0.20 0.03 35);
+  --sg-band-average-bg: oklch(0.78 0.09 22);
+  --sg-band-average-fg: oklch(0.18 0.03 22);
+  --sg-band-bad-bg: oklch(0.48 0.15 18);
+  --sg-band-bad-fg: oklch(0.98 0.005 18);
+  --sg-band-weak-bg: oklch(0.32 0.08 355);
+  --sg-band-weak-fg: oklch(0.97 0.005 355);
+  --sg-peak-ring: #b45309;
+  --sg-peak-glow: rgba(180, 83, 9, 0.22);
+}
+
+[data-heatmap-theme='ocean'] {
+  --sg-band-peak-bg: oklch(0.80 0.11 215);
+  --sg-band-peak-fg: oklch(0.16 0.03 220);
+  --sg-band-awesome-bg: oklch(0.50 0.11 210);
+  --sg-band-awesome-fg: oklch(0.98 0.01 210);
+  --sg-band-great-bg: oklch(0.76 0.10 180);
+  --sg-band-great-fg: oklch(0.16 0.02 180);
+  --sg-band-good-bg: oklch(0.74 0.06 205);
+  --sg-band-good-fg: oklch(0.16 0.02 205);
+  --sg-band-average-bg: oklch(0.54 0.07 235);
+  --sg-band-average-fg: oklch(0.97 0.01 235);
+  --sg-band-bad-bg: oklch(0.42 0.06 250);
+  --sg-band-bad-fg: oklch(0.96 0.01 250);
+  --sg-band-weak-bg: oklch(0.28 0.04 255);
+  --sg-band-weak-fg: oklch(0.93 0.01 255);
+  --sg-peak-ring: #bae6fd;
+  --sg-peak-glow: rgba(56, 189, 248, 0.34);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='ocean'] {
+  --sg-band-peak-bg: oklch(0.44 0.11 228);
+  --sg-band-peak-fg: oklch(0.99 0.005 228);
+  --sg-band-awesome-bg: oklch(0.46 0.09 190);
+  --sg-band-awesome-fg: oklch(0.99 0.005 190);
+  --sg-band-great-bg: oklch(0.80 0.08 195);
+  --sg-band-great-fg: oklch(0.18 0.03 200);
+  --sg-band-good-bg: oklch(0.84 0.05 215);
+  --sg-band-good-fg: oklch(0.18 0.03 215);
+  --sg-band-average-bg: oklch(0.78 0.05 235);
+  --sg-band-average-fg: oklch(0.18 0.03 235);
+  --sg-band-bad-bg: oklch(0.46 0.07 250);
+  --sg-band-bad-fg: oklch(0.98 0.005 250);
+  --sg-band-weak-bg: oklch(0.32 0.05 255);
+  --sg-band-weak-fg: oklch(0.96 0.005 255);
+  --sg-peak-ring: #0369a1;
+  --sg-peak-glow: rgba(3, 105, 161, 0.22);
+}
+
+[data-heatmap-theme='forest'] {
+  --sg-band-peak-bg: oklch(0.80 0.12 158);
+  --sg-band-peak-fg: oklch(0.16 0.03 158);
+  --sg-band-awesome-bg: oklch(0.48 0.11 155);
+  --sg-band-awesome-fg: oklch(0.98 0.01 155);
+  --sg-band-great-bg: oklch(0.76 0.12 135);
+  --sg-band-great-fg: oklch(0.16 0.03 135);
+  --sg-band-good-bg: oklch(0.82 0.10 105);
+  --sg-band-good-fg: oklch(0.18 0.03 105);
+  --sg-band-average-bg: oklch(0.72 0.09 80);
+  --sg-band-average-fg: oklch(0.18 0.03 80);
+  --sg-band-bad-bg: oklch(0.48 0.08 45);
+  --sg-band-bad-fg: oklch(0.97 0.01 45);
+  --sg-band-weak-bg: oklch(0.31 0.04 38);
+  --sg-band-weak-fg: oklch(0.94 0.01 38);
+  --sg-peak-ring: #a7f3d0;
+  --sg-peak-glow: rgba(52, 211, 153, 0.34);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='forest'] {
+  --sg-band-peak-bg: oklch(0.44 0.10 158);
+  --sg-band-peak-fg: oklch(0.99 0.005 158);
+  --sg-band-awesome-bg: oklch(0.42 0.09 145);
+  --sg-band-awesome-fg: oklch(0.99 0.005 145);
+  --sg-band-great-bg: oklch(0.81 0.09 135);
+  --sg-band-great-fg: oklch(0.18 0.03 135);
+  --sg-band-good-bg: oklch(0.85 0.08 102);
+  --sg-band-good-fg: oklch(0.19 0.03 102);
+  --sg-band-average-bg: oklch(0.80 0.07 78);
+  --sg-band-average-fg: oklch(0.19 0.03 78);
+  --sg-band-bad-bg: oklch(0.46 0.08 42);
+  --sg-band-bad-fg: oklch(0.98 0.005 42);
+  --sg-band-weak-bg: oklch(0.32 0.05 35);
+  --sg-band-weak-fg: oklch(0.96 0.005 35);
+  --sg-peak-ring: #047857;
+  --sg-peak-glow: rgba(4, 120, 87, 0.22);
+}
+
+[data-heatmap-theme='velvet'] {
+  --sg-band-peak-bg: oklch(0.78 0.14 352);
+  --sg-band-peak-fg: oklch(0.16 0.03 352);
+  --sg-band-awesome-bg: oklch(0.48 0.14 345);
+  --sg-band-awesome-fg: oklch(0.98 0.01 345);
+  --sg-band-great-bg: oklch(0.78 0.09 325);
+  --sg-band-great-fg: oklch(0.16 0.03 325);
+  --sg-band-good-bg: oklch(0.76 0.08 295);
+  --sg-band-good-fg: oklch(0.16 0.03 295);
+  --sg-band-average-bg: oklch(0.52 0.10 295);
+  --sg-band-average-fg: oklch(0.97 0.01 295);
+  --sg-band-bad-bg: oklch(0.40 0.09 285);
+  --sg-band-bad-fg: oklch(0.96 0.01 285);
+  --sg-band-weak-bg: oklch(0.28 0.07 290);
+  --sg-band-weak-fg: oklch(0.94 0.01 290);
+  --sg-peak-ring: #fbcfe8;
+  --sg-peak-glow: rgba(244, 114, 182, 0.36);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='velvet'] {
+  --sg-band-peak-bg: oklch(0.46 0.16 352);
+  --sg-band-peak-fg: oklch(0.99 0.005 352);
+  --sg-band-awesome-bg: oklch(0.44 0.14 318);
+  --sg-band-awesome-fg: oklch(0.99 0.005 318);
+  --sg-band-great-bg: oklch(0.81 0.07 340);
+  --sg-band-great-fg: oklch(0.18 0.03 340);
+  --sg-band-good-bg: oklch(0.82 0.06 305);
+  --sg-band-good-fg: oklch(0.18 0.03 305);
+  --sg-band-average-bg: oklch(0.76 0.06 292);
+  --sg-band-average-fg: oklch(0.18 0.03 292);
+  --sg-band-bad-bg: oklch(0.46 0.10 288);
+  --sg-band-bad-fg: oklch(0.98 0.005 288);
+  --sg-band-weak-bg: oklch(0.32 0.08 290);
+  --sg-band-weak-fg: oklch(0.97 0.005 290);
+  --sg-peak-ring: #be185d;
+  --sg-peak-glow: rgba(190, 24, 93, 0.22);
+}
+
+[data-heatmap-theme='mono'] {
+  --sg-band-peak-bg: #f5f5f5;
+  --sg-band-peak-fg: #111111;
+  --sg-band-awesome-bg: #d4d4d4;
+  --sg-band-awesome-fg: #111111;
+  --sg-band-great-bg: #b0b0b0;
+  --sg-band-great-fg: #111111;
+  --sg-band-good-bg: #8c8c8c;
+  --sg-band-good-fg: #0b0b0b;
+  --sg-band-average-bg: #666666;
+  --sg-band-average-fg: #ffffff;
+  --sg-band-bad-bg: #404040;
+  --sg-band-bad-fg: #f5f5f5;
+  --sg-band-weak-bg: #222222;
+  --sg-band-weak-fg: #e5e5e5;
+  --sg-peak-ring: #ffffff;
+  --sg-peak-glow: rgba(255, 255, 255, 0.30);
+}
+
+:root[data-theme='light'] [data-heatmap-theme='mono'] {
+  --sg-band-peak-bg: #171717;
+  --sg-band-peak-fg: #fafafa;
+  --sg-band-awesome-bg: #363636;
+  --sg-band-awesome-fg: #fafafa;
+  --sg-band-great-bg: #555555;
+  --sg-band-great-fg: #fafafa;
+  --sg-band-good-bg: #8f8f8f;
+  --sg-band-good-fg: #0b0b0b;
+  --sg-band-average-bg: #b3b3b3;
+  --sg-band-average-fg: #111111;
+  --sg-band-bad-bg: #d1d1d1;
+  --sg-band-bad-fg: #111111;
+  --sg-band-weak-bg: #eaeaea;
+  --sg-band-weak-fg: #171717;
+  --sg-peak-ring: #171717;
+  --sg-peak-glow: rgba(23, 23, 23, 0.22);
 }
 
 /* --- Attribution badge (local /badges/series-graph-*.svg, never hotlinked) --- */
@@ -302,12 +582,24 @@ a.sg-comment-author:focus-visible {
 /* --- Episode-ratings screen (/title/tv/:id/episodes) --- */
 
 .ep-screen {
-  max-width: 1120px;
+  width: 100%;
+  max-width: min(1440px, 100%);
   margin: 0 auto;
-  padding: 1.25rem 1.25rem 4rem;
+  padding: 1.25rem clamp(1rem, 2.5vw, 2rem) 4rem;
   display: flex;
   flex-direction: column;
   gap: 2rem;
+}
+
+.ep-analytics-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.ep-analytics-solo {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .ep-topbar {
@@ -458,7 +750,8 @@ a.sg-comment-author:focus-visible {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.9rem;
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
@@ -466,26 +759,85 @@ a.sg-comment-author:focus-visible {
 .ep-legend-item {
   display: inline-flex;
   align-items: center;
+  gap: 0.4rem;
+}
+
+.ep-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.ep-legend-dot-thin {
+  border: 1.5px dashed var(--text-muted);
+  background: transparent;
+}
+
+/* --- Heatmap theme picker --- */
+
+.ep-theme-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
 }
 
-.ep-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
+.ep-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
   border: 1px solid var(--border);
+  background: var(--bg-1);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth), color var(--dur-fast) var(--ease-smooth);
 }
 
-/* --- Band colour classes --- */
-
-.ep-band-weaker {
-  background: var(--sg-band-weaker-bg);
-  color: var(--sg-band-weaker-fg);
+.ep-theme-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
-.ep-band-good {
-  background: var(--sg-band-good-bg);
-  color: var(--sg-band-good-fg);
+.ep-theme-btn[aria-checked='true'] {
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.ep-theme-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ep-theme-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ep-theme-dots i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+/* --- 7-Band colour classes --- */
+
+.ep-band-peak {
+  background: var(--sg-band-peak-bg);
+  color: var(--sg-band-peak-fg);
+}
+
+.ep-band-awesome {
+  background: var(--sg-band-awesome-bg);
+  color: var(--sg-band-awesome-fg);
 }
 
 .ep-band-great {
@@ -493,20 +845,35 @@ a.sg-comment-author:focus-visible {
   color: var(--sg-band-great-fg);
 }
 
-.ep-band-peak {
-  background: var(--sg-band-peak-bg);
-  color: var(--sg-band-peak-fg);
+.ep-band-good {
+  background: var(--sg-band-good-bg);
+  color: var(--sg-band-good-fg);
 }
 
-.ep-band-thin {
-  background: var(--sg-band-thin-bg);
-  color: var(--sg-band-thin-fg);
-  border-style: dashed;
+.ep-band-average {
+  background: var(--sg-band-average-bg);
+  color: var(--sg-band-average-fg);
 }
 
-/* --- Sticky heatmap matrix --- */
+.ep-band-bad {
+  background: var(--sg-band-bad-bg);
+  color: var(--sg-band-bad-fg);
+}
 
-.ep-matrix-scroll,
+.ep-band-weak {
+  background: var(--sg-band-weak-bg);
+  color: var(--sg-band-weak-fg);
+}
+
+/* --- Unboxed desktop heatmap matrix + mobile horizontal scroll --- */
+
+.ep-matrix-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  background: transparent;
+}
+
 .ep-table-scroll {
   width: 100%;
   max-height: 70vh;
@@ -517,22 +884,27 @@ a.sg-comment-author:focus-visible {
 }
 
 .ep-matrix {
+  --ep-cols: max(1, var(--ep-col-count, 10));
+  --ep-cell-size: clamp(44px, calc((min(1376px, 94vw) - 52px) / var(--ep-cols) - 6px), 70px);
   border-collapse: separate;
-  border-spacing: 4px;
-  padding: 4px;
+  border-spacing: 6px;
+  margin: 0;
   width: max-content;
+  table-layout: auto;
 }
 
 .ep-sticky-corner,
 .ep-sticky-top,
-.ep-sticky-left {
-  background: var(--bg-1);
+.ep-sticky-left,
+.ep-avg-label {
+  background: var(--bg-0);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 600;
-  padding: 0.45rem 0.5rem;
+  padding: 0.35rem 0.25rem;
   white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-smooth), background-color var(--dur-fast) var(--ease-smooth);
 }
 
 .ep-sticky-corner {
@@ -540,6 +912,9 @@ a.sg-comment-author:focus-visible {
   top: 0;
   left: 0;
   z-index: 3;
+  width: 44px;
+  text-align: right;
+  padding-right: 0.5rem;
 }
 
 .ep-sticky-top {
@@ -549,19 +924,18 @@ a.sg-comment-author:focus-visible {
   text-align: center;
 }
 
-.ep-sticky-left {
+.ep-sticky-left,
+.ep-avg-label {
   position: sticky;
   left: 0;
   z-index: 1;
+  width: 44px;
   text-align: right;
-  padding-right: 0.65rem;
+  padding-right: 0.5rem;
 }
 
-.ep-head-avg {
-  display: block;
-  font-size: 0.7rem;
-  color: var(--text-muted);
-  font-weight: 500;
+.ep-axis-active {
+  color: var(--text-primary);
 }
 
 .ep-td {
@@ -573,61 +947,108 @@ a.sg-comment-author:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 52px;
+  width: var(--ep-cell-size);
+  height: var(--ep-cell-size);
+  min-width: 44px;
   min-height: 44px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  aspect-ratio: 1 / 1;
+  border-radius: 18%;
+  border: 1.5px solid transparent;
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  font-size: clamp(0.7rem, 1.05vw, 0.875rem);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 button.ep-cell {
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth);
+  transition: transform var(--dur-fast) var(--ease-smooth), opacity var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth), box-shadow var(--dur-fast) var(--ease-smooth);
 }
 
 button.ep-cell:hover {
-  border-color: var(--border-strong);
-  transform: scale(1.03);
+  transform: scale(1.05);
+  z-index: 2;
 }
 
 button.ep-cell:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-  z-index: 2;
+  z-index: 3;
+}
+
+.ep-cell-peak {
+  box-shadow: 0 0 0 2px var(--sg-peak-ring), 0 0 14px var(--sg-peak-glow);
+}
+
+.ep-cell-thin {
+  border-style: dashed;
+  border-color: currentColor;
 }
 
 .ep-cell-selected {
   border-color: var(--text-primary);
   box-shadow: 0 0 0 2px var(--text-primary);
+  z-index: 2;
 }
 
 .ep-cell-empty {
-  color: var(--text-muted);
-  background: var(--bg-0);
-  opacity: 0.55;
+  background: transparent;
+  border-color: transparent;
+  pointer-events: none;
 }
 
 .ep-thin-dot {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 4px;
+  right: 4px;
   width: 5px;
   height: 5px;
   border-radius: 999px;
   background: currentColor;
-  opacity: 0.75;
 }
 
+/* Contrast-preserving crosshair highlight (never lowers cell opacity below AA) */
+.ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: inset 0 0 0 2px var(--text-primary);
+}
+
+.ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-peak.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: 0 0 0 2px var(--sg-peak-ring), inset 0 0 0 2px var(--text-primary);
+}
+
+/* AVG. footer row & inverted row-end avg */
+.ep-avg-cell,
 .ep-row-avg {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
-  padding: 0 0.65rem;
   text-align: center;
+  padding: 0.4rem 0.15rem 0.25rem;
+}
+
+.ep-avg-bar {
+  display: block;
+  height: 3px;
+  width: 100%;
+  border-radius: 999px;
+  margin-top: 4px;
+}
+
+.ep-row-avg {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  padding: 0 0.4rem;
+}
+
+.ep-row-avg-bar {
+  width: 4px;
+  height: 22px;
+  border-radius: 999px;
+  flex: none;
 }
 
 /* --- Accessible data table view --- */
@@ -659,26 +1080,67 @@ button.ep-cell:focus-visible {
   padding: 0.25rem 0.5rem;
 }
 
-/* --- Season trend SVG --- */
+/* --- Creative Season Trend chart --- */
 
 .ep-trend-wrap {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg-1);
-  padding: 0.75rem;
+  padding: 0.85rem 1rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ep-trend-readout {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  min-height: 28px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-trend-readout strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.ep-trend-pill {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.7rem;
+}
+
+.ep-trend-scroll {
+  width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .ep-trend-svg {
   width: 100%;
-  max-width: 720px;
   height: auto;
   display: block;
+}
+
+.ep-trend-hit {
+  pointer-events: all;
 }
 
 .ep-trend-grid {
   stroke: var(--border);
   stroke-width: 1;
+}
+
+.ep-trend-mean {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
 }
 
 .ep-trend-axis {
@@ -687,8 +1149,15 @@ button.ep-cell:focus-visible {
   font-size: 11px;
 }
 
+.ep-trend-whisker {
+  stroke: var(--text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
 .ep-trend-line {
-  stroke: var(--violet);
+  stroke: var(--text-primary);
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -704,37 +1173,35 @@ button.ep-cell:focus-visible {
 
 .ep-trend-node:focus-visible .ep-trend-dot {
   stroke-width: 3;
+  stroke: var(--violet);
 }
 
 .ep-trend-dot {
-  fill: var(--bg-1);
-  stroke: var(--violet);
+  stroke: var(--bg-1);
   stroke-width: 2;
+  transition: r var(--dur-fast) var(--ease-smooth);
 }
 
-.ep-trend-val {
-  fill: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-/* --- Peaks & dips cards --- */
+/* --- Peaks & dips 2x2 grid (desktop right column & mobile) --- */
 
 .ep-peaks-grid,
 .ep-specials-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.ep-analytics-solo .ep-peaks-grid {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
 .ep-peak-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.2rem;
-  padding: 0.85rem 1rem;
-  border-radius: 12px;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg-1);
   color: var(--text-primary);
@@ -769,6 +1236,151 @@ button.ep-peak-card:focus-visible {
 
 .ep-peak-meta {
   font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* --- Top Rated 6-episode grid (desktop) / swipe carousel (mobile) --- */
+
+.ep-top-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+@media (min-width: 1400px) {
+  .ep-trend-svg {
+    min-width: var(--trend-min-w, 540px);
+  }
+
+  .ep-top-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.ep-top-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.5rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  min-height: 44px;
+  transition: transform var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth), background-color var(--dur-fast) var(--ease-smooth);
+}
+
+.ep-top-card:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+
+.ep-top-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ep-top-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+
+.ep-top-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ep-top-fallback {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+
+.ep-top-fallback-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.22;
+}
+
+.ep-top-rank {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 0.12rem 0.45rem;
+  border-radius: 7px;
+  background: rgba(12, 12, 14, 0.82);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ep-top-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0 0.15rem 0.15rem;
+  min-width: 0;
+}
+
+.ep-top-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.ep-top-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.ep-top-chip {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 0.1rem 0.42rem;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-top-chip-lead {
+  box-shadow: 0 0 0 1.5px var(--sg-peak-ring);
+}
+
+.ep-top-title {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ep-top-votes {
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
@@ -854,6 +1466,69 @@ button.ep-peak-card:focus-visible {
   color: var(--text-primary);
 }
 
+@media (max-width: 1023px) {
+  .ep-analytics-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ep-trend-svg {
+    min-width: var(--trend-min-w, 540px);
+  }
+
+  .ep-top-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  /* Tailored mobile order: Top Rated swipe carousel leads above heatmap */
+  .ep-topbar {
+    order: 0;
+  }
+
+  .ep-header {
+    order: 1;
+  }
+
+  .ep-top-section {
+    order: 2;
+  }
+
+  .ep-heatmap-section {
+    order: 3;
+  }
+
+  .ep-analytics-row {
+    order: 4;
+  }
+
+  .ep-specials-section {
+    order: 5;
+  }
+
+  .ep-comments-section {
+    order: 6;
+  }
+
+  .ep-matrix-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ep-matrix {
+    width: max-content;
+    table-layout: auto;
+  }
+
+  .ep-cell {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    font-size: 0.78rem;
+  }
+}
+
 @media (max-width: 640px) {
   .ep-panel-backdrop {
     align-items: flex-end;
@@ -871,13 +1546,49 @@ button.ep-peak-card:focus-visible {
 
   .ep-screen {
     padding: 0.9rem 0.9rem 4rem;
+    gap: 1.5rem;
+  }
+
+  .ep-header {
+    gap: 0.9rem;
+  }
+
+  .ep-header-poster {
+    width: 82px;
+  }
+
+  .ep-trend-svg {
+    min-width: var(--trend-min-w, 540px);
+  }
+
+  .ep-top-grid {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 0.75rem;
+    padding-bottom: 0.35rem;
+  }
+
+  .ep-top-card {
+    flex: 0 0 min(78%, 268px);
+    scroll-snap-align: start;
   }
 }
 
 @media (pointer: coarse) {
+  .ep-matrix-scroll {
+    overflow-x: auto;
+  }
+
+  .ep-matrix {
+    width: max-content;
+    table-layout: auto;
+  }
+
   .ep-cell,
   .ep-chip,
   .ep-control-btn,
+  .ep-theme-btn,
   .sg-open-episodes-btn,
   .sg-reveal-btn {
     min-height: 44px;
@@ -885,15 +1596,50 @@ button.ep-peak-card:focus-visible {
   }
 }
 
+:root[data-motion='off'] button.ep-cell,
+:root[data-motion='off'] button.ep-peak-card,
+:root[data-motion='off'] .ep-top-card,
+:root[data-motion='off'] .ep-chip,
+:root[data-motion='off'] .ep-theme-btn,
+:root[data-motion='off'] .ep-trend-dot,
+:root[data-motion='off'] .sg-attribution {
+  transition: none;
+}
+
+:root[data-motion='off'] button.ep-cell:hover,
+:root[data-motion='off'] .ep-top-card:hover {
+  transform: none;
+}
+
+:root[data-motion='off'] .ep-cell-peak:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: 0 0 0 2px var(--sg-peak-ring);
+}
+
+:root[data-motion='off'] .ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-peak.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+  box-shadow: 0 0 0 2px var(--sg-peak-ring), inset 0 0 0 2px var(--text-primary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   button.ep-cell,
   button.ep-peak-card,
+  .ep-top-card,
   .ep-chip,
+  .ep-theme-btn,
+  .ep-trend-dot,
   .sg-attribution {
     transition: none;
   }
 
-  button.ep-cell:hover {
+  button.ep-cell:hover,
+  .ep-top-card:hover {
     transform: none;
+  }
+
+  .ep-cell-peak:not(:focus-visible):not(.ep-cell-selected) {
+    box-shadow: 0 0 0 2px var(--sg-peak-ring);
+  }
+
+  .ep-matrix[data-crosshair-active='true'] button.ep-cell.ep-cell-peak.ep-cell-cross:not(:focus-visible):not(.ep-cell-selected) {
+    box-shadow: 0 0 0 2px var(--sg-peak-ring), inset 0 0 0 2px var(--text-primary);
   }
 }

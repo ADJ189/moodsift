@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getHeatmapTheme, setHeatmapTheme, type HeatmapThemeId } from '../../lib/heatmap-theme';
   import {
     fetchSeriesComments,
     fetchSeriesEpisodes,
@@ -21,6 +22,7 @@
   import EpisodeDetailPanel from './EpisodeDetailPanel.svelte';
   import EpisodeHeatmap from './EpisodeHeatmap.svelte';
   import SeasonTrendChart from './SeasonTrendChart.svelte';
+  import TopRatedEpisodes from './TopRatedEpisodes.svelte';
 
   const tmdbId = $derived(appState.activeEpisodesId);
 
@@ -32,10 +34,16 @@
   let loading = $state(true);
 
   let orientation = $state<HeatmapOrientation>('seasons-columns');
+  let heatmapTheme = $state<HeatmapThemeId>(getHeatmapTheme());
   let selectedSeason = $state<number | null>(null);
   let activeEpisode = $state<SeriesGraphEpisode | null>(null);
   let activeOpener = $state<HTMLElement | undefined>(undefined);
   let specialsOpen = $state(false);
+
+  function handleChangeTheme(next: HeatmapThemeId) {
+    heatmapTheme = next;
+    setHeatmapTheme(next);
+  }
 
   $effect(() => {
     const id = tmdbId;
@@ -67,9 +75,6 @@
       const analyzed = eps && eps.length > 0 ? analyzeSeriesTrajectory(eps) : null;
       summary = analyzed;
       showComments = comments ?? [];
-      if (analyzed?.suggestSingleSeason && analyzed.seasons[0]) {
-        selectedSeason = analyzed.seasons[0].season;
-      }
       loading = false;
     });
 
@@ -109,6 +114,11 @@
     return `S${toEp.season}E${toEp.episode} vs S${fromEp.season}E${fromEp.episode}`;
   });
 
+  const hasTrend = $derived(Boolean(summary && summary.seasons.filter((s) => s.average !== null).length >= 2));
+  const hasPeaks = $derived(
+    Boolean(summary && (summary.weakestEpisode || summary.bestSeason || summary.dipSeason || summary.finaleDelta !== null)),
+  );
+
   const deltaMeta = $derived.by(() => {
     const fromEp = summary?.finaleDeltaFrom;
     const toEp = summary?.finaleDeltaTo;
@@ -117,7 +127,7 @@
   });
 </script>
 
-<div class="screen ep-screen">
+<div class="screen ep-screen" data-heatmap-theme={heatmapTheme}>
   <div class="ep-topbar">
     <button type="button" class="btn-text ep-back-btn" onclick={() => appState.leaveEpisodes()}>
       {backLabel}
@@ -178,91 +188,96 @@
       {activeEpisode}
       {orientation}
       {selectedSeason}
+      {heatmapTheme}
       onChangeOrientation={(next) => (orientation = next)}
       onSelectSeason={(s) => (selectedSeason = s)}
       onSelectEpisode={openEpisode}
+      onChangeTheme={handleChangeTheme}
     />
 
-    <SeasonTrendChart
-      seasons={summary.seasons}
-      onSelectSeason={(s) => (selectedSeason = s)}
-    />
+    {#if hasTrend || hasPeaks}
+      <div class={['ep-analytics-row', (!hasTrend || !hasPeaks) && 'ep-analytics-solo']}>
+        {#if hasTrend}
+          <SeasonTrendChart
+            seasons={summary.seasons}
+            overallAverage={summary.overallAverage}
+            {selectedSeason}
+            onSelectSeason={(s) => (selectedSeason = s)}
+          />
+        {/if}
 
-    {#if summary.bestEpisode || summary.bestSeason || summary.finaleDelta !== null}
-      <section class="ep-section" aria-label="Peaks and dips">
-        <h2>Peaks and dips</h2>
-        <div class="ep-peaks-grid">
-          {#if summary.bestEpisode}
-            <button
-              type="button"
-              class="ep-peak-card"
-              onclick={(ev) => openEpisode(summary!.bestEpisode!, ev.currentTarget as HTMLElement)}
-            >
-              <span class="ep-peak-label">Best episode</span>
-              <span class="ep-peak-value">
-                S{summary.bestEpisode.season}E{summary.bestEpisode.episode} ({summary.bestEpisode.rating?.toFixed(1)})
-              </span>
-              <span class="ep-peak-meta">{summary.bestEpisode.votes.toLocaleString()} votes</span>
-            </button>
-          {/if}
+        {#if hasPeaks}
+          <section class="ep-section ep-peaks-section" aria-label="Peaks and dips">
+            <h2>Peaks and dips</h2>
+            <div class="ep-peaks-grid">
+              {#if summary.weakestEpisode}
+                <button
+                  type="button"
+                  class="ep-peak-card"
+                  onclick={(ev) => openEpisode(summary!.weakestEpisode!, ev.currentTarget as HTMLElement)}
+                >
+                  <span class="ep-peak-label">Weakest episode</span>
+                  <span class="ep-peak-value">
+                    S{summary.weakestEpisode.season}E{summary.weakestEpisode.episode} ({summary.weakestEpisode.rating?.toFixed(1)})
+                  </span>
+                  <span class="ep-peak-meta">{summary.weakestEpisode.votes.toLocaleString()} votes</span>
+                </button>
+              {/if}
 
-          {#if summary.weakestEpisode}
-            <button
-              type="button"
-              class="ep-peak-card"
-              onclick={(ev) => openEpisode(summary!.weakestEpisode!, ev.currentTarget as HTMLElement)}
-            >
-              <span class="ep-peak-label">Weakest episode</span>
-              <span class="ep-peak-value">
-                S{summary.weakestEpisode.season}E{summary.weakestEpisode.episode} ({summary.weakestEpisode.rating?.toFixed(1)})
-              </span>
-              <span class="ep-peak-meta">{summary.weakestEpisode.votes.toLocaleString()} votes</span>
-            </button>
-          {/if}
+              {#if summary.bestSeason}
+                <button
+                  type="button"
+                  class="ep-peak-card"
+                  onclick={() => (selectedSeason = summary!.bestSeason!.season)}
+                >
+                  <span class="ep-peak-label">Best season</span>
+                  <span class="ep-peak-value">
+                    Season {summary.bestSeason.season} ({summary.bestSeason.average?.toFixed(2)})
+                  </span>
+                  <span class="ep-peak-meta">{summary.bestSeason.totalVotes.toLocaleString()} votes</span>
+                </button>
+              {/if}
 
-          {#if summary.bestSeason}
-            <button
-              type="button"
-              class="ep-peak-card"
-              onclick={() => (selectedSeason = summary!.bestSeason!.season)}
-            >
-              <span class="ep-peak-label">Best season</span>
-              <span class="ep-peak-value">
-                Season {summary.bestSeason.season} ({summary.bestSeason.average?.toFixed(2)})
-              </span>
-              <span class="ep-peak-meta">{summary.bestSeason.totalVotes.toLocaleString()} votes</span>
-            </button>
-          {/if}
+              {#if summary.dipSeason}
+                <button
+                  type="button"
+                  class="ep-peak-card"
+                  onclick={() => (selectedSeason = summary!.dipSeason!.season)}
+                >
+                  <span class="ep-peak-label">Dip season</span>
+                  <span class="ep-peak-value">
+                    Season {summary.dipSeason.season} ({summary.dipSeason.average?.toFixed(2)})
+                  </span>
+                  <span class="ep-peak-meta">{summary.dipSeason.totalVotes.toLocaleString()} votes</span>
+                </button>
+              {/if}
 
-          {#if summary.dipSeason}
-            <button
-              type="button"
-              class="ep-peak-card"
-              onclick={() => (selectedSeason = summary!.dipSeason!.season)}
-            >
-              <span class="ep-peak-label">Dip season</span>
-              <span class="ep-peak-value">
-                Season {summary.dipSeason.season} ({summary.dipSeason.average?.toFixed(2)})
-              </span>
-              <span class="ep-peak-meta">{summary.dipSeason.totalVotes.toLocaleString()} votes</span>
-            </button>
-          {/if}
-
-          {#if summary.finaleDelta !== null}
-            <div class="ep-peak-card ep-peak-static">
-              <span class="ep-peak-label">{deltaLabel}</span>
-              <span class="ep-peak-value">
-                {summary.finaleDelta >= 0 ? '+' : ''}{summary.finaleDelta.toFixed(2)}
-              </span>
-              <span class="ep-peak-meta">{deltaMeta}</span>
+              {#if summary.finaleDelta !== null}
+                <div class="ep-peak-card ep-peak-static">
+                  <span class="ep-peak-label">{deltaLabel}</span>
+                  <span class="ep-peak-value">
+                    {summary.finaleDelta >= 0 ? '+' : ''}{summary.finaleDelta.toFixed(2)}
+                  </span>
+                  <span class="ep-peak-meta">{deltaMeta}</span>
+                </div>
+              {/if}
             </div>
-          {/if}
-        </div>
-      </section>
+          </section>
+        {/if}
+      </div>
+    {/if}
+
+    {#if tmdbId}
+      <TopRatedEpisodes
+        {tmdbId}
+        episodes={summary.topRatedEpisodes}
+        fallbackPosterPath={titleItem?.posterPath ?? null}
+        onSelectEpisode={openEpisode}
+      />
     {/if}
 
     {#if summary.specials.length > 0}
-      <section class="ep-section" aria-label="Specials">
+      <section class="ep-section ep-specials-section" aria-label="Specials">
         <button
           type="button"
           class="btn btn-ghost ep-control-btn"
@@ -293,13 +308,15 @@
     {/if}
 
     {#if showComments.length > 0}
-      <CommentThread
-        comments={showComments}
-        attributionUrl={showData?.url ?? null}
-        kind="series"
-        heading="What members said"
-        defaultCollapsedSpoilers={true}
-      />
+      <div class="ep-comments-section">
+        <CommentThread
+          comments={showComments}
+          attributionUrl={showData?.url ?? null}
+          kind="series"
+          heading="What members said"
+          defaultCollapsedSpoilers={true}
+        />
+      </div>
     {/if}
   {/if}
 </div>
@@ -309,6 +326,7 @@
     {tmdbId}
     episode={activeEpisode}
     attributionUrl={showData?.url ?? null}
+    {heatmapTheme}
     opener={activeOpener}
     onClose={() => (activeEpisode = null)}
   />

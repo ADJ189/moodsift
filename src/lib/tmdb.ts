@@ -1194,6 +1194,7 @@ export interface TvEpisodeMeta {
   readonly overview: string;
   readonly airDate: string | null;
   readonly runtime: number | null;
+  readonly stillPath: string | null;
 }
 
 interface TmdbTvMetaRaw {
@@ -1213,6 +1214,7 @@ interface TmdbSeasonRaw {
     overview?: string;
     air_date?: string | null;
     runtime?: number | null;
+    still_path?: string | null;
   }[];
 }
 
@@ -1266,6 +1268,10 @@ export async function getTvSeasonEpisodes(
         overview: typeof e.overview === 'string' ? e.overview.trim() : '',
         airDate: typeof e.air_date === 'string' && e.air_date.trim() ? e.air_date.trim() : null,
         runtime: Number.isFinite(e.runtime) && (e.runtime as number) > 0 ? Math.floor(e.runtime as number) : null,
+        stillPath:
+          typeof e.still_path === 'string' && e.still_path.trim().startsWith('/')
+            ? e.still_path.trim()
+            : null,
       }));
   } catch {
     return [];

@@ -48,6 +48,7 @@ async function mockSeriesGraphApi(
             { season: 2, episode: 2, rating: 7.2, votes: 95 },
             { season: 3, episode: 1, rating: 8.9, votes: 310 },
             { season: 3, episode: 2, rating: 9.4, votes: 540 },
+            { season: 3, episode: 3, rating: null, votes: 0 },
           ],
         }),
       });
@@ -163,6 +164,14 @@ async function mockSeriesGraphApi(
     }),
   );
 
+  await page.route('**/api/img/w500/summit.jpg', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="#1da1f2"/></svg>',
+    }),
+  );
+
   await page.route('**/api/tmdb/tv/*/season/*', (route) =>
     route.fulfill({
       status: 200,
@@ -170,8 +179,8 @@ async function mockSeriesGraphApi(
       body: JSON.stringify({
         season_number: 3,
         episodes: [
-          { episode_number: 1, name: 'The Turn', overview: 'Momentum builds.', air_date: '2025-02-01', runtime: 52 },
-          { episode_number: 2, name: 'Summit', overview: 'A defining finale.', air_date: '2025-02-08', runtime: 58 },
+          { episode_number: 1, name: 'The Turn', overview: 'Momentum builds.', air_date: '2025-02-01', runtime: 52, still_path: 'http://evil.example/x.jpg' },
+          { episode_number: 2, name: 'Summit', overview: 'A defining finale.', air_date: '2025-02-08', runtime: 58, still_path: '/summit.jpg' },
         ],
       }),
     }),
@@ -196,6 +205,45 @@ test('TV episode-ratings page: column default, invert toggle, spoiler reveal, ke
   const badge = page.locator('img[src="/badges/series-graph-dark.svg"], img[src="/badges/series-graph-light.svg"]').first();
   await expect(badge).toBeVisible();
 
+  // Dot legend (7 bands + low votes), AVG. footer row, and blank missing cells
+  const legendItems = page.locator('.ep-legend-item');
+  await expect(legendItems).toHaveCount(8);
+  await expect(page.locator('.ep-legend')).toContainText('Peak');
+  await expect(page.locator('.ep-legend')).toContainText('Weak');
+  await expect(page.locator('.ep-avg-row .ep-avg-label')).toHaveText('AVG.');
+  const emptyCells = page.locator('.ep-cell-empty');
+  await expect(emptyCells).toHaveCount(3);
+  const emptyTexts = await emptyCells.allTextContents();
+  expect(emptyTexts.every((t) => t.trim() === '')).toBe(true);
+
+  // Theme radio group supports roving tabindex + arrow-key navigation
+  const classicRadio = page.getByRole('radio', { name: /Classic/i });
+  await expect(classicRadio).toHaveAttribute('tabindex', '0');
+  await classicRadio.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: /Cinema/i })).toBeFocused();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'cinema');
+  await page.keyboard.press('ArrowLeft');
+  await expect(classicRadio).toBeFocused();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'classic');
+
+  // Creative curved Season Trend chart (SVG path + spread whiskers + dashed mean)
+  await expect(page.locator('svg.ep-trend-svg path.ep-trend-line')).toBeVisible();
+  await expect(page.locator('svg.ep-trend-svg line.ep-trend-mean')).toHaveCount(1);
+  const meanDash = await page
+    .locator('svg.ep-trend-svg line.ep-trend-mean')
+    .evaluate((el) => getComputedStyle(el).strokeDasharray);
+  expect(meanDash).not.toBe('none');
+  await expect(page.locator('svg.ep-trend-svg polyline')).toHaveCount(0);
+
+  // Theme picker switches theme and persists across reload
+  await page.getByRole('radio', { name: /Cinema/i }).click();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'cinema');
+  await page.reload();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'cinema');
+  await page.getByRole('radio', { name: /Classic/i }).click();
+  await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'classic');
+
   // Invert axis transposes to seasons as rows
   await page.getByRole('button', { name: 'Invert axis' }).click();
   await expect(page.locator('table.ep-matrix thead th').nth(1)).toContainText('E1');
@@ -216,11 +264,18 @@ test('TV episode-ratings page: column default, invert toggle, spoiler reveal, ke
   await page.locator('.sg-reveal-btn').first().click();
   await expect(page.getByText('Stick past season two, the finish is unreal.')).toBeVisible();
 
-  // Keyboard / click opens episode detail panel with TMDB overview + spoiler-safe comment
-  const bestBtn = page.getByRole('button', { name: /Best episode/i });
-  await bestBtn.click();
+  // Keyboard / click opens episode detail panel from Top Rated #1 with TMDB overview + spoiler-safe comment
+  const topBtn = page.locator('.ep-top-card').first();
+  await expect(topBtn).toContainText('#1');
+  await expect(topBtn).toContainText('Summit');
+  await expect(topBtn).toContainText('S3E2');
+  await expect(topBtn).toContainText('9.4');
+  await expect(topBtn.locator('img[src="/api/img/w500/summit.jpg"]')).toBeVisible();
+  await expect(page.locator('.ep-top-media img[src*="evil.example"]')).toHaveCount(0);
+  await topBtn.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
+  await expect(page.locator('.ep-panel-backdrop')).toHaveAttribute('data-heatmap-theme', 'classic');
   await expect(dialog.getByText('Summit')).toBeVisible();
   await expect(dialog.getByText('A defining finale.')).toBeVisible();
   await expect(dialog.getByText('That final scene caught me off guard')).toHaveCount(0);
@@ -264,4 +319,74 @@ test('Films Graph inline rating and spoiler-safe comments work on Search movie d
   await expect(page.getByText('Secret twist ending revealed here')).toHaveCount(0);
   await page.locator('.sg-reveal-btn').first().click();
   await expect(page.getByText('Secret twist ending revealed here')).toBeVisible();
+});
+
+test('15-season x 23-episode heatmap fits desktop unboxed, scrolls cleanly at 320px, and honors reduced motion', async ({ page }) => {
+  await mockTmdb(page);
+  await page.route('**/api/health', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, tmdbConfigured: true, omdbConfigured: false, seriesGraphConfigured: true }),
+    }),
+  );
+  await page.route('**/api/series-graph/**', (route) => {
+    const url = route.request().url();
+    if (/\/shows\/\d+\/episodes/.test(url)) {
+      const episodes = [];
+      for (let s = 1; s <= 15; s++) {
+        for (let e = 1; e <= 23; e++) {
+          const rating = Number((5.2 + ((s * 7 + e * 3) % 46) / 10).toFixed(1));
+          episodes.push({ season: s, episode: e, rating, votes: 180 });
+        }
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ episodes }) });
+    }
+    if (/\/shows\/\d+$/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ show: { tmdb_id: 201, rating: 8.1, votes: 12000, url: 'https://seriesgraph.com/show/201' } }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"comments":[]}' });
+  });
+  await page.route('**/api/tmdb/tv/*/season/*', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+  );
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/title/tv/201/episodes');
+  await expect(page.locator('table.ep-matrix thead th')).toHaveCount(16);
+
+  // Desktop: unboxed (no 70vh inner clip) and zero horizontal page overflow
+  const desktopCheck = await page.evaluate(() => {
+    const scroll = document.querySelector('.ep-matrix-scroll') as HTMLElement | null;
+    const cell = document.querySelector('button.ep-cell') as HTMLElement | null;
+    const imgs = [...document.querySelectorAll('.ep-top-media img')] as HTMLImageElement[];
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      maxHeight: scroll ? getComputedStyle(scroll).maxHeight : '',
+      cellTransition: cell ? getComputedStyle(cell).transitionDuration : '',
+      brokenImgs: imgs.filter((im) => im.complete && im.naturalWidth === 0).length,
+    };
+  });
+  expect(desktopCheck.overflow).toBe(false);
+  expect(desktopCheck.maxHeight).toBe('none');
+  expect(desktopCheck.cellTransition).toBe('0s');
+  expect(desktopCheck.brokenImgs).toBe(0);
+
+  // Mobile 320px: cells stay >= 44px with horizontal grid scroll, zero page overflow
+  await page.setViewportSize({ width: 320, height: 700 });
+  const mobileCheck = await page.evaluate(() => {
+    const cell = document.querySelector('button.ep-cell') as HTMLElement | null;
+    const rect = cell?.getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      minDim: rect ? Math.min(rect.width, rect.height) : 0,
+    };
+  });
+  expect(mobileCheck.overflow).toBe(false);
+  expect(mobileCheck.minDim).toBeGreaterThanOrEqual(44);
 });
