@@ -1,0 +1,218 @@
+// Unit tests for Series Graph / Films Graph client, comments normalizer,
+// trajectory analyzer, heatmap matrix model, and `/title/tv/:id/episodes` router.
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { __resetHealthCacheForTests } from '../../src/lib/health.ts';
+import { formatRoute, parseRoute } from '../../src/lib/router.ts';
+import { normalizeCommentTree, tokenizeCommentText } from '../../src/lib/series-comments.ts';
+import {
+  __resetSeriesGraphCachesForTests,
+  classifyConfidence,
+  fetchFilmComments,
+  fetchFilmSummary,
+  fetchSeriesEpisodes,
+  fetchSeriesShow,
+  type SeriesGraphEpisode,
+} from '../../src/lib/series-graph.ts';
+import { analyzeSeriesTrajectory, buildHeatmapGrid, classifyBand } from '../../src/lib/series-trajectory.ts';
+
+const origFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = origFetch;
+  __resetSeriesGraphCachesForTests();
+  __resetHealthCacheForTests();
+});
+
+test('classifyConfidence respects settled/indicative/thin/missing boundaries', () => {
+  assert.equal(classifyConfidence(null, 500), 'missing');
+  assert.equal(classifyConfidence(8.5, 0), 'missing');
+  assert.equal(classifyConfidence(0, 50), 'missing');
+  assert.equal(classifyConfidence(8.0, 1), 'thin');
+  assert.equal(classifyConfidence(8.0, 24), 'thin');
+  assert.equal(classifyConfidence(8.0, 25), 'indicative');
+  assert.equal(classifyConfidence(8.0, 99), 'indicative');
+  assert.equal(classifyConfidence(8.0, 100), 'settled');
+});
+
+test('fetchSeriesShow & fetchFilmSummary validate fields, strip unsafe URLs, dedupe inflight, and fail soft', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    await new Promise((r) => setTimeout(r, 10));
+    return new Response(
+      JSON.stringify({
+        show: {
+          tmdb_id: 1396,
+          rating: 9.24,
+          votes: 18500,
+          url: 'javascript:alert(1)',
+          seasons: [{ season_number: 1 }, { season_number: 2 }],
+        },
+        last_updated: '2026-12-30T10:00:00Z',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  const [a, b] = await Promise.all([fetchSeriesShow(1396), fetchSeriesShow(1396)]);
+  assert.equal(calls, 1, 'concurrent requests must dedupe');
+  assert.ok(a && b);
+  assert.equal(a.rating, 9.24);
+  assert.equal(a.votes, 18500);
+  assert.equal(a.confidence, 'settled');
+  assert.equal(a.url, null, 'unsafe javascript: URL must be stripped');
+  assert.equal(a.seasonCount, 2);
+
+  // Film summary accepts valid https URL and rejects out-of-range rating (>10)
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({ film: { id: 27205, rating: 11.5, votes: 400, url: 'https://filmsgraph.com/film/inception' } }),
+      { status: 200 },
+    )) as typeof fetch;
+  const film = await fetchFilmSummary(27205);
+  assert.ok(film);
+  assert.equal(film.rating, null);
+  assert.equal(film.confidence, 'missing');
+  assert.equal(film.url, 'https://filmsgraph.com/film/inception');
+
+  // 429 / 503 resolve to null without throwing
+  globalThis.fetch = (async () => new Response('limit', { status: 429 })) as typeof fetch;
+  assert.equal(await fetchSeriesShow(99999), null);
+  assert.equal(await fetchSeriesEpisodes(99999), null);
+});
+
+test('comments tokenizer & normalizer: safe plain-text tokens, deleted placeholders, depth-3 cap, spoiler defaults', async () => {
+  const tokens = tokenizeCommentText('Loved @[42:Alice] and <script>x</script>');
+  assert.deepEqual(tokens, [
+    { kind: 'text', value: 'Loved ' },
+    { kind: 'mention', label: '@Alice' },
+    { kind: 'text', value: ' and <script>x</script>' },
+  ]);
+
+  const nested = {
+    id: 'r0',
+    author: { name: 'Root', profile_url: 'https://seriesgraph.com/u/root' },
+    content: 'Top level @[7:Bob]',
+    likes: 12,
+    is_review: true,
+    review_rating: 9.0,
+    replies: [
+      {
+        id: 'r1',
+        author: { name: 'D1', profile_url: 'http://insecure.example/u/1' },
+        content: 'Level 1',
+        replies: [
+          {
+            id: 'r2',
+            deleted: true,
+            replies: [
+              {
+                id: 'r3',
+                author: { name: 'D3' },
+                content: 'Level 3',
+                replies: [{ id: 'r4', author: { name: 'D4' }, content: 'Must be trimmed' }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  // Episode defaultSpoiler = true
+  const epTree = normalizeCommentTree({ comments: [nested] }, { defaultSpoiler: true });
+  assert.equal(epTree.length, 1);
+  assert.equal(epTree[0]!.isSpoiler, true);
+  assert.equal(epTree[0]!.authorUrl, 'https://seriesgraph.com/u/root');
+  assert.equal(epTree[0]!.replies[0]!.authorUrl, null, 'http:// profile URL must be stripped');
+  const d2 = epTree[0]!.replies[0]!.replies[0]!;
+  assert.equal(d2.deleted, true);
+  assert.equal(d2.tokens.length, 0);
+  const d3 = d2.replies[0]!;
+  assert.equal(d3.id, 'r3');
+  assert.equal(d3.replies.length, 0, 'depth > 3 must be capped');
+
+  // Film comments respect explicit is_spoiler flag and default false when absent
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        comments: [
+          { id: 'f1', author: { name: 'A' }, content: 'No spoiler', is_spoiler: false },
+          { id: 'f2', author: { name: 'B' }, content: 'Ending twist', is_spoiler: true },
+        ],
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+  const filmComments = await fetchFilmComments(27205);
+  assert.ok(filmComments && filmComments.length === 2);
+  assert.equal(filmComments[0]!.isSpoiler, false);
+  assert.equal(filmComments[1]!.isSpoiler, true);
+});
+
+test('trajectory analyzer: dip-recovery, improving, flat, thin exclusion, Season 0 separation, heatmap invert', () => {
+  const mk = (season: number, episode: number, rating: number | null, votes = 150): SeriesGraphEpisode => ({
+    season,
+    episode,
+    rating,
+    votes,
+    confidence: classifyConfidence(rating, votes),
+  });
+
+  // Dip in season 2 then recovery in season 3 + Season 0 special + thin episode
+  const dipShow = analyzeSeriesTrajectory([
+    mk(0, 1, 9.9, 500),
+    mk(1, 1, 8.2),
+    mk(1, 2, 8.4),
+    mk(2, 1, 7.1),
+    mk(2, 2, 7.2),
+    mk(2, 3, 2.0, 5), // thin — must be excluded
+    mk(3, 1, 8.8),
+    mk(3, 2, 9.1),
+  ]);
+  assert.equal(dipShow.specials.length, 1);
+  assert.equal(dipShow.seasons.length, 3);
+  assert.equal(dipShow.dipSeason?.season, 2);
+  assert.equal(dipShow.bestSeason?.season, 3);
+  assert.equal(dipShow.bestEpisode?.season, 3);
+  assert.equal(dipShow.bestEpisode?.episode, 2);
+  assert.equal(dipShow.weakestEpisode?.rating, 7.1, 'thin 2.0 episode must not become weakestEpisode');
+  assert.ok(dipShow.verdict?.includes('Season 2 dips'));
+  assert.equal(dipShow.finaleDelta, 0.9);
+  assert.equal(classifyBand(mk(3, 2, 9.1)), 'peak');
+  assert.equal(classifyBand(mk(2, 3, 2.0, 5)), 'thin');
+  assert.equal(classifyBand(mk(2, 4, null, 0)), 'missing');
+
+  // Default grid: seasons as columns (top row S1, S2, S3)
+  const colGrid = buildHeatmapGrid(dipShow, 'seasons-columns');
+  assert.deepEqual(colGrid.columnHeaders, ['S1', 'S2', 'S3']);
+  assert.deepEqual(colGrid.rowHeaders, ['E1', 'E2', 'E3']);
+  assert.equal(colGrid.cells[0]![0]?.rating, 8.2);
+  assert.equal(colGrid.cells[1]![2]?.rating, 9.1);
+  assert.equal(colGrid.cells[2]![0], null);
+
+  // Inverted grid: seasons as rows
+  const rowGrid = buildHeatmapGrid(dipShow, 'seasons-rows');
+  assert.deepEqual(rowGrid.rowHeaders, ['S1', 'S2', 'S3']);
+  assert.deepEqual(rowGrid.columnHeaders, ['E1', 'E2', 'E3']);
+  assert.equal(rowGrid.cells[2]![1]?.rating, 9.1);
+
+  // Single-season filter & threshold suggestion
+  const longEps = Array.from({ length: 26 }, (_, i) => mk(1, i + 1, 7.8));
+  const longShow = analyzeSeriesTrajectory(longEps);
+  assert.equal(longShow.suggestSingleSeason, true);
+  assert.equal(longShow.verdict, 'Steady single-season run');
+
+  // Thin-only series returns null verdict
+  const thinOnly = analyzeSeriesTrajectory([mk(1, 1, 9.0, 3), mk(1, 2, 8.0, 10)]);
+  assert.equal(thinOnly.verdict, null);
+});
+
+test('router: parses and formats /title/tv/:id/episodes strictly', () => {
+  assert.deepEqual(parseRoute('/title/tv/1396/episodes'), { name: 'episodes', id: 1396 });
+  assert.equal(formatRoute({ name: 'episodes', id: 1396 }), '/title/tv/1396/episodes');
+  assert.deepEqual(parseRoute('/title/movie/550/episodes'), { name: 'landing' });
+  assert.deepEqual(parseRoute('/title/tv/0/episodes'), { name: 'landing' });
+  assert.deepEqual(parseRoute('/title/tv/abc/episodes'), { name: 'landing' });
+  assert.deepEqual(parseRoute('/title/tv/1396'), { name: 'title', mediaType: 'tv', id: 1396 });
+});

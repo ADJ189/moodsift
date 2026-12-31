@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { checkCorsOrigin, handleCorsPreflight } from '../../worker/cors.ts';
 import { handleImageProxy, parseImagePath } from '../../worker/image-proxy.ts';
 import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
+import { handleSeriesGraphProxy, parseSeriesGraphRoute } from '../../worker/series-graph-proxy.ts';
 import { handleTmdbProxy, parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
 import * as workerIndex from '../../worker/index.ts';
 
@@ -375,7 +376,129 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
     ok: true,
     tmdbConfigured: true,
     omdbConfigured: true,
+    seriesGraphConfigured: false,
   });
+});
+
+test('Series Graph proxy: allowlist, no VITE_ fallback, split cache, 429 Retry-After, body cap, TMDB season route', async () => {
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/tv/1396/season/1'), { ok: true, routePath: '/tv/1396/season/1' });
+  assert.equal(parseTmdbRoute('/api/tmdb/tv/1396/season/abc').ok, false);
+
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/episodes').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/comments').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/seasons/1/episodes/2/comments').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/films/27205').ok, true);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/films/27205/comments').ok, true);
+
+  // Reject batch, traversal, OAuth/write paths, bad IDs
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/0').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/../films/1').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/%2e%2e').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/shows/1396/seasons/1/episodes/2').ok, false);
+  assert.equal(parseSeriesGraphRoute('/api/series-graph/me/ratings').ok, false);
+
+  // Unconfigured & strictly ignores VITE_SERIES_GRAPH_KEY
+  const showUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396`);
+  const unconf = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { VITE_SERIES_GRAPH_KEY: 'ignored' } as never,
+  );
+  assert.equal(unconf.status, 503);
+
+  // POST rejected
+  const postRes = await handleSeriesGraphProxy(
+    new Request(showUrl.toString(), { method: 'POST' }),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'sg-secret' },
+  );
+  assert.equal(postRes.status, 405);
+
+  // Ratings response: X-API-Key header injected, 6h edge cache
+  let capturedKey = '';
+  let capturedUrl = '';
+  const showOk = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'sg-secret' },
+    {
+      fetchImpl: async (input, init) => {
+        capturedUrl = String(input);
+        capturedKey = new Headers(init?.headers).get('x-api-key') ?? '';
+        return new Response(JSON.stringify({ id: 1396, rating: 9.1, votes: 1200 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  );
+  assert.equal(showOk.status, 200);
+  assert.equal(capturedKey, 'sg-secret');
+  assert.equal(capturedUrl, 'https://api.seriesgraph.com/v1/shows/1396');
+  assert.equal(showOk.headers.get('Cache-Control'), 'public, max-age=3600, s-maxage=21600');
+  assert.equal((await showOk.text()).includes('sg-secret'), false);
+
+  // Comments response: always no-store, strict sort/limit param allowlist
+  const commUrl = new URL(`${ORIGIN}/api/series-graph/films/27205/comments?sort=best&limit=20&evil=1`);
+  let commUpstreamUrl = '';
+  const commOk = await handleSeriesGraphProxy(
+    new Request(commUrl.toString()),
+    commUrl,
+    { SERIES_GRAPH_KEY: 'sg-secret' },
+    {
+      fetchImpl: async (input) => {
+        commUpstreamUrl = String(input);
+        return new Response(JSON.stringify({ comments: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  );
+  assert.equal(commOk.status, 200);
+  assert.equal(commOk.headers.get('Cache-Control'), 'no-store');
+  assert.equal(commUpstreamUrl, 'https://api.seriesgraph.com/v1/films/27205/comments?sort=best&limit=20');
+
+  // Invalid sort / limit rejected
+  const badSortUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396/comments?sort=random`);
+  assert.equal((await handleSeriesGraphProxy(new Request(badSortUrl.toString()), badSortUrl, { SERIES_GRAPH_KEY: 'k' })).status, 400);
+  const badLimitUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396/comments?limit=99`);
+  assert.equal((await handleSeriesGraphProxy(new Request(badLimitUrl.toString()), badLimitUrl, { SERIES_GRAPH_KEY: 'k' })).status, 400);
+
+  // 429 forwards sanitized Retry-After
+  const rlRes = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'k' },
+    {
+      fetchImpl: async () => new Response('rate limited', { status: 429, headers: { 'Retry-After': '7' } }),
+    },
+  );
+  assert.equal(rlRes.status, 429);
+  assert.equal(rlRes.headers.get('Retry-After'), '7');
+
+  // Oversized show body (> 32 KiB) rejected with 502
+  const bigShow = await handleSeriesGraphProxy(
+    new Request(showUrl.toString()),
+    showUrl,
+    { SERIES_GRAPH_KEY: 'k' },
+    {
+      fetchImpl: async () => new Response('x'.repeat(40 * 1024), { status: 200 }),
+    },
+  );
+  assert.equal(bigShow.status, 502);
+  assert.deepEqual(JSON.parse(await bigShow.text()), { error: 'series-graph-response-too-large' });
+
+  // /api/health reports seriesGraphConfigured boolean only
+  const healthRes = await workerIndex.default.fetch(new Request(`${ORIGIN}/api/health`), {
+    ASSETS: { fetch: async () => new Response('ok') },
+    SERIES_GRAPH_KEY: 'do-not-leak',
+  });
+  const healthText = await healthRes.text();
+  assert.equal(healthText.includes('do-not-leak'), false);
+  assert.equal(JSON.parse(healthText).seriesGraphConfigured, true);
 });
 
 test('worker blocks percent-encoded %2emap, omdb-proxy caps streaming bodies at 64 KiB, and rate-limit ignores x-forwarded-for', async () => {

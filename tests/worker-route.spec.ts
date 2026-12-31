@@ -98,6 +98,11 @@ test.describe('Worker static assets & security headers', () => {
     const body = await res.text();
     expect(body).not.toContain('secret-token');
     expect(body).not.toContain('secret-omdb');
-    expect(JSON.parse(body)).toEqual({ ok: true, tmdbConfigured: true, omdbConfigured: true });
+    expect(JSON.parse(body)).toEqual({
+      ok: true,
+      tmdbConfigured: true,
+      omdbConfigured: true,
+      seriesGraphConfigured: false,
+    });
   });
 });

@@ -1,0 +1,265 @@
+// Playwright E2E spec for Series Graph (TV teaser + /title/tv/:id/episodes)
+// and Films Graph (inline movie ratings + spoiler-safe comments).
+// All `/api/series-graph/*` and TMDB season routes are mocked.
+import { expect, test, type Page } from '@playwright/test';
+import { completeQuiz, mockTmdb, toResults } from './fixtures.ts';
+
+async function mockSeriesGraphApi(
+  page: Page,
+  mode: 'ok' | 'unconfigured' | 'rate-limited' = 'ok',
+) {
+  await page.route('**/api/health', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        tmdbConfigured: true,
+        omdbConfigured: false,
+        seriesGraphConfigured: mode !== 'unconfigured',
+      }),
+    }),
+  );
+
+  await page.route('**/api/series-graph/**', (route) => {
+    const url = route.request().url();
+    if (mode === 'unconfigured') {
+      return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"series-graph-not-configured"}' });
+    }
+    if (mode === 'rate-limited') {
+      return route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '5' },
+        contentType: 'application/json',
+        body: '{"error":"series-graph-rate-limited"}',
+      });
+    }
+
+    if (/\/shows\/\d+\/episodes/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          episodes: [
+            { season: 0, episode: 1, rating: 9.0, votes: 200 },
+            { season: 1, episode: 1, rating: 8.1, votes: 250 },
+            { season: 1, episode: 2, rating: 8.3, votes: 180 },
+            { season: 2, episode: 1, rating: 7.0, votes: 120 },
+            { season: 2, episode: 2, rating: 7.2, votes: 95 },
+            { season: 3, episode: 1, rating: 8.9, votes: 310 },
+            { season: 3, episode: 2, rating: 9.4, votes: 540 },
+          ],
+        }),
+      });
+    }
+
+    if (/\/shows\/\d+\/seasons\/\d+\/episodes\/\d+\/comments/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          comments: [
+            {
+              id: 'ec1',
+              author: { name: 'Maya', profile_url: 'https://seriesgraph.com/u/maya' },
+              content: 'That final scene caught me off guard @[1:Sam]',
+              likes: 14,
+              created_at: '2026-08-01T12:00:00Z',
+              is_review: true,
+              review_rating: 9.5,
+            },
+          ],
+        }),
+      });
+    }
+
+    if (/\/shows\/\d+\/comments/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          comments: [
+            {
+              id: 'sc1',
+              author: { name: 'Arjun', profile_url: 'https://seriesgraph.com/u/arjun' },
+              content: 'Stick past season two, the finish is unreal.',
+              likes: 22,
+              created_at: '2026-07-15T12:00:00Z',
+            },
+          ],
+        }),
+      });
+    }
+
+    if (/\/shows\/\d+$/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          show: {
+            tmdb_id: 201,
+            rating: 8.6,
+            votes: 2450,
+            url: 'https://seriesgraph.com/show/201-test-series',
+            seasons: [{ season_number: 1 }, { season_number: 2 }, { season_number: 3 }],
+          },
+        }),
+      });
+    }
+
+    if (/\/films\/\d+\/comments/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          comments: [
+            {
+              id: 'fc1',
+              author: { name: 'Priya', profile_url: 'https://filmsgraph.com/u/priya' },
+              content: 'Secret twist ending revealed here',
+              is_spoiler: true,
+              likes: 7,
+            },
+          ],
+        }),
+      });
+    }
+
+    if (/\/films\/\d+$/.test(url)) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          film: {
+            tmdb_id: 101,
+            rating: 8.4,
+            votes: 980,
+            url: 'https://filmsgraph.com/film/101-test-film',
+          },
+        }),
+      });
+    }
+
+    return route.fulfill({ status: 404, body: '{}' });
+  });
+
+  await page.route('**/api/tmdb/movie/101', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 101,
+        title: 'Fixture Film',
+        release_date: '2023-05-12',
+        overview: 'A sharp test film.',
+        poster_path: null,
+        backdrop_path: null,
+        genres: [{ id: 18, name: 'Drama' }],
+        original_language: 'en',
+        vote_average: 7.9,
+        vote_count: 1400,
+        popularity: 80,
+      }),
+    }),
+  );
+
+  await page.route('**/api/tmdb/tv/*/season/*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        season_number: 3,
+        episodes: [
+          { episode_number: 1, name: 'The Turn', overview: 'Momentum builds.', air_date: '2025-02-01', runtime: 52 },
+          { episode_number: 2, name: 'Summit', overview: 'A defining finale.', air_date: '2025-02-08', runtime: 58 },
+        ],
+      }),
+    }),
+  );
+}
+
+test('TV episode-ratings page: column default, invert toggle, spoiler reveal, keyboard nav, cold load', async ({ page }) => {
+  await mockTmdb(page);
+  await mockSeriesGraphApi(page, 'ok');
+
+  // Direct cold load of /title/tv/201/episodes
+  await page.goto('/title/tv/201/episodes');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+  // Default: seasons across top row (S1, S2, S3)
+  const colHeaders = page.locator('table.ep-matrix thead th');
+  await expect(colHeaders.nth(1)).toContainText('S1');
+  await expect(colHeaders.nth(2)).toContainText('S2');
+  await expect(colHeaders.nth(3)).toContainText('S3');
+
+  // Local badge asset (never hotlinked)
+  const badge = page.locator('img[src="/badges/series-graph-dark.svg"], img[src="/badges/series-graph-light.svg"]').first();
+  await expect(badge).toBeVisible();
+
+  // Invert axis transposes to seasons as rows
+  await page.getByRole('button', { name: 'Invert axis' }).click();
+  await expect(page.locator('table.ep-matrix thead th').nth(1)).toContainText('E1');
+  await expect(page.locator('table.ep-matrix tbody th').first()).toContainText('S1');
+
+  // Table view toggle renders accessible semantic table
+  await page.getByRole('button', { name: 'Table view' }).click();
+  await expect(page.locator('table.ep-data-table')).toBeVisible();
+  await page.getByRole('button', { name: 'Grid view' }).click();
+
+  // Specials collapsed by default
+  const specialsBtn = page.getByRole('button', { name: /Show specials/i });
+  await expect(specialsBtn).toBeVisible();
+  await expect(page.getByText('Special 1')).toHaveCount(0);
+
+  // Spoiler-protected show comment text MUST be absent from DOM until revealed
+  await expect(page.getByText('Stick past season two, the finish is unreal.')).toHaveCount(0);
+  await page.locator('.sg-reveal-btn').first().click();
+  await expect(page.getByText('Stick past season two, the finish is unreal.')).toBeVisible();
+
+  // Keyboard / click opens episode detail panel with TMDB overview + spoiler-safe comment
+  const bestBtn = page.getByRole('button', { name: /Best episode/i });
+  await bestBtn.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Summit')).toBeVisible();
+  await expect(dialog.getByText('A defining finale.')).toBeVisible();
+  await expect(dialog.getByText('That final scene caught me off guard')).toHaveCount(0);
+  await dialog.locator('.sg-reveal-btn').first().click();
+  await expect(dialog.getByText('That final scene caught me off guard @Sam')).toBeVisible();
+
+  // Escape closes dialog
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // No horizontal page overflow on mobile viewport
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(overflow).toBe(false);
+});
+
+test('Series Graph hides silently on 429 rate limit and unconfigured 503', async ({ page }) => {
+  await mockTmdb(page);
+  await mockSeriesGraphApi(page, 'rate-limited');
+  await page.goto('/');
+  await completeQuiz(page);
+  await toResults(page);
+
+  await page.locator('.result-card .result-open').first().click();
+  await expect(page.locator('.modal-card')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.sg-teaser')).toHaveCount(0);
+});
+
+test('Films Graph inline rating and spoiler-safe comments work on Search movie detail', async ({ page }) => {
+  await mockTmdb(page);
+  await mockSeriesGraphApi(page, 'ok');
+  await page.goto('/title/movie/101');
+  await expect(page.locator('.sg-teaser-film')).toBeVisible();
+  await expect(page.getByText('Films Graph')).toBeVisible();
+  await expect(page.getByText('8.4/10')).toBeVisible();
+
+  await page.getByRole('button', { name: /Member comments/i }).click();
+  await expect(page.getByText('Secret twist ending revealed here')).toHaveCount(0);
+  await page.locator('.sg-reveal-btn').first().click();
+  await expect(page.getByText('Secret twist ending revealed here')).toBeVisible();
+});

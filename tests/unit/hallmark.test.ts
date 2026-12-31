@@ -161,6 +161,7 @@ test('worker hygiene: /api/recommend removed, proxy routes & COOP/COEP headers p
   assert.ok(workerSrc.includes('Cross-Origin-Embedder-Policy'), 'COEP header required');
   assert.ok(workerSrc.includes('TMDB_PREFIX'), 'TMDB Worker relay required');
   assert.ok(workerSrc.includes('OMDB_PATH'), 'OMDb Worker relay required');
+  assert.ok(workerSrc.includes('SERIES_GRAPH_PREFIX'), 'Series/Films Graph Worker relay required');
   assert.ok(workerSrc.includes('IMAGE_PREFIX'), 'Image Worker relay required');
 });
 
@@ -221,4 +222,13 @@ test('safeHttpsUrl invariant: WatchProviders link is sanitized to https-only in 
   const tmdbSrc = read('src/lib/tmdb.ts');
   assert.ok(tmdbSrc.includes('export function safeHttpsUrl'), 'tmdb.ts must export safeHttpsUrl');
   assert.ok(tmdbSrc.includes('link: safeHttpsUrl(entry.link)'), 'watch provider links must pass through safeHttpsUrl');
+});
+
+test('Series/Films Graph attribution badges are bundled locally and never hotlinked', () => {
+  assert.equal(existsSync(resolve(ROOT, 'public/badges/series-graph-light.svg')), true, 'local light badge SVG required');
+  assert.equal(existsSync(resolve(ROOT, 'public/badges/series-graph-dark.svg')), true, 'local dark badge SVG required');
+  for (const file of walkFiles(resolve(ROOT, 'src'), /\.(svelte|ts|css)$/)) {
+    const text = readFileSync(file, 'utf8');
+    assert.equal(text.includes('seriesgraph.com/brand/'), false, `Hotlinked Series Graph badge found in ${file}`);
+  }
 });
