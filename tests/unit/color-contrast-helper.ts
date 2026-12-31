@@ -38,9 +38,9 @@ export function parseColor(raw: string): LinearRgb | null {
   if (hex) {
     const clean = hex[1]!;
     return [
-      srgbToLinear(parseInt(clean.slice(0, 2), 16) / 255),
-      srgbToLinear(parseInt(clean.slice(2, 4), 16) / 255),
-      srgbToLinear(parseInt(clean.slice(4, 6), 16) / 255),
+      srgbToLinear(Number.parseInt(clean.slice(0, 2), 16) / 255),
+      srgbToLinear(Number.parseInt(clean.slice(2, 4), 16) / 255),
+      srgbToLinear(Number.parseInt(clean.slice(4, 6), 16) / 255),
     ];
   }
   const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)$/i.exec(trimmed);
