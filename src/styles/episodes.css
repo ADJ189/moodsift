@@ -817,7 +817,9 @@ button.ep-peak-card:focus-visible {
 }
 
 .ep-panel-close {
-  position: static;
+  position: relative;
+  top: auto;
+  right: auto;
   flex: none;
 }
 

@@ -224,6 +224,8 @@ test('TV episode-ratings page: column default, invert toggle, spoiler reveal, ke
   await expect(dialog.getByText('Summit')).toBeVisible();
   await expect(dialog.getByText('A defining finale.')).toBeVisible();
   await expect(dialog.getByText('That final scene caught me off guard')).toHaveCount(0);
+  const closePosition = await dialog.locator('.ep-panel-close').evaluate((el) => getComputedStyle(el).position);
+  expect(closePosition).toBe('relative');
   await dialog.locator('.sg-reveal-btn').first().click();
   await expect(dialog.getByText('That final scene caught me off guard @Sam')).toBeVisible();
 
