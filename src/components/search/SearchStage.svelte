@@ -35,6 +35,7 @@
   import WatchedButton from '../ui/WatchedButton.svelte';
   import WatchlistButton from '../ui/WatchlistButton.svelte';
   import WatchProviders from '../ui/WatchProviders.svelte';
+  import SeriesTrajectoryTeaser from '../series/SeriesTrajectoryTeaser.svelte';
   import FacetSidebar from './FacetSidebar.svelte';
   import ResultShelves from './ResultShelves.svelte';
   import SearchEmptyState from './SearchEmptyState.svelte';
@@ -576,6 +577,14 @@
                 {#if detailTitle.voteCount > 0} / TMDB {detailTitle.voteAverage.toFixed(1)} ({detailTitle.voteCount.toLocaleString()} votes){/if}
               </p>
               <p>{detailTitle.overview}</p>
+              <SeriesTrajectoryTeaser
+                tmdbId={detailTitle.id}
+                tmdbType={detailTitle.tmdbType}
+                title={detailTitle.title}
+                onOpenEpisodes={detailTitle.tmdbType === 'tv'
+                  ? () => appState.openEpisodes(detailTitle!.id, 'search')
+                  : undefined}
+              />
               <div class="search-detail-actions">
                 <WatchedButton item={detailTitle} />
                 <WatchlistButton item={detailTitle} />
