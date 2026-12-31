@@ -42,7 +42,10 @@
           root.setAttribute('data-palette', palette);
           root.setAttribute('data-motion', motion);
           root.style.colorScheme = mode;
-          root.style.setProperty('--boot-bg', BG[palette][mode === 'light' ? 1 : 0]);
+          var bootBg = BG[palette][mode === 'light' ? 1 : 0];
+          root.style.setProperty('--boot-bg', bootBg);
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute('content', bootBg);
         } catch (e) {}
       })();
     </script>

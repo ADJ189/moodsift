@@ -56,6 +56,7 @@ One idea per screen:
 - **Content width:** `compact` / `comfortable` / `wide` (`920 / 1120 / 1320 px`).
 - **Spacing scale:** `4 / 8 / 12 / 16 / 24 / 32 / 48 px`.
 - **Radius:** `8 / 14 / 20 px` + pills (remapped by shape presets).
-- **Touch targets:** Minimum `44 × 44 px` on primary/coarse-pointer controls.
+- **Touch targets:** Minimum `44 × 44 px` on primary/coarse-pointer controls (`src/styles/touch.css`, imported last in `src/main.ts` so component rules cannot override it).
+- **Canonical breakpoints:** `860px` (mobile shell switch + Settings drill-in), `640px` (modal bottom sheets), `480px` (2-column phone grid + icon header link), `360px` (narrow-phone padding). Legacy tweaks (`1020`, `720`, `560`, `520`, `420`) should fold into the canonical set when next touched.
 - **Motion:** `--dur-fast` `150 ms`, `--dur-med` `260 ms`, `--dur-slow` `480 ms`; hover lift ≤ `4 px` + `1.5%` scale; never `transition: all`.
 - **Settings note:** Concept 2 grouped desktop card-index drill-in was prototyped in `ae3ec09` and explicitly reverted in `2a13d6b` at maintainer request in favor of the persistent desktop left-rail + animated pill layout.
