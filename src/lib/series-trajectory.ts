@@ -6,8 +6,25 @@
 
 import type { SeriesGraphEpisode } from './series-graph.ts';
 
-export type RatingBand = 'weaker' | 'good' | 'great' | 'peak' | 'thin' | 'missing';
+export type RatingBand = 'weak' | 'bad' | 'average' | 'good' | 'great' | 'awesome' | 'peak' | 'missing';
 export type HeatmapOrientation = 'seasons-columns' | 'seasons-rows';
+
+export interface BandMeta {
+  readonly id: Exclude<RatingBand, 'missing'>;
+  readonly label: string;
+  readonly rangeLabel: string;
+}
+
+/** Ordered best -> worst for the single-row dot legend. */
+export const HEATMAP_BANDS: readonly BandMeta[] = [
+  { id: 'peak', label: 'Peak', rangeLabel: '9.7–10' },
+  { id: 'awesome', label: 'Awesome', rangeLabel: '9.0–9.6' },
+  { id: 'great', label: 'Great', rangeLabel: '8.0–8.9' },
+  { id: 'good', label: 'Good', rangeLabel: '7.0–7.9' },
+  { id: 'average', label: 'Average', rangeLabel: '6.0–6.9' },
+  { id: 'bad', label: 'Bad', rangeLabel: '5.0–5.9' },
+  { id: 'weak', label: 'Weak', rangeLabel: '< 5.0' },
+];
 
 export interface SeasonStats {
   readonly season: number;
@@ -15,6 +32,8 @@ export interface SeasonStats {
   readonly totalVotes: number;
   readonly ratedCount: number;
   readonly usableCount: number;
+  readonly minEpisode: SeriesGraphEpisode | null;
+  readonly maxEpisode: SeriesGraphEpisode | null;
   readonly episodes: readonly SeriesGraphEpisode[];
 }
 
@@ -24,6 +43,8 @@ export interface TrajectorySummary {
   readonly specials: readonly SeriesGraphEpisode[];
   readonly bestEpisode: SeriesGraphEpisode | null;
   readonly weakestEpisode: SeriesGraphEpisode | null;
+  readonly topRatedEpisodes: readonly SeriesGraphEpisode[];
+  readonly overallAverage: number | null;
   readonly bestSeason: SeasonStats | null;
   readonly dipSeason: SeasonStats | null;
   readonly finaleDelta: number | null;
@@ -43,14 +64,37 @@ function isUsable(ep: SeriesGraphEpisode): boolean {
   return (ep.confidence === 'settled' || ep.confidence === 'indicative') && ep.rating !== null;
 }
 
-/** Moodsift's own plain-word band scale (not Series Graph's band names). */
+export function isThinEpisode(ep: SeriesGraphEpisode): boolean {
+  return ep.confidence === 'thin';
+}
+
+export function classifyRatingValue(rating: number | null): RatingBand {
+  if (rating === null || !Number.isFinite(rating)) return 'missing';
+  if (rating >= 9.7) return 'peak';
+  if (rating >= 9.0) return 'awesome';
+  if (rating >= 8.0) return 'great';
+  if (rating >= 7.0) return 'good';
+  if (rating >= 6.0) return 'average';
+  if (rating >= 5.0) return 'bad';
+  return 'weak';
+}
+
+/** Moodsift's 7-band scale. Thin episodes keep their rating band colour;
+ * thin confidence is conveyed separately via `isThinEpisode(ep)`. */
 export function classifyBand(ep: SeriesGraphEpisode): RatingBand {
   if (ep.confidence === 'missing' || ep.rating === null) return 'missing';
-  if (ep.confidence === 'thin') return 'thin';
-  if (ep.rating >= 8.8) return 'peak';
-  if (ep.rating >= 7.8) return 'great';
-  if (ep.rating >= 6.8) return 'good';
-  return 'weaker';
+  return classifyRatingValue(ep.rating);
+}
+
+export function formatBandLabel(band: RatingBand): string {
+  if (band === 'peak') return 'Peak';
+  if (band === 'awesome') return 'Awesome';
+  if (band === 'great') return 'Great';
+  if (band === 'good') return 'Good';
+  if (band === 'average') return 'Average';
+  if (band === 'bad') return 'Bad';
+  if (band === 'weak') return 'Weak';
+  return 'Unrated';
 }
 
 function round2(n: number): number {
@@ -154,6 +198,10 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
       if (isUsable(ep)) usableEpisodes.push(ep);
     }
     const usable = eps.filter(isUsable);
+    const usableSorted = [...usable].sort((a, b) => {
+      const diff = (b.rating ?? 0) - (a.rating ?? 0);
+      return diff !== 0 ? diff : b.votes - a.votes;
+    });
     const ratedCount = eps.filter((ep) => ep.rating !== null && ep.votes > 0).length;
     const totalVotes = eps.reduce((sum, ep) => sum + ep.votes, 0);
     const average =
@@ -166,6 +214,8 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
       totalVotes,
       ratedCount,
       usableCount: usable.length,
+      minEpisode: usableSorted.length > 0 ? usableSorted[usableSorted.length - 1] ?? null : null,
+      maxEpisode: usableSorted[0] ?? null,
       episodes: eps,
     };
   });
@@ -176,6 +226,11 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
   });
   const bestEpisode = sortedByRating[0] ?? null;
   const weakestEpisode = sortedByRating.length > 1 ? sortedByRating[sortedByRating.length - 1] ?? null : null;
+  const topRatedEpisodes = sortedByRating.slice(0, 6);
+  const overallAverage =
+    usableEpisodes.length > 0
+      ? round2(usableEpisodes.reduce((sum, ep) => sum + (ep.rating ?? 0), 0) / usableEpisodes.length)
+      : null;
 
   const scoredSeasons = seasons.filter((s) => s.average !== null && s.usableCount >= 2);
   const seasonPool = scoredSeasons.length > 0 ? scoredSeasons : seasons.filter((s) => s.average !== null);
@@ -205,6 +260,8 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
     specials,
     bestEpisode,
     weakestEpisode,
+    topRatedEpisodes,
+    overallAverage,
     bestSeason,
     dipSeason,
     finaleDelta,

@@ -14,7 +14,15 @@ import {
   fetchSeriesShow,
   type SeriesGraphEpisode,
 } from '../../src/lib/series-graph.ts';
-import { analyzeSeriesTrajectory, buildHeatmapGrid, classifyBand } from '../../src/lib/series-trajectory.ts';
+import {
+  analyzeSeriesTrajectory,
+  buildHeatmapGrid,
+  classifyBand,
+  classifyRatingValue,
+  formatBandLabel,
+  HEATMAP_BANDS,
+  isThinEpisode,
+} from '../../src/lib/series-trajectory.ts';
 
 const origFetch = globalThis.fetch;
 
@@ -179,9 +187,17 @@ test('trajectory analyzer: dip-recovery, improving, flat, thin exclusion, Season
   assert.equal(dipShow.weakestEpisode?.rating, 7.1, 'thin 2.0 episode must not become weakestEpisode');
   assert.ok(dipShow.verdict?.includes('Season 2 dips'));
   assert.equal(dipShow.finaleDelta, 0.9);
-  assert.equal(classifyBand(mk(3, 2, 9.1)), 'peak');
-  assert.equal(classifyBand(mk(2, 3, 2.0, 5)), 'thin');
+  assert.equal(classifyBand(mk(3, 2, 9.1)), 'awesome');
+  assert.equal(classifyBand(mk(2, 3, 2.0, 5)), 'weak');
+  assert.equal(isThinEpisode(mk(2, 3, 2.0, 5)), true);
+  assert.equal(isThinEpisode(mk(3, 2, 9.1)), false);
   assert.equal(classifyBand(mk(2, 4, null, 0)), 'missing');
+  assert.equal(dipShow.seasons[1]?.minEpisode?.rating, 7.1, 'thin 2.0 excluded from season minEpisode');
+  assert.equal(dipShow.seasons[1]?.maxEpisode?.rating, 7.2);
+  assert.equal(dipShow.overallAverage, 8.13);
+  assert.equal(dipShow.topRatedEpisodes.length, 6);
+  assert.equal(dipShow.topRatedEpisodes[0]?.rating, 9.1);
+  assert.equal(dipShow.topRatedEpisodes.some((e) => e.votes < 25), false);
 
   // Default grid: seasons as columns (top row S1, S2, S3)
   const colGrid = buildHeatmapGrid(dipShow, 'seasons-columns');
@@ -269,4 +285,69 @@ test('trajectory suppresses single-season wording when other seasons lack usable
   assert.equal(missingPilot.finaleDeltaFrom?.season, 1);
   assert.equal(missingPilot.finaleDeltaFrom?.episode, 2);
   assert.equal(missingPilot.finaleDeltaTo?.episode, 3);
+});
+
+test('7-band scale boundaries, thin preservation, labels, and top-6 tie breaking', () => {
+  const mk = (season: number, episode: number, rating: number | null, votes = 150): SeriesGraphEpisode => ({
+    season,
+    episode,
+    rating,
+    votes,
+    confidence: classifyConfidence(rating, votes),
+  });
+
+  assert.deepEqual(
+    HEATMAP_BANDS.map((b) => [b.id, b.label]),
+    [
+      ['peak', 'Peak'],
+      ['awesome', 'Awesome'],
+      ['great', 'Great'],
+      ['good', 'Good'],
+      ['average', 'Average'],
+      ['bad', 'Bad'],
+      ['weak', 'Weak'],
+    ],
+  );
+
+  const pairs: Array<[number | null, string]> = [
+    [9.7, 'peak'],
+    [9.6, 'awesome'],
+    [9.0, 'awesome'],
+    [8.9, 'great'],
+    [8.0, 'great'],
+    [7.9, 'good'],
+    [7.0, 'good'],
+    [6.9, 'average'],
+    [6.0, 'average'],
+    [5.9, 'bad'],
+    [5.0, 'bad'],
+    [4.9, 'weak'],
+    [null, 'missing'],
+  ];
+  for (const [val, expected] of pairs) {
+    assert.equal(classifyRatingValue(val), expected, `value ${val}`);
+    if (val !== null) assert.equal(classifyBand(mk(1, 1, val)), expected, `band ${val}`);
+  }
+
+  // Thin extreme episodes keep their true rating band colour while flagged thin
+  const thinPeak = mk(2, 1, 9.9, 5);
+  assert.equal(classifyBand(thinPeak), 'peak');
+  assert.equal(isThinEpisode(thinPeak), true);
+  assert.equal(formatBandLabel('awesome'), 'Awesome');
+
+  const tieShow = analyzeSeriesTrajectory([
+    thinPeak,
+    mk(1, 1, 9.2, 80),
+    mk(1, 2, 9.2, 300),
+    mk(1, 3, 9.5, 100),
+    mk(1, 4, 8.8, 120),
+    mk(1, 5, 8.4, 200),
+    mk(1, 6, 8.1, 150),
+    mk(1, 7, 7.9, 500),
+  ]);
+  assert.equal(tieShow.topRatedEpisodes.length, 6);
+  assert.equal(tieShow.topRatedEpisodes[0]?.episode, 3);
+  assert.equal(tieShow.topRatedEpisodes[1]?.episode, 2, 'higher votes wins tie');
+  assert.equal(tieShow.topRatedEpisodes[2]?.episode, 1);
+  assert.equal(tieShow.topRatedEpisodes.some((e) => e.season === 2), false, 'thin excluded from topRatedEpisodes');
 });
