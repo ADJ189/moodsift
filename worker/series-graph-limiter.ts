@@ -62,14 +62,21 @@ function sanitizeRetryAfter(raw: string | null): number {
 export class SeriesGraphRateLimiter {
   private readonly state: DurableObjectStateLike;
   private timestamps: number[] = [];
+  private hydrated = false;
 
   constructor(state: DurableObjectStateLike, _env?: unknown) {
     this.state = state;
-    void this.state.blockConcurrencyWhile(async () => {
+  }
+
+  private async ensureHydrated(): Promise<void> {
+    if (this.hydrated) return;
+    await this.state.blockConcurrencyWhile(async () => {
+      if (this.hydrated) return;
       const stored = await this.state.storage.get<number[]>(STORAGE_KEY);
       if (Array.isArray(stored)) {
         this.timestamps = stored.filter((n) => typeof n === 'number' && Number.isFinite(n));
       }
+      this.hydrated = true;
     });
   }
 
@@ -80,6 +87,8 @@ export class SeriesGraphRateLimiter {
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
       });
     }
+
+    await this.ensureHydrated();
 
     const nowMs = Date.now();
     const prev = this.timestamps;
