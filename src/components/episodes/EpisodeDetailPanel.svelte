@@ -4,7 +4,8 @@
   import { ICON } from '../../lib/icons';
   import { fetchSeriesComments, type SeriesGraphEpisode } from '../../lib/series-graph';
   import type { NormalizedComment } from '../../lib/series-comments';
-  import { classifyBand } from '../../lib/series-trajectory';
+  import type { HeatmapThemeId } from '../../lib/heatmap-theme';
+  import { classifyBand, formatBandLabel } from '../../lib/series-trajectory';
   import { getTvSeasonEpisodes, type TvEpisodeMeta } from '../../lib/tmdb';
   import CommentThread from '../series/CommentThread.svelte';
   import SeriesAttribution from '../series/SeriesAttribution.svelte';
@@ -14,11 +15,12 @@
     tmdbId: number;
     episode: SeriesGraphEpisode;
     attributionUrl: string | null;
+    heatmapTheme?: HeatmapThemeId;
     opener?: HTMLElement;
     onClose: () => void;
   }
 
-  let { tmdbId, episode, attributionUrl, opener, onClose }: Props = $props();
+  let { tmdbId, episode, attributionUrl, heatmapTheme = 'classic', opener, onClose }: Props = $props();
 
   let panelEl = $state<HTMLElement | null>(null);
   let closeBtnEl = $state<HTMLButtonElement | null>(null);
@@ -90,6 +92,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="ep-panel-backdrop"
+  data-heatmap-theme={heatmapTheme}
   onclick={(ev) => {
     if (ev.target === ev.currentTarget) close();
   }}
@@ -119,7 +122,9 @@
 
     <div class="ep-detail-score">
       {#if episode.rating !== null && episode.votes > 0}
-        <span class={['ep-score-chip', `ep-band-${band}`]}>{episode.rating.toFixed(1)}/10</span>
+        <span class={['ep-score-chip', `ep-band-${band}`]}>
+          {episode.rating.toFixed(1)}/10 {formatBandLabel(band)}
+        </span>
         <span class="ep-detail-votes">{episode.votes.toLocaleString()} community votes</span>
       {/if}
       <span class="ep-detail-tier">{confidenceLabel(episode.confidence)}</span>

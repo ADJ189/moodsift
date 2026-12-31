@@ -1,8 +1,13 @@
 <script lang="ts">
+  import { HEATMAP_THEMES, type HeatmapThemeId } from '../../lib/heatmap-theme';
   import type { SeriesGraphEpisode } from '../../lib/series-graph';
   import {
     buildHeatmapGrid,
     classifyBand,
+    classifyRatingValue,
+    formatBandLabel,
+    HEATMAP_BANDS,
+    isThinEpisode,
     type HeatmapOrientation,
     type TrajectorySummary,
   } from '../../lib/series-trajectory';
@@ -12,9 +17,11 @@
     activeEpisode: SeriesGraphEpisode | null;
     orientation: HeatmapOrientation;
     selectedSeason: number | null;
+    heatmapTheme: HeatmapThemeId;
     onChangeOrientation: (next: HeatmapOrientation) => void;
     onSelectSeason: (season: number | null) => void;
     onSelectEpisode: (ep: SeriesGraphEpisode, el?: HTMLElement) => void;
+    onChangeTheme: (next: HeatmapThemeId) => void;
   }
 
   let {
@@ -22,15 +29,19 @@
     activeEpisode,
     orientation,
     selectedSeason,
+    heatmapTheme,
     onChangeOrientation,
     onSelectSeason,
     onSelectEpisode,
+    onChangeTheme,
   }: Props = $props();
 
   let viewMode = $state<'matrix' | 'table'>('matrix');
   let focusRow = $state(0);
   let focusCol = $state(0);
   let focusedEpisodeKey = $state<string | null>(null);
+  let hlRow = $state<number | null>(null);
+  let hlCol = $state<number | null>(null);
   let gridEl = $state<HTMLElement | null>(null);
 
   const grid = $derived(buildHeatmapGrid(summary, orientation, selectedSeason));
@@ -43,7 +54,6 @@
     return `${ep.season}:${ep.episode}`;
   }
 
-  // Reconcile roving tab stop whenever grid changes (axis inversion, season filter, summary update).
   const rovingCell = $derived.by(() => {
     if (focusedEpisodeKey) {
       for (let r = 0; r < grid.cells.length; r++) {
@@ -138,13 +148,8 @@
   }
 
   function bandText(ep: SeriesGraphEpisode): string {
-    const b = classifyBand(ep);
-    if (b === 'peak') return 'Peak';
-    if (b === 'great') return 'Great';
-    if (b === 'good') return 'Good';
-    if (b === 'weaker') return 'Weaker';
-    if (b === 'thin') return 'Low votes';
-    return 'Unrated';
+    const label = formatBandLabel(classifyBand(ep));
+    return isThinEpisode(ep) ? `${label}, low votes` : label;
   }
 
   function colSeasonAvg(cIdx: number): number | null {
@@ -159,9 +164,20 @@
   function cellBand(ep: SeriesGraphEpisode | null): string {
     return ep ? classifyBand(ep) : 'missing';
   }
+
+  function clearCrosshair() {
+    hlRow = null;
+    hlCol = null;
+  }
+
+  function handleTableFocusOut(e: FocusEvent) {
+    const target = e.currentTarget as HTMLElement | null;
+    const next = e.relatedTarget as Node | null;
+    if (!target || !next || !target.contains(next)) clearCrosshair();
+  }
 </script>
 
-<section class="ep-section" aria-label="Episode ratings heatmap">
+<section class="ep-section ep-heatmap-section" aria-label="Episode ratings heatmap">
   <div class="ep-section-head ep-heatmap-toolbar">
     <div>
       <h2>Episode heatmap</h2>
@@ -171,6 +187,25 @@
     </div>
 
     <div class="ep-controls" role="group" aria-label="Heatmap controls">
+      <div class="ep-theme-picker" role="radiogroup" aria-label="Heatmap colour theme">
+        {#each HEATMAP_THEMES as theme (theme.id)}
+          <button
+            type="button"
+            role="radio"
+            class="ep-theme-btn"
+            aria-checked={heatmapTheme === theme.id ? 'true' : 'false'}
+            onclick={() => onChangeTheme(theme.id)}
+          >
+            <span class="ep-theme-dots" aria-hidden="true">
+              {#each theme.swatch as dot, di (di)}
+                <i style={`background:${dot}`}></i>
+              {/each}
+            </span>
+            <span>{theme.label}</span>
+          </button>
+        {/each}
+      </div>
+
       <button
         type="button"
         class="btn btn-ghost ep-control-btn"
@@ -214,27 +249,44 @@
   {/if}
 
   <ul class="ep-legend" aria-label="Rating bands">
-    <li class="ep-legend-item"><span class="ep-swatch ep-band-weaker" aria-hidden="true"></span>Weaker (&lt; 6.8)</li>
-    <li class="ep-legend-item"><span class="ep-swatch ep-band-good" aria-hidden="true"></span>Good (6.8–7.7)</li>
-    <li class="ep-legend-item"><span class="ep-swatch ep-band-great" aria-hidden="true"></span>Great (7.8–8.7)</li>
-    <li class="ep-legend-item"><span class="ep-swatch ep-band-peak" aria-hidden="true"></span>Peak (8.8+)</li>
-    <li class="ep-legend-item"><span class="ep-swatch ep-band-thin" aria-hidden="true"></span>Low votes (&lt; 25)</li>
+    {#each HEATMAP_BANDS as band (band.id)}
+      <li
+        class="ep-legend-item"
+        title={`${band.label}: ${band.rangeLabel}`}
+        aria-label={`${band.label} (${band.rangeLabel})`}
+      >
+        <span class={['ep-legend-dot', `ep-band-${band.id}`]} aria-hidden="true"></span>
+        <span>{band.label}</span>
+      </li>
+    {/each}
+    <li class="ep-legend-item" title="Under 25 community votes; excluded from averages and Top Rated">
+      <span class="ep-legend-dot ep-legend-dot-thin" aria-hidden="true"></span>
+      <span>Low votes (&lt; 25)</span>
+    </li>
   </ul>
 
   {#if viewMode === 'matrix'}
-    <div class="ep-matrix-scroll" bind:this={gridEl}>
-      <table class="ep-matrix" role="grid" aria-label="Community episode ratings matrix">
+    <div
+      class="ep-matrix-scroll"
+      bind:this={gridEl}
+      style={`--ep-col-count: ${grid.columnHeaders.length}; --season-count: ${activeSeasonsList.length};`}
+    >
+      <table
+        class="ep-matrix"
+        role="grid"
+        aria-label="Community episode ratings matrix"
+        data-crosshair-active={hlRow !== null && hlCol !== null ? 'true' : 'false'}
+        onpointerleave={clearCrosshair}
+        onfocusout={handleTableFocusOut}
+      >
         <thead>
           <tr>
             <th scope="col" class="ep-sticky-corner">
               {orientation === 'seasons-columns' ? 'Ep' : 'Season'}
             </th>
             {#each grid.columnHeaders as col, cIdx (col)}
-              <th scope="col" class="ep-sticky-top">
+              <th scope="col" class={['ep-sticky-top', hlCol === cIdx && 'ep-axis-active']}>
                 <span>{col}</span>
-                {#if orientation === 'seasons-columns' && colSeasonAvg(cIdx) !== null}
-                  <span class="ep-head-avg">{colSeasonAvg(cIdx)?.toFixed(1)}</span>
-                {/if}
               </th>
             {/each}
             {#if orientation === 'seasons-rows'}
@@ -245,7 +297,9 @@
         <tbody>
           {#each grid.cells as row, rIdx (`row-${rIdx}`)}
             <tr>
-              <th scope="row" class="ep-sticky-left">{grid.rowHeaders[rIdx]}</th>
+              <th scope="row" class={['ep-sticky-left', hlRow === rIdx && 'ep-axis-active']}>
+                {grid.rowHeaders[rIdx]}
+              </th>
               {#each row as ep, cIdx (`cell-${rIdx}-${cIdx}`)}
                 <td class="ep-td">
                   {#if ep && ep.rating !== null && ep.votes > 0}
@@ -256,9 +310,20 @@
                       class={[
                         'ep-cell',
                         `ep-band-${cellBand(ep)}`,
+                        cellBand(ep) === 'peak' && 'ep-cell-peak',
+                        isThinEpisode(ep) && 'ep-cell-thin',
+                        (hlRow === rIdx || hlCol === cIdx) && 'ep-cell-cross',
                         isSelected(ep) && 'ep-cell-selected',
                       ]}
                       aria-label={`Season ${ep.season} episode ${ep.episode}, ${ep.rating.toFixed(1)} out of 10, ${ep.votes} votes, ${bandText(ep)}`}
+                      onpointerenter={() => {
+                        hlRow = rIdx;
+                        hlCol = cIdx;
+                      }}
+                      onfocus={() => {
+                        hlRow = rIdx;
+                        hlCol = cIdx;
+                      }}
                       onclick={(ev) => {
                         focusRow = rIdx;
                         focusCol = cIdx;
@@ -268,7 +333,7 @@
                       onkeydown={(ev) => handleCellKeydown(ev, rIdx, cIdx, ep)}
                     >
                       <span class="ep-cell-num">{ep.rating.toFixed(1)}</span>
-                      {#if cellBand(ep) === 'thin'}
+                      {#if isThinEpisode(ep)}
                         <span class="ep-thin-dot" aria-hidden="true"></span>
                       {/if}
                     </button>
@@ -276,18 +341,36 @@
                     <span
                       class="ep-cell ep-cell-empty"
                       aria-label={`${grid.rowHeaders[rIdx]} ${grid.columnHeaders[cIdx]} unrated`}
-                    >
-                      —
-                    </span>
+                    ></span>
                   {/if}
                 </td>
               {/each}
               {#if orientation === 'seasons-rows'}
-                <td class="ep-row-avg">{rowSeasonAvg(rIdx) !== null ? rowSeasonAvg(rIdx)?.toFixed(1) : '—'}</td>
+                <td class="ep-row-avg">
+                  {#if rowSeasonAvg(rIdx) !== null}
+                    <span>{rowSeasonAvg(rIdx)?.toFixed(1)}</span>
+                    <span class={['ep-row-avg-bar', `ep-band-${classifyRatingValue(rowSeasonAvg(rIdx))}`]} aria-hidden="true"></span>
+                  {/if}
+                </td>
               {/if}
             </tr>
           {/each}
         </tbody>
+        {#if orientation === 'seasons-columns'}
+          <tfoot>
+            <tr class="ep-avg-row">
+              <th scope="row" class="ep-avg-label">AVG.</th>
+              {#each grid.columnHeaders as col, cIdx (`avg-${col}`)}
+                <td class="ep-avg-cell">
+                  {#if colSeasonAvg(cIdx) !== null}
+                    <span>{colSeasonAvg(cIdx)?.toFixed(1)}</span>
+                    <span class={['ep-avg-bar', `ep-band-${classifyRatingValue(colSeasonAvg(cIdx))}`]} aria-hidden="true"></span>
+                  {/if}
+                </td>
+              {/each}
+            </tr>
+          </tfoot>
+        {/if}
       </table>
     </div>
   {:else}
@@ -299,7 +382,7 @@
             <th scope="col">Episode</th>
             <th scope="col">Rating</th>
             <th scope="col">Votes</th>
-            <th scope="col">Confidence</th>
+            <th scope="col">Band</th>
             <th scope="col">Details</th>
           </tr>
         </thead>
@@ -309,7 +392,7 @@
               <tr>
                 <td>S{ep.season}</td>
                 <td>E{ep.episode}</td>
-                <td>{ep.rating !== null && ep.votes > 0 ? `${ep.rating.toFixed(1)}/10` : '—'}</td>
+                <td>{ep.rating !== null && ep.votes > 0 ? `${ep.rating.toFixed(1)}/10` : ''}</td>
                 <td>{ep.votes.toLocaleString()}</td>
                 <td>{bandText(ep)}</td>
                 <td>
