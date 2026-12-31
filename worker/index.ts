@@ -21,12 +21,8 @@ import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
 import { checkRateLimit, RELAY_LIMITS } from './rate-limit.ts';
-import {
-  handleSeriesGraphProxy,
-  resolveSeriesGraphKey,
-  SERIES_GRAPH_PREFIX,
-  type SeriesGraphProxyEnv,
-} from './series-graph-proxy.ts';
+import { handleSeriesGraphProxy, resolveSeriesGraphKey, SERIES_GRAPH_PREFIX, type SeriesGraphProxyEnv } from './series-graph-proxy.ts';
+export { SeriesGraphRateLimiter } from './series-graph-limiter.ts';
 import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
 export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv, SeriesGraphProxyEnv {
@@ -38,7 +34,7 @@ const WASM_PREFIX = '/wasm/';
 
 // SHA-256 of the LF-normalized inline boot script in index.html (verified by
 // tests/unit/hallmark.test.ts). Keep in sync if the boot script changes.
-const BOOT_SCRIPT_CSP_HASH = "'sha256-CRl5uCuml05ow4PXMnqqxV04zngPt3ex141tGq1Kzvo='";
+const BOOT_SCRIPT_CSP_HASH = "'sha256-UFIdoQIZMt2eQgc9PRM0Zj0y0qYBKJdfO3zy2cCBWNE='";
 
 const CSP_DIRECTIVES = [
   "default-src 'self'",
@@ -136,7 +132,11 @@ function enforceRateLimit(
   });
 }
 
-async function dispatch(request: Request, env: Env): Promise<Response> {
+interface ExecutionContextLike {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+async function dispatch(request: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
   const url = new URL(request.url);
 
   if (url.pathname === HEALTH_PATH) {
@@ -158,7 +158,9 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
   if (url.pathname.startsWith(SERIES_GRAPH_PREFIX)) {
     const limited = enforceRateLimit(request, env, RELAY_LIMITS.seriesGraph);
     if (limited) return limited;
-    return handleSeriesGraphProxy(request, url, env);
+    return handleSeriesGraphProxy(request, url, env, {
+      waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : undefined,
+    });
   }
 
   if (url.pathname.startsWith(IMAGE_PREFIX)) {
@@ -239,9 +241,9 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContextLike): Promise<Response> {
     try {
-      return await dispatch(request, env);
+      return await dispatch(request, env, ctx);
     } catch (err) {
       const name = err instanceof Error ? err.name : 'UnknownError';
       console.error('Worker dispatch failure:', name);

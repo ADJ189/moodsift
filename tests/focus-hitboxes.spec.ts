@@ -213,16 +213,49 @@ test.describe('focus language & hit-target floor', () => {
   });
 
   test('narrow phone (320x640) and landscape (844x390) keep zero overflow, valid hex theme-color, and 44px coarse targets', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
-      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, motion: 'off', cardType: 'compact' }));
+      localStorage.setItem('cinematch-appearance:v1', JSON.stringify({ version: 1, motion: 'subtle', cardType: 'compact' }));
       localStorage.setItem('cinematch-vibe:v1', 'skipped');
     });
     await mockSearchResults(page);
+    await page.route('**/api/tmdb/discover/**', async (route) => {
+      const tv = route.request().url().includes('/discover/tv');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          page: 1,
+          results: Array.from({ length: 6 }, (_, i) => ({
+            id: i + 1,
+            overview: 'Fixture overview.',
+            genre_ids: [53, 18],
+            original_language: 'en',
+            vote_average: 7.5,
+            vote_count: 2000,
+            popularity: (tv ? 495 : 500) - (i + 1) * 10,
+            poster_path: `/p${tv ? 't' : 'm'}${i + 1}.jpg`,
+            backdrop_path: `/b${tv ? 't' : 'm'}${i + 1}.jpg`,
+            ...(tv
+              ? { name: `Show ${i + 1}`, first_air_date: `${2001 + i}-05-01` }
+              : { title: `Movie ${i + 1}`, release_date: `${2001 + i}-05-01` }),
+          })),
+        }),
+      });
+    });
+    await page.route('**/api/img/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513"><rect width="342" height="513" fill="#222"/></svg>',
+      }),
+    );
 
     for (const vp of [{ width: 320, height: 640 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(vp);
       await page.goto('/');
       const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+      await expect(page.locator('.lc-pause')).toBeVisible();
       const landing = await page.evaluate((coarse) => {
         const nav = document.querySelector('.lc-nav') as HTMLElement | null;
         const pause = document.querySelector('.lc-pause') as HTMLElement | null;
@@ -242,14 +275,21 @@ test.describe('focus language & hit-target floor', () => {
         expect(landing.navW).toBeGreaterThanOrEqual(44);
         expect(landing.navH ?? 0).toBeGreaterThanOrEqual(44);
       }
-      if (isCoarse && landing.pauseW) {
-        expect(landing.pauseW).toBeGreaterThanOrEqual(44);
+      expect(landing.pauseW, `${vp.width}x${vp.height} pause control should be visible`).not.toBeNull();
+      expect(landing.pauseH, `${vp.width}x${vp.height} pause control should be visible`).not.toBeNull();
+      if (isCoarse) {
+        expect(landing.pauseW ?? 0).toBeGreaterThanOrEqual(44);
         expect(landing.pauseH ?? 0).toBeGreaterThanOrEqual(44);
       }
 
       // Profile popover swatches & display name input
       await page.locator('.profile-btn').first().click();
       await expect(page.locator('.profile-popover.open')).toBeVisible();
+      await page.evaluate(async () => {
+        const popEl = document.querySelector('.profile-popover.open');
+        if (!popEl) return;
+        await Promise.all(popEl.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+      });
       const pop = await page.evaluate((coarse) => {
         const swatch = document.querySelector('.avatar-swatch') as HTMLElement | null;
         const emoji = document.querySelector('.avatar-emoji-choice') as HTMLElement | null;

@@ -216,3 +216,57 @@ test('router: parses and formats /title/tv/:id/episodes strictly', () => {
   assert.deepEqual(parseRoute('/title/tv/abc/episodes'), { name: 'landing' });
   assert.deepEqual(parseRoute('/title/tv/1396'), { name: 'title', mediaType: 'tv', id: 1396 });
 });
+
+test('inflight dedup isolates caller aborts so live callers still receive the response', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    await new Promise((r) => setTimeout(r, 20));
+    return new Response(JSON.stringify({ show: { tmdb_id: 42, rating: 8.7, votes: 500 } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  const c1 = new AbortController();
+  const p1 = fetchSeriesShow(42, c1.signal);
+  const p2 = fetchSeriesShow(42);
+  c1.abort();
+
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(calls, 1);
+  assert.equal(r1, null, 'aborted caller resolves null');
+  assert.ok(r2 && r2.rating === 8.7, 'live caller receives shared response');
+});
+
+test('trajectory suppresses single-season wording when other seasons lack usable episodes and exposes delta endpoints', () => {
+  const mk = (season: number, episode: number, rating: number | null, votes = 150): SeriesGraphEpisode => ({
+    season,
+    episode,
+    rating,
+    votes,
+    confidence: classifyConfidence(rating, votes),
+  });
+
+  // 2 seasons exist, only season 1 has usable episodes -> must NOT emit single-season verdict
+  const multiUnrated = analyzeSeriesTrajectory([
+    mk(1, 1, 8.0),
+    mk(1, 2, 8.1),
+    mk(1, 3, 8.2),
+    mk(2, 1, 9.0, 5), // thin
+    mk(2, 2, null, 0),
+  ]);
+  assert.equal(multiUnrated.seasons.length, 2);
+  assert.equal(multiUnrated.verdict, null);
+
+  // Pilot (S1E1) is thin -> finaleDeltaFrom points to actual first usable episode (S1E2)
+  const missingPilot = analyzeSeriesTrajectory([
+    mk(1, 1, 9.0, 5),
+    mk(1, 2, 7.5, 100),
+    mk(1, 3, 8.5, 100),
+  ]);
+  assert.equal(missingPilot.finaleDelta, 1.0);
+  assert.equal(missingPilot.finaleDeltaFrom?.season, 1);
+  assert.equal(missingPilot.finaleDeltaFrom?.episode, 2);
+  assert.equal(missingPilot.finaleDeltaTo?.episode, 3);
+});

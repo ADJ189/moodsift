@@ -16,6 +16,7 @@ const SG_BASE = 'https://api.seriesgraph.com/v1';
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const REQUEST_GAP_MS = 500; // <= 2 req/s (well below Series Graph's 5 req/s cap)
 const REQUEST_TIMEOUT_MS = 8_000;
+const MAX_EPISODE_BYTES = 524_288; // Matches worker/series-graph-proxy.ts episodes route cap
 
 const TV_SAMPLE = [
   // Globally popular (8)
@@ -84,7 +85,7 @@ function median(nums) {
   if (nums.length === 0) return 0;
   const sorted = [...nums].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? Math.round((sorted[mid - 1] + sorted[mid]) / 2) : sorted[mid];
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
 }
 
 async function sgGet(path) {
@@ -189,8 +190,9 @@ async function run() {
     const medVotes = median(votesList);
 
     const tmdbCount = await getTmdbAiredCount(item.id);
-    const denom = tmdbCount && tmdbCount > 0 ? tmdbCount : eps.length;
-    const ratedRatio = denom > 0 ? ratedCount / denom : 0;
+    const hasTmdbBaseline = typeof tmdbCount === 'number' && tmdbCount > 0;
+    const ratedRatio = hasTmdbBaseline ? ratedCount / tmdbCount : null;
+    const withinWorkerCap = epRes.ok && epRes.bytes <= MAX_EPISODE_BYTES;
 
     const cRes = await sgGet(`/shows/${item.id}/comments?sort=best&limit=20`);
     const comments = cRes.ok ? extractCommentsArray(cRes.json) : [];
@@ -213,12 +215,25 @@ async function run() {
       seasonZeroNote = s0.ok ? `200 (${extractEpisodesArray(s0.json).length} eps)` : `${s0.status}`;
     }
 
-    const showVotes = Number(showRes.json?.votes ?? showRes.json?.show?.votes ?? 0);
-    const usable = eps.length > 0 && ratedRatio >= 0.7 && medVotes >= 25;
-    tvRows.push({ ...item, found: true, usable, medVotes, ratedRatio });
+    const showVotes = Number(
+      showRes.json?.votes ?? showRes.json?.vote_count ?? showRes.json?.show?.votes ?? showRes.json?.show?.vote_count ?? 0,
+    );
+    const usable = eps.length > 0 && withinWorkerCap && ratedRatio !== null && ratedRatio >= 0.7 && medVotes >= 25;
+    const medVotesLabel = Number.isInteger(medVotes) ? String(medVotes) : medVotes.toFixed(1);
+    const tmdbLabel = hasTmdbBaseline ? String(tmdbCount) : `unknown (SG ${eps.length})`;
+    const bytesLabel = withinWorkerCap ? `${epRes.bytes}B` : `${epRes.bytes}B (>cap)`;
+    tvRows.push({
+      ...item,
+      found: true,
+      usable,
+      baselineUnknown: !hasTmdbBaseline,
+      oversized: !withinWorkerCap,
+      medVotes,
+      ratedRatio,
+    });
 
     console.log(
-      `| ${item.bucket} | ${item.title} | ${item.id} | yes | ${showVotes} | ${ratedCount}/${tmdbCount ?? eps.length} | ${medVotes} | ${pct25}% | ${pct100}% | ${comments.length} | ${epRes.bytes}B | ${epRes.elapsedMs}ms |`
+      `| ${item.bucket} | ${item.title} | ${item.id} | yes | ${showVotes} | ${ratedCount}/${tmdbLabel} | ${medVotesLabel} | ${pct25}% | ${pct100}% | ${comments.length} | ${bytesLabel} | ${epRes.elapsedMs}ms |`
     );
   }
 
@@ -235,18 +250,32 @@ async function run() {
     const cRes = await sgGet(`/films/${movie.id}/comments?sort=best&limit=20`);
     const comments = cRes.ok ? extractCommentsArray(cRes.json) : [];
     const hasSpoiler = comments.length > 0 ? (Object.prototype.hasOwnProperty.call(comments[0], 'is_spoiler') ? 'present' : 'absent') : 'n/a';
-    const votes = Number(fRes.json?.votes ?? fRes.json?.film?.votes ?? 0);
+    const votes = Number(
+      fRes.json?.votes ?? fRes.json?.vote_count ?? fRes.json?.film?.votes ?? fRes.json?.film?.vote_count ?? 0,
+    );
     console.log(`| ${movie.bucket} | ${movie.title} | ${movie.id} | yes | ${votes} | ${comments.length} | ${hasSpoiler} | ${fRes.bytes}B | ${fRes.elapsedMs}ms |`);
   }
 
   const gateRows = tvRows.filter((r) => r.bucket === 'popular' || r.bucket === 'recent');
+  const unknownBaselineCount = gateRows.filter((r) => r.found && r.baselineUnknown).length;
+  const oversizedCount = gateRows.filter((r) => r.found && r.oversized).length;
   const usableCount = gateRows.filter((r) => r.usable).length;
   const pctUsable = gateRows.length > 0 ? (usableCount / gateRows.length) * 100 : 0;
-  const passed = pctUsable >= 80;
+  const inconclusive = unknownBaselineCount > 0;
+  const passed = !inconclusive && pctUsable >= 80;
+  const verdict = inconclusive ? 'INCONCLUSIVE (TMDB baseline unavailable)' : passed ? 'PASS' : 'FAIL';
 
   console.log('\n## Gate Summary\n');
-  console.log(`- Popular + Recent usable: **${usableCount}/${gateRows.length} (${pctUsable.toFixed(1)}%)** — threshold \`>= 80%\` -> **${passed ? 'PASS' : 'FAIL'}**`);
-  console.log(`- Max episodes payload size: **${maxEpBytes} bytes** (Worker cap planned: \`524288\` bytes)`);
+  console.log(
+    `- Popular + Recent relay-serviceable (<= ${MAX_EPISODE_BYTES}B cap): **${usableCount}/${gateRows.length} (${pctUsable.toFixed(1)}%)** — threshold \`>= 80%\` -> **${verdict}**`,
+  );
+  if (unknownBaselineCount > 0) {
+    console.log(`- Missing TMDB episode baseline in gate sample: **${unknownBaselineCount}** (set \`TMDB_TOKEN\` or \`TMDB_KEY\` for a conclusive gate)`);
+  }
+  if (oversizedCount > 0) {
+    console.log(`- Excluded for exceeding Worker episodes cap: **${oversizedCount}**`);
+  }
+  console.log(`- Max episodes payload size: **${maxEpBytes} bytes** (Worker cap: \`${MAX_EPISODE_BYTES}\` bytes)`);
   console.log(`- \`?season=0\` probe: **${seasonZeroNote}**`);
   console.log(`- Episode comments \`is_spoiler\` field: **${epSpoilerFieldSeen}**`);
 

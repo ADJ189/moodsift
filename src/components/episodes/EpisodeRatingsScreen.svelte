@@ -99,6 +99,22 @@
     if (!start) return '';
     return end && end !== start ? `${start}–${end}` : start;
   });
+
+  const deltaLabel = $derived.by(() => {
+    const fromEp = summary?.finaleDeltaFrom;
+    const toEp = summary?.finaleDeltaTo;
+    if (!fromEp || !toEp || (fromEp.season === 1 && fromEp.episode === 1)) {
+      return 'Latest vs pilot';
+    }
+    return `S${toEp.season}E${toEp.episode} vs S${fromEp.season}E${fromEp.episode}`;
+  });
+
+  const deltaMeta = $derived.by(() => {
+    const fromEp = summary?.finaleDeltaFrom;
+    const toEp = summary?.finaleDeltaTo;
+    if (!fromEp || !toEp) return 'Settled/indicative episodes';
+    return `S${fromEp.season}E${fromEp.episode} to S${toEp.season}E${toEp.episode} (settled/indicative)`;
+  });
 </script>
 
 <div class="screen ep-screen">
@@ -234,11 +250,11 @@
 
           {#if summary.finaleDelta !== null}
             <div class="ep-peak-card ep-peak-static">
-              <span class="ep-peak-label">Latest vs pilot</span>
+              <span class="ep-peak-label">{deltaLabel}</span>
               <span class="ep-peak-value">
                 {summary.finaleDelta >= 0 ? '+' : ''}{summary.finaleDelta.toFixed(2)}
               </span>
-              <span class="ep-peak-meta">Settled/indicative episodes</span>
+              <span class="ep-peak-meta">{deltaMeta}</span>
             </div>
           {/if}
         </div>

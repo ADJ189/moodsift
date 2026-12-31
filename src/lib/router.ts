@@ -83,10 +83,10 @@ export function formatRoute(route: AppRoute): string {
   }
 }
 
-export function navigateToRoute(route: AppRoute, replace = false): void {
+export function navigateToRoute(route: AppRoute, replace = false, state: unknown = null): void {
   if (typeof window === 'undefined' || !window.history) return;
   const target = formatRoute(route);
   if (`${window.location.pathname}${window.location.search}` === target) return;
-  if (replace) window.history.replaceState(null, '', target);
-  else window.history.pushState(null, '', target);
+  if (replace) window.history.replaceState(state, '', target);
+  else window.history.pushState(state, '', target);
 }

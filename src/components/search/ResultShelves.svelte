@@ -13,6 +13,8 @@
     heroTitle = null,
     highlightQuery = '',
     ratingsByKey = {},
+    titlesHeading,
+    headingLevel = 2,
     onSelectTitle,
     onSelectPerson,
     onRateTitle,
@@ -23,10 +25,16 @@
     heroTitle?: CatalogItem | null;
     highlightQuery?: string;
     ratingsByKey?: Record<string, RatingValue | undefined>;
+    titlesHeading?: string | null;
+    headingLevel?: 2 | 3;
     onSelectTitle: (item: CatalogItem) => void;
     onSelectPerson: (person: PersonSummary) => void;
     onRateTitle?: (item: CatalogItem, value: RatingValue) => void;
   } = $props();
+
+  const resolvedTitlesHeading = $derived(
+    titlesHeading === undefined ? `Movies & TV Shows (${titles.length})` : titlesHeading
+  );
 
   const heroBackdrop = $derived(heroTitle ? backdropUrl(heroTitle.backdropPath) : null);
   const shelfTitles = $derived(
@@ -154,8 +162,14 @@
   {/if}
 
   {#if shelfTitles.length > 0}
-    <section class="search-shelf" aria-label="Movies and TV shows">
-      <h2 class="search-shelf-title">Movies &amp; TV Shows ({titles.length})</h2>
+    <section class="search-shelf" aria-label={resolvedTitlesHeading || 'Movies and TV shows'}>
+      {#if resolvedTitlesHeading}
+        {#if headingLevel === 3}
+          <h3 class="search-shelf-title">{resolvedTitlesHeading}</h3>
+        {:else}
+          <h2 class="search-shelf-title">{resolvedTitlesHeading}</h2>
+        {/if}
+      {/if}
       <div class="search-grid">
         {#each shelfTitles as item (keyOf(item))}
           {const k = $derived(keyOf(item))}

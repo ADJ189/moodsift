@@ -615,7 +615,16 @@
             />
           {/if}
           {#if detailSimilar.length > 0}
-            <ResultShelves titles={detailSimilar} people={[]} {ratingsByKey} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
+            <ResultShelves
+              titles={detailSimilar}
+              people={[]}
+              {ratingsByKey}
+              titlesHeading="Similar titles"
+              headingLevel={3}
+              onSelectTitle={(t) => void openTitle(t)}
+              onSelectPerson={(p) => void openPerson(p)}
+              onRateTitle={onRateSearch}
+            />
           {/if}
         </article>
       {:else if detailPerson}
@@ -637,11 +646,11 @@
           </div>
           {#if detailDirected.length > 0}
             <h3>Directed by {detailPerson.name} ({detailDirected.length})</h3>
-            <ResultShelves titles={detailDirected} people={[]} {ratingsByKey} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
+            <ResultShelves titles={detailDirected} people={[]} {ratingsByKey} titlesHeading={null} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
           {/if}
           {#if detailWork.length > 0}
             <h3>Other notable work</h3>
-            <ResultShelves titles={detailWork} people={[]} {ratingsByKey} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
+            <ResultShelves titles={detailWork} people={[]} {ratingsByKey} titlesHeading={null} onSelectTitle={(t) => void openTitle(t)} onSelectPerson={(p) => void openPerson(p)} onRateTitle={onRateSearch} />
           {/if}
         </article>
       {:else if phase === 'ready' || (phase === 'loading' && localMatches.length > 0)}

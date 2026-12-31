@@ -299,8 +299,8 @@ test('proxy handlers return 502 without leaking upstream error details on fetch 
   assert.deepEqual(JSON.parse(await imgRes.text()), { error: 'image-upstream-failed' });
 });
 
-test('worker/index.ts only exports default handler (no non-handler string/function entrypoints)', () => {
-  assert.deepEqual(Object.keys(workerIndex), ['default']);
+test('worker/index.ts only exports default handler and SeriesGraphRateLimiter DO class', () => {
+  assert.deepEqual(Object.keys(workerIndex).sort(), ['SeriesGraphRateLimiter', 'default']);
 });
 
 test('worker blocks .map asset requests, rejects foreign /models Origin, enforces rate limits, and handles thrown errors', async () => {
@@ -381,6 +381,9 @@ test('worker blocks .map asset requests, rejects foreign /models Origin, enforce
 });
 
 test('Series Graph proxy: allowlist, no VITE_ fallback, split cache, 429 Retry-After, body cap, TMDB season route', async () => {
+  const { __resetSeriesGraphLimiterForTests } = await import('../../worker/series-graph-limiter.ts');
+  __resetSeriesGraphLimiterForTests();
+
   assert.deepEqual(parseTmdbRoute('/api/tmdb/tv/1396/season/1'), { ok: true, routePath: '/tv/1396/season/1' });
   assert.equal(parseTmdbRoute('/api/tmdb/tv/1396/season/abc').ok, false);
 
@@ -499,6 +502,116 @@ test('Series Graph proxy: allowlist, no VITE_ fallback, split cache, 429 Retry-A
   const healthText = await healthRes.text();
   assert.equal(healthText.includes('do-not-leak'), false);
   assert.equal(JSON.parse(healthText).seriesGraphConfigured, true);
+});
+
+test('SeriesGraphRateLimiter DO enforces <= 5 req/s across clients/isolates and fails closed on error', async () => {
+  const { SeriesGraphRateLimiter, acquireSeriesGraphUpstreamSlot } = await import(
+    '../../worker/series-graph-limiter.ts'
+  );
+  const store = new Map<string, unknown>();
+  const state = {
+    storage: {
+      async get<T>(key: string): Promise<T | undefined> {
+        return store.get(key) as T | undefined;
+      },
+      async put(key: string, value: unknown): Promise<void> {
+        store.set(key, value);
+      },
+    },
+    async blockConcurrencyWhile<T>(cb: () => Promise<T>): Promise<T> {
+      return cb();
+    },
+  };
+  const limiterObj = new SeriesGraphRateLimiter(state);
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: (input: string | URL | Request, init?: RequestInit) => limiterObj.fetch(new Request(input, init)),
+    }),
+  };
+
+  for (let i = 0; i < 5; i++) {
+    assert.deepEqual(await acquireSeriesGraphUpstreamSlot(namespace), { allowed: true, retryAfterSec: 0 });
+  }
+  const sixth = await acquireSeriesGraphUpstreamSlot(namespace);
+  assert.equal(sixth.allowed, false);
+  assert.ok(sixth.retryAfterSec >= 1);
+
+  const failingNamespace = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: async () => {
+        throw new Error('DO unavailable');
+      },
+    }),
+  };
+  const failed = await acquireSeriesGraphUpstreamSlot(failingNamespace);
+  assert.equal(failed.allowed, false);
+  assert.ok(failed.retryAfterSec >= 1);
+});
+
+test('Series Graph proxy edge cache stores CORS-free ratings only, skips comments, and applies CORS per request', async () => {
+  const { __resetSeriesGraphLimiterForTests } = await import('../../worker/series-graph-limiter.ts');
+  __resetSeriesGraphLimiterForTests();
+
+  const cacheMap = new Map<string, Response>();
+  const fakeCache = {
+    async match(req: RequestInfo | URL): Promise<Response | undefined> {
+      const key = typeof req === 'string' ? req : req instanceof URL ? req.toString() : req.url;
+      return cacheMap.get(key)?.clone();
+    },
+    async put(req: RequestInfo | URL, res: Response): Promise<void> {
+      const key = typeof req === 'string' ? req : req instanceof URL ? req.toString() : req.url;
+      cacheMap.set(key, res.clone());
+    },
+  } as unknown as Cache;
+
+  let upstreamCalls = 0;
+  const fetchImpl = async () => {
+    upstreamCalls += 1;
+    return new Response(JSON.stringify({ id: 1396, rating: 9.5, votes: 2000 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const env = { SERIES_GRAPH_KEY: 'sg-secret', ALLOWED_ORIGINS: 'https://a.example, https://b.example' };
+  const showUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396`);
+
+  const r1 = await handleSeriesGraphProxy(
+    new Request(showUrl.toString(), { headers: { Origin: 'https://a.example' } }),
+    showUrl,
+    env,
+    { fetchImpl, edgeCache: fakeCache },
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('Access-Control-Allow-Origin'), 'https://a.example');
+  assert.equal(upstreamCalls, 1);
+
+  const stored = [...cacheMap.values()][0];
+  assert.ok(stored, 'ratings response must be stored in edge cache');
+  assert.equal(stored.headers.get('Access-Control-Allow-Origin'), null, 'cached copy must not include CORS header');
+
+  // Second request from a different allowed origin hits cache and receives its own CORS header
+  const r2 = await handleSeriesGraphProxy(
+    new Request(showUrl.toString(), { headers: { Origin: 'https://b.example' } }),
+    showUrl,
+    env,
+    { fetchImpl, edgeCache: fakeCache },
+  );
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get('Access-Control-Allow-Origin'), 'https://b.example');
+  assert.equal(upstreamCalls, 1, 'cache hit must not hit upstream');
+
+  // Comments must never populate edge cache
+  const commUrl = new URL(`${ORIGIN}/api/series-graph/shows/1396/comments?sort=best&limit=5`);
+  const beforeSize = cacheMap.size;
+  const rc = await handleSeriesGraphProxy(new Request(commUrl.toString()), commUrl, env, {
+    fetchImpl: async () => new Response(JSON.stringify({ comments: [] }), { status: 200 }),
+    edgeCache: fakeCache,
+  });
+  assert.equal(rc.status, 200);
+  assert.equal(rc.headers.get('Cache-Control'), 'no-store');
+  assert.equal(cacheMap.size, beforeSize, 'comments must never enter edge cache');
 });
 
 test('worker blocks percent-encoded %2emap, omdb-proxy caps streaming bodies at 64 KiB, and rate-limit ignores x-forwarded-for', async () => {

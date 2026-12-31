@@ -90,9 +90,15 @@
     };
   });
 
+  const hasRatedSpecials = $derived(
+    Boolean(trajectory?.specials.some((ep) => ep.rating !== null && ep.votes > 0)),
+  );
   const hasVisibleSeries = $derived(
     tmdbType === 'tv' &&
-      Boolean((showData && showData.confidence !== 'missing') || (trajectory && trajectory.seasons.some((s) => s.ratedCount > 0))),
+      Boolean(
+        (showData && showData.confidence !== 'missing') ||
+          (trajectory && (trajectory.seasons.some((s) => s.ratedCount > 0) || hasRatedSpecials)),
+      ),
   );
   const hasVisibleFilm = $derived(
     tmdbType === 'movie' &&
@@ -113,7 +119,7 @@
         {/if}
       </div>
 
-      {#if onOpenEpisodes && trajectory && trajectory.seasons.length > 0}
+      {#if onOpenEpisodes && trajectory && (trajectory.seasons.length > 0 || hasRatedSpecials)}
         <button type="button" class="btn btn-ghost sg-open-episodes-btn" onclick={onOpenEpisodes}>
           Episode ratings
         </button>

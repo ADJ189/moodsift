@@ -485,7 +485,7 @@ export function applyPreferences(p: AppearancePreferences = prefs): void {
  * `<meta name="theme-color">` always receives `#rrggbb` instead of raw
  * `oklch(...)` / `lab(...)` strings that older mobile browsers ignore. */
 const PALETTE_THEME_HEX: Readonly<Record<string, readonly [string, string]>> = {
-  graphite: ['#111216', '#f4f1ea'],
+  graphite: ['#06070a', '#f6f3ee'],
   aurora: ['#0a0b12', '#f7f3ee'],
   'noir-gold': ['#0b0a08', '#f6f2e9'],
   oceanic: ['#050d14', '#edf5f8'],

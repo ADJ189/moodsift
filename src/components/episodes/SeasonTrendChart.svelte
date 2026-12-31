@@ -12,12 +12,12 @@
     const pts = seasons.filter((s) => s.average !== null);
     if (pts.length < 2) return null;
 
-    const width = 560;
     const height = 190;
     const padLeft = 40;
     const padRight = 24;
     const padTop = 26;
     const padBottom = 34;
+    const width = Math.max(560, padLeft + padRight + (pts.length - 1) * 56);
 
     const values = pts.map((p) => p.average as number);
     const minRaw = Math.min(...values);
@@ -72,6 +72,7 @@
       <svg
         class="ep-trend-svg"
         viewBox={`0 0 ${chart.width} ${chart.height}`}
+        style={`min-width: ${chart.width}px; max-width: ${Math.max(720, chart.width)}px;`}
         role="img"
         aria-label={chart.ariaSummary}
       >

@@ -27,6 +27,8 @@ export interface TrajectorySummary {
   readonly bestSeason: SeasonStats | null;
   readonly dipSeason: SeasonStats | null;
   readonly finaleDelta: number | null;
+  readonly finaleDeltaFrom: SeriesGraphEpisode | null;
+  readonly finaleDeltaTo: SeriesGraphEpisode | null;
   readonly maxEpisodeNumber: number;
   readonly suggestSingleSeason: boolean;
 }
@@ -57,6 +59,7 @@ function round2(n: number): number {
 
 function computeVerdict(
   scoredSeasons: readonly SeasonStats[],
+  totalSeasonCount: number,
   bestSeason: SeasonStats | null,
   dipSeason: SeasonStats | null,
   finaleDelta: number | null,
@@ -64,6 +67,7 @@ function computeVerdict(
   if (scoredSeasons.length === 0) return null;
 
   if (scoredSeasons.length === 1) {
+    if (totalSeasonCount > 1) return null;
     const s = scoredSeasons[0]!;
     if (s.usableCount < 3 || s.average === null) return null;
     if (finaleDelta !== null && finaleDelta >= 0.7) return 'Builds across the season to a stronger finish';
@@ -180,19 +184,23 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
   const dipSeason = sortedSeasons.length > 1 ? sortedSeasons[sortedSeasons.length - 1] ?? null : null;
 
   let finaleDelta: number | null = null;
+  let finaleDeltaFrom: SeriesGraphEpisode | null = null;
+  let finaleDeltaTo: SeriesGraphEpisode | null = null;
   if (usableEpisodes.length >= 2) {
     const sortedChrono = [...usableEpisodes].sort((a, b) =>
       a.season !== b.season ? a.season - b.season : a.episode - b.episode,
     );
-    const pilot = sortedChrono[0]!;
-    const finale = sortedChrono[sortedChrono.length - 1]!;
-    if (pilot.rating !== null && finale.rating !== null) {
-      finaleDelta = round2(finale.rating - pilot.rating);
+    const firstUsable = sortedChrono[0]!;
+    const lastUsable = sortedChrono[sortedChrono.length - 1]!;
+    if (firstUsable.rating !== null && lastUsable.rating !== null) {
+      finaleDelta = round2(lastUsable.rating - firstUsable.rating);
+      finaleDeltaFrom = firstUsable;
+      finaleDeltaTo = lastUsable;
     }
   }
 
   return {
-    verdict: computeVerdict(seasonPool, bestSeason, dipSeason, finaleDelta),
+    verdict: computeVerdict(seasonPool, seasons.length, bestSeason, dipSeason, finaleDelta),
     seasons,
     specials,
     bestEpisode,
@@ -200,6 +208,8 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
     bestSeason,
     dipSeason,
     finaleDelta,
+    finaleDeltaFrom,
+    finaleDeltaTo,
     maxEpisodeNumber,
     suggestSingleSeason: seasons.length > 8 || maxEpisodeNumber > 25,
   };

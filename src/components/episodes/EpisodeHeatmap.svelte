@@ -30,9 +30,42 @@
   let viewMode = $state<'matrix' | 'table'>('matrix');
   let focusRow = $state(0);
   let focusCol = $state(0);
+  let focusedEpisodeKey = $state<string | null>(null);
   let gridEl = $state<HTMLElement | null>(null);
 
   const grid = $derived(buildHeatmapGrid(summary, orientation, selectedSeason));
+
+  function isRenderedCell(ep: SeriesGraphEpisode | null): ep is SeriesGraphEpisode {
+    return Boolean(ep && ep.rating !== null && ep.votes > 0);
+  }
+
+  function episodeKey(ep: SeriesGraphEpisode): string {
+    return `${ep.season}:${ep.episode}`;
+  }
+
+  // Reconcile roving tab stop whenever grid changes (axis inversion, season filter, summary update).
+  const rovingCell = $derived.by(() => {
+    if (focusedEpisodeKey) {
+      for (let r = 0; r < grid.cells.length; r++) {
+        const row = grid.cells[r]!;
+        for (let c = 0; c < row.length; c++) {
+          const ep = row[c] ?? null;
+          if (isRenderedCell(ep) && episodeKey(ep) === focusedEpisodeKey) {
+            return { row: r, col: c };
+          }
+        }
+      }
+    }
+    const direct = grid.cells[focusRow]?.[focusCol] ?? null;
+    if (isRenderedCell(direct)) return { row: focusRow, col: focusCol };
+    for (let r = 0; r < grid.cells.length; r++) {
+      const row = grid.cells[r]!;
+      for (let c = 0; c < row.length; c++) {
+        if (isRenderedCell(row[c] ?? null)) return { row: r, col: c };
+      }
+    }
+    return { row: 0, col: 0 };
+  });
 
   const seasonByNum = $derived.by(() => {
     const map = new Map<number, number | null>();
@@ -44,36 +77,55 @@
     selectedSeason !== null ? summary.seasons.filter((s) => s.season === selectedSeason) : summary.seasons,
   );
 
-  function focusCell(r: number, c: number) {
-    const maxR = Math.max(0, grid.cells.length - 1);
-    const maxC = Math.max(0, grid.columnHeaders.length - 1);
-    const nr = Math.max(0, Math.min(maxR, r));
-    const nc = Math.max(0, Math.min(maxC, c));
+  function focusCell(r: number, c: number, dr = 0, dc = 0) {
+    const rowCount = grid.cells.length;
+    const colCount = grid.columnHeaders.length;
+    if (rowCount === 0 || colCount === 0) return;
+
+    let nr = Math.max(0, Math.min(rowCount - 1, r));
+    let nc = Math.max(0, Math.min(colCount - 1, c));
+
+    if (dr !== 0 || dc !== 0) {
+      nr = r;
+      nc = c;
+      while (nr >= 0 && nr < rowCount && nc >= 0 && nc < colCount) {
+        const candidate = grid.cells[nr]?.[nc] ?? null;
+        if (isRenderedCell(candidate)) break;
+        nr += dr;
+        nc += dc;
+      }
+      if (nr < 0 || nr >= rowCount || nc < 0 || nc >= colCount) return;
+    }
+
+    const ep = grid.cells[nr]?.[nc] ?? null;
+    if (!isRenderedCell(ep)) return;
+    const btn = gridEl?.querySelector<HTMLButtonElement>(`[data-cell="${nr}-${nc}"]`);
+    if (!btn) return;
     focusRow = nr;
     focusCol = nc;
-    const btn = gridEl?.querySelector<HTMLButtonElement>(`[data-cell="${nr}-${nc}"]`);
-    btn?.focus();
+    focusedEpisodeKey = episodeKey(ep);
+    btn.focus();
   }
 
   function handleCellKeydown(e: KeyboardEvent, r: number, c: number, ep: SeriesGraphEpisode | null) {
     if (e.key === 'ArrowRight') {
       e.preventDefault();
-      focusCell(r, c + 1);
+      focusCell(r, c + 1, 0, 1);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      focusCell(r, c - 1);
+      focusCell(r, c - 1, 0, -1);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      focusCell(r + 1, c);
+      focusCell(r + 1, c, 1, 0);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      focusCell(r - 1, c);
+      focusCell(r - 1, c, -1, 0);
     } else if (e.key === 'Home') {
       e.preventDefault();
-      focusCell(r, 0);
+      focusCell(r, 0, 0, 1);
     } else if (e.key === 'End') {
       e.preventDefault();
-      focusCell(r, grid.columnHeaders.length - 1);
+      focusCell(r, grid.columnHeaders.length - 1, 0, -1);
     } else if ((e.key === 'Enter' || e.key === ' ') && ep) {
       e.preventDefault();
       onSelectEpisode(ep, e.currentTarget as HTMLElement);
@@ -200,7 +252,7 @@
                     <button
                       type="button"
                       data-cell={`${rIdx}-${cIdx}`}
-                      tabindex={rIdx === focusRow && cIdx === focusCol ? 0 : -1}
+                      tabindex={rIdx === rovingCell.row && cIdx === rovingCell.col ? 0 : -1}
                       class={[
                         'ep-cell',
                         `ep-band-${cellBand(ep)}`,
@@ -210,6 +262,7 @@
                       onclick={(ev) => {
                         focusRow = rIdx;
                         focusCol = cIdx;
+                        focusedEpisodeKey = episodeKey(ep);
                         onSelectEpisode(ep, ev.currentTarget as HTMLElement);
                       }}
                       onkeydown={(ev) => handleCellKeydown(ev, rIdx, cIdx, ep)}

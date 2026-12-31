@@ -4,10 +4,18 @@
 // Films Graph Community Ratings API (`/api/series-graph/*`).
 // Keeps SERIES_GRAPH_KEY strictly server-side as a Worker secret (no VITE_*
 // fallback), enforces a strict endpoint + param allowlist, caps response sizes
-// per route, and splits Cache-Control between ratings (6h) and comments (no-store).
+// per route, splits Cache-Control between ratings (6h) and comments (no-store),
+// populates the Worker edge cache (`caches.default`, per-PoP on custom domains;
+// no-op on `*.workers.dev`) strictly for successful, size-checked GET ratings
+// responses without caching CORS headers, and gates upstream calls through the
+// global SeriesGraphRateLimiter Durable Object (<= 5 req/s account-wide).
 
 import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
 import { readBoundedText } from './omdb-proxy.ts';
+import {
+  acquireSeriesGraphUpstreamSlot,
+  type SeriesGraphLimiterNamespace,
+} from './series-graph-limiter.ts';
 
 export const SERIES_GRAPH_PREFIX = '/api/series-graph/';
 const SERIES_GRAPH_ORIGIN = 'https://api.seriesgraph.com/v1';
@@ -38,6 +46,8 @@ export interface ParsedSeriesGraphRoute {
 export interface SeriesGraphProxyEnv extends CorsEnv {
   /** Cloudflare Worker secret only — intentionally no VITE_* fallback. */
   SERIES_GRAPH_KEY?: string;
+  /** Single named Durable Object enforcing <= 5 req/s account-wide upstream calls. */
+  SERIES_GRAPH_LIMITER?: SeriesGraphLimiterNamespace;
 }
 
 function cleanSecret(raw: string | undefined): string {
@@ -124,6 +134,14 @@ export type SeriesGraphFetchLike = (input: string | URL | Request, init?: Reques
 
 export interface SeriesGraphProxyOptions {
   fetchImpl?: SeriesGraphFetchLike;
+  edgeCache?: Cache;
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
+
+function resolveDefaultEdgeCache(explicit?: Cache): Cache | undefined {
+  if (explicit) return explicit;
+  const storage = globalThis.caches as (CacheStorage & { default?: Cache }) | undefined;
+  return storage?.default;
 }
 
 export async function handleSeriesGraphProxy(
@@ -186,6 +204,43 @@ export async function handleSeriesGraphProxy(
     }
   }
 
+  const edgeCache = parsed.cacheable ? resolveDefaultEdgeCache(options.edgeCache) : undefined;
+  const cacheKey = edgeCache ? new Request(upstreamUrl.toString(), { method: 'GET' }) : null;
+
+  if (edgeCache && cacheKey) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached && cached.ok) {
+        const headers = new Headers(cached.headers);
+        // Never reuse stored CORS headers; always validate and apply per request.
+        headers.delete('Access-Control-Allow-Origin');
+        headers.delete('Access-Control-Allow-Credentials');
+        headers.delete('Access-Control-Allow-Methods');
+        headers.delete('Access-Control-Allow-Headers');
+        headers.set('Cache-Control', RATINGS_CACHE_CONTROL);
+        headers.set('X-Content-Type-Options', 'nosniff');
+        headers.set('Referrer-Policy', 'no-referrer');
+        headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+        applyCorsHeaders(headers, request, env);
+        return new Response(request.method === 'HEAD' ? null : cached.body, {
+          status: cached.status,
+          statusText: cached.statusText,
+          headers,
+        });
+      }
+    } catch {
+      // Cache lookup failures fall through cleanly to the rate-limited upstream path.
+    }
+  }
+
+  // Enforce the account-wide <= 5 req/s upstream limit only on cache misses.
+  const slot = await acquireSeriesGraphUpstreamSlot(env.SERIES_GRAPH_LIMITER);
+  if (!slot.allowed) {
+    return jsonError(request, 429, 'series-graph-rate-limited', env, {
+      'Retry-After': String(slot.retryAfterSec),
+    });
+  }
+
   const fetchImpl: SeriesGraphFetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
   const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
@@ -239,6 +294,23 @@ export async function handleSeriesGraphProxy(
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Cache-Control': cacheControl,
   });
+
+  // Populate edge cache strictly for successful, size-checked GET ratings
+  // responses, stored without CORS headers so origins are checked per request.
+  if (edgeCache && cacheKey && upstream.ok && parsed.cacheable && request.method === 'GET' && typeof body === 'string') {
+    const cacheableRes = new Response(body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: new Headers(headers),
+    });
+    const putPromise = edgeCache.put(cacheKey, cacheableRes).catch(() => {});
+    if (options.waitUntil) {
+      options.waitUntil(putPromise);
+    } else {
+      await putPromise;
+    }
+  }
+
   applyCorsHeaders(headers, request, env);
 
   return new Response(body, {

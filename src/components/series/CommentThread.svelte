@@ -120,7 +120,7 @@
             </p>
           {/if}
 
-          {#if depth < 3 && comment.replies.length > 0}
+          {#if !isHidden(comment) && depth < 3 && comment.replies.length > 0}
             <CommentThread
               comments={comment.replies}
               attributionUrl={null}

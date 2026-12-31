@@ -247,6 +247,25 @@ async function writeRatingsCacheStorage<T>(key: string, entry: TimedEntry<T>): P
   }
 }
 
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T | null> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise<T | null>((resolve) => {
+    const onAbort = () => resolve(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(null);
+      },
+    );
+  });
+}
+
 async function fetchJsonGuarded(path: string, signal?: AbortSignal): Promise<unknown | null> {
   if (signal?.aborted) return null;
   let release: (() => void) | null = null;
@@ -305,17 +324,24 @@ async function fetchCachedRating<T>(
 
   const existing = inflight.get(path) as Promise<T | null> | undefined;
   if (existing) {
-    return existing;
+    return raceWithSignal(existing, signal);
   }
 
+  const freshEnoughStale = (): T | null =>
+    staleCandidate && Date.now() - staleCandidate.fetchedAt < RATINGS_MAX_STALE_MS
+      ? staleCandidate.value
+      : null;
+
+  // Shared inflight work runs with an independent timeout lifetime so one
+  // caller aborting never cancels another live caller sharing the request.
   const work = (async (): Promise<T | null> => {
-    const raw = await fetchJsonGuarded(path, signal);
+    const raw = await fetchJsonGuarded(path);
     if (raw === null) {
-      return staleCandidate ? staleCandidate.value : null;
+      return freshEnoughStale();
     }
     const parsed = parse(raw);
     if (parsed === null) {
-      return staleCandidate ? staleCandidate.value : null;
+      return freshEnoughStale();
     }
     const entry: TimedEntry<T> = { value: parsed, fetchedAt: Date.now() };
     touchLru(ratingsMemory, path, entry);
@@ -324,11 +350,10 @@ async function fetchCachedRating<T>(
   })();
 
   inflight.set(path, work);
-  try {
-    return await work;
-  } finally {
+  void work.finally(() => {
     if (inflight.get(path) === work) inflight.delete(path);
-  }
+  });
+  return raceWithSignal(work, signal);
 }
 
 async function fetchEphemeralComments(
@@ -346,11 +371,11 @@ async function fetchEphemeralComments(
 
   const existing = inflight.get(path) as Promise<NormalizedComment[] | null> | undefined;
   if (existing) {
-    return existing;
+    return raceWithSignal(existing, signal);
   }
 
   const work = (async (): Promise<NormalizedComment[] | null> => {
-    const raw = await fetchJsonGuarded(path, signal);
+    const raw = await fetchJsonGuarded(path);
     if (raw === null) return null;
     const normalized = normalizeCommentTree(raw, { maxDepth: 3, defaultSpoiler });
     // Intentionally memory-only: never written to Cache Storage or localStorage.
@@ -359,11 +384,10 @@ async function fetchEphemeralComments(
   })();
 
   inflight.set(path, work);
-  try {
-    return await work;
-  } finally {
+  void work.finally(() => {
     if (inflight.get(path) === work) inflight.delete(path);
-  }
+  });
+  return raceWithSignal(work, signal);
 }
 
 function buildCommentQuery(sort: CommentSort = 'best', limit = 20): string {

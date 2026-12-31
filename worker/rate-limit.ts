@@ -26,8 +26,10 @@ const buckets = new Map<string, Bucket>();
 export const RELAY_LIMITS = {
   tmdb: { name: 'tmdb', capacity: 90, refillPerSec: 1.5 },
   omdb: { name: 'omdb', capacity: 45, refillPerSec: 0.75 },
-  // Per-isolate limiter only; edge cache (s-maxage=21600) + client inflight dedup
-  // guard Series Graph's shared 5 req/s account/IP cap across isolates.
+  // Per-isolate, per-client defense-in-depth bucket only. The account-wide
+  // <= 5 req/s Series Graph upstream limit across all clients and isolates is
+  // enforced by SeriesGraphRateLimiter (single named Durable Object in
+  // worker/series-graph-limiter.ts) before upstream fetches in series-graph-proxy.ts.
   seriesGraph: { name: 'series-graph', capacity: 15, refillPerSec: 1.5 },
   img: { name: 'img', capacity: 160, refillPerSec: 4 },
   model: { name: 'model', capacity: 30, refillPerSec: 0.5 },

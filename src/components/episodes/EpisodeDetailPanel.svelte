@@ -55,12 +55,17 @@
 
   $effect(() => {
     if (!panelEl || !closeBtnEl) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const release = trapFocus(panelEl, {
       initialFocus: closeBtnEl,
       onEscape: close,
       restoreFocus: opener,
     });
-    return () => release();
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      release();
+    };
   });
 
   onDestroy(() => {
