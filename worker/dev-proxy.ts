@@ -8,7 +8,7 @@
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { applyCorsHeaders, handleCorsPreflight, type CorsEnv } from './cors.ts';
+import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
@@ -93,6 +93,7 @@ function makeMiddleware(env: DevProxySecrets) {
           const headers = new Headers({
             'Content-Type': 'application/json; charset=utf-8',
             'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
           });
           applyCorsHeaders(headers, request, env);
           const tmdbAuth = resolveTmdbAuth(env);
@@ -114,7 +115,20 @@ function makeMiddleware(env: DevProxySecrets) {
       } else if (isImg) {
         response = await handleImageProxy(request, url, env);
       } else {
-        response = await handleModelProxy(request, url);
+        if (request.method === 'OPTIONS') {
+          response = handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+        } else if (!checkCorsOrigin(request, env).allowed) {
+          response = jsonError(request, 403, 'origin-not-allowed', env);
+        } else {
+          const proxied = await handleModelProxy(request, url);
+          const headers = new Headers(proxied.headers);
+          applyCorsHeaders(headers, request, env);
+          response = new Response(request.method === 'HEAD' ? null : proxied.body, {
+            status: proxied.status,
+            statusText: proxied.statusText,
+            headers,
+          });
+        }
       }
 
       res.statusCode = response.status;

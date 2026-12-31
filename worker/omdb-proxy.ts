@@ -8,6 +8,40 @@ import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type
 export const OMDB_PATH = '/api/omdb';
 const OMDB_ORIGIN = 'https://www.omdbapi.com/';
 const REQUEST_TIMEOUT_MS = 3_500;
+const MAX_OMDB_BYTES = 64 * 1024;
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
 
 export interface OmdbProxyEnv extends CorsEnv {
   OMDB_KEY?: string;
@@ -102,7 +136,10 @@ export async function handleOmdbProxy(
   let cacheControl = 'no-store';
   let body: BodyInit | null = nullBody ? null : upstream.body;
   if (upstream.ok && !nullBody) {
-    const text = await upstream.text();
+    const text = await readBoundedText(upstream, MAX_OMDB_BYTES);
+    if (text === null) {
+      return jsonError(request, 502, 'omdb-response-too-large', env);
+    }
     body = text;
     try {
       const parsed = JSON.parse(text) as { Response?: string };

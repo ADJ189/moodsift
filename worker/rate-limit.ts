@@ -31,9 +31,10 @@ export const RELAY_LIMITS = {
 } as const satisfies Record<string, RateLimitRule>;
 
 function clientKey(request: Request, ruleName: string): string {
+  // Trust Cloudflare's edge-set header strictly; ignore spoofable X-Forwarded-For.
+  // Pair with a Cloudflare WAF Rate Limiting rule for multi-isolate enforcement.
   const cfIp = request.headers.get('cf-connecting-ip')?.trim();
-  const fwd = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const ip = cfIp || fwd || 'local';
+  const ip = cfIp || 'local';
   return `${ruleName}:${ip.slice(0, 64)}`;
 }
 
