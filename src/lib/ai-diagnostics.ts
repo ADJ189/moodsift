@@ -90,8 +90,14 @@ export function classifyFailure(input: { stage: FailureStage; message?: string; 
   if (/out of memory|\boom\b|bad_alloc|allocation failed|array buffer allocation|memory access out of bounds/.test(m)) return 'memory';
   if (/wasm|webassembly|ort-wasm/.test(m)) return 'wasm';
   // A failed dynamic import is a module-load failure first (it may be the
-  // network, CORS or a 404, but the actionable fact is "the runtime module").
-  if (input.stage === 'runtime' && /import|module|syntax|loaded but had no/.test(m)) return 'module';
+  // network, CORS, CSP blocking a blob: module, or a 404, but the actionable
+  // fact is "a module could not be loaded").
+  if (
+    /dynamically imported module/.test(m) ||
+    (input.stage === 'runtime' && /import|module|syntax|loaded but had no/.test(m))
+  ) {
+    return 'module';
+  }
   if (/networkerror|failed to fetch|network request failed|load failed|err_(?:internet|name|connection|network)|net::/.test(m)) return 'network';
   if (input.stage === 'smoke inference' && /no usable text/.test(m)) return 'empty-output';
   return 'unknown';

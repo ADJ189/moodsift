@@ -28,7 +28,7 @@ export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
 const HEALTH_PATH = '/api/health';
 const WASM_PREFIX = '/wasm/';
 
-const CSP_POLICY = [
+const CSP_DIRECTIVES = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com",
   "style-src 'self' 'unsafe-inline'",
@@ -40,7 +40,20 @@ const CSP_POLICY = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'self'",
-].join('; ');
+];
+
+const CSP_POLICY = CSP_DIRECTIVES.join('; ');
+
+// Dedicated on-device AI workers (ai-worker, embedding-worker) load
+// onnxruntime-web's dynamic loader via `import('blob:...')`. Keep `blob:` out
+// of the document and all other script responses.
+const CSP_AI_WORKER_POLICY = CSP_DIRECTIVES.map((directive) =>
+  directive.startsWith('script-src ')
+    ? directive.replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' blob:")
+    : directive
+).join('; ');
+
+const AI_WORKER_SCRIPT_RE = /^\/assets\/(?:ai|embedding)-worker-[^/]+\.js$/;
 
 const ISOLATION_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -175,6 +188,9 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
   const assetResponse = await env.ASSETS.fetch(request);
   const headers = new Headers(assetResponse.headers);
   for (const [key, value] of Object.entries(ISOLATION_HEADERS)) headers.set(key, value);
+  if (AI_WORKER_SCRIPT_RE.test(url.pathname)) {
+    headers.set('Content-Security-Policy', CSP_AI_WORKER_POLICY);
+  }
   // Fetch Standard forbids passing a non-null body with null-body status codes.
   return new Response(isNullBodyStatus(assetResponse.status) ? null : assetResponse.body, {
     status: assetResponse.status,

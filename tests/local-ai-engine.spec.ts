@@ -283,6 +283,73 @@ test.describe('local AI engine (real decision code, injected environment)', () =
     expect([...pcts].sort((x, y) => x - y)).toEqual(pcts);
     expect(Math.max(0, ...pcts)).toBeLessThanOrEqual(99);
   });
+
+  test('requests a fresh worker when a fallback hits a poisoned initWasm() latch, and preserves fallback history', async () => {
+    const constrainedWebGpu: typeof strong = { deviceMemoryGb: 4, cores: 7, mobile: false, webgpuAdapter: true, crossOriginIsolated: true, webgpuApi: true };
+    const first = orderOf('best', constrainedWebGpu)[0]!;
+    const second = orderOf('best', constrainedWebGpu)[1]!;
+    expect(first.backend).toBe('webgpu');
+    expect(second.backend).toBe('wasm');
+
+    const makeEngine = (failWebGpu: boolean, failWasmPoisoned: boolean) => {
+      const posts: OutMsg[] = [];
+      const devices: string[] = [];
+      const env = {
+        backends: { onnx: { wasm: { wasmPaths: { mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0/dist/ort-wasm.mjs', wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0/dist/ort-wasm.wasm' } } } },
+        cacheKey: 'transformers-cache',
+        fetch: undefined as unknown,
+      };
+      const engine = createEngine({
+        post: (m) => void posts.push(m),
+        detect: async () => constrainedWebGpu,
+        importRuntime: async () => ({
+          env,
+          pipeline: async (_task: string, _repo: string, o: { device: string }) => {
+            devices.push(o.device);
+            if (o.device === 'webgpu' && failWebGpu) {
+              throw new Error('no available backend found. ERR: [webgpu] TypeError: Failed to fetch dynamically imported module: blob:https://moodsift.example/123');
+            }
+            if (o.device === 'wasm' && failWasmPoisoned) {
+              throw new Error("no available backend found. ERR: [wasm] Error: previous call to 'initWasm()' failed.");
+            }
+            return async () => READY;
+          },
+        }),
+        baseFetch: async () => new Response('', { status: 200 }),
+        cacheStorage: undefined,
+        manifest: { schema: 1, generatedAt: null, models: {} } as ManifestFileShape,
+        modelHost: MODEL_HOST,
+        now: () => Date.now(),
+        isOffline: () => false,
+        smokeTimeoutMs: 60,
+      });
+      return { engine, posts, devices };
+    };
+
+    // Without opt-in, standalone callers still receive an error message.
+    const legacy = makeEngine(true, true);
+    await legacy.engine.handle(load('best'));
+    expect(legacy.posts.at(-1)?.type).toBe('error');
+
+    // With allowFreshWorkerRetry, the poisoned fallback requests a clean worker.
+    const worker1 = makeEngine(true, true);
+    await worker1.engine.handle(load('best', { allowFreshWorkerRetry: true }));
+    const retry = worker1.posts.find((p): p is Extract<OutMsg, { type: 'retry-fresh-worker' }> => p.type === 'retry-fresh-worker');
+    expect(retry).toBeDefined();
+    expect(retry!.skipKeys).toEqual([first.key]);
+    expect(retry!.priorAttempts).toHaveLength(1);
+    expect(retry!.priorAttempts[0]).toMatchObject({ key: first.key, ok: false, kind: 'module' });
+
+    // The fresh worker skips the failed candidate and completes with passed-fallback.
+    const worker2 = makeEngine(false, false);
+    await worker2.engine.handle(load('best', { skipKeys: retry!.skipKeys, priorAttempts: retry!.priorAttempts, allowFreshWorkerRetry: false }));
+    expect(worker2.devices).toEqual(['wasm']);
+    const ready = worker2.posts.find((p): p is Extract<OutMsg, { type: 'ready' }> => p.type === 'ready');
+    expect(ready).toBeDefined();
+    expect(ready!.backend).toBe('wasm');
+    expect(ready!.result.outcome).toBe('passed-fallback');
+    expect(ready!.result.attempts.filter((a) => !a.ok)).toHaveLength(1);
+  });
 });
 
 test.describe('local AI engine: integrity end-to-end', () => {

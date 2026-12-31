@@ -51,7 +51,11 @@ reproduction steps, and any suggested fix.
   `form-action 'self'`, `frame-ancestors 'self'`, allowlisted `script-src` and
   `connect-src` for optional on-device AI CDNs and Sentry ingest), alongside
   `COOP: same-origin`, `COEP: credentialless`, `X-Content-Type-Options: nosniff`,
-  and `Referrer-Policy: strict-origin-when-cross-origin`.
+  and `Referrer-Policy: strict-origin-when-cross-origin`. Only the dedicated
+  on-device AI worker bundles (`/assets/ai-worker-*.js` and
+  `/assets/embedding-worker-*.js`) additionally allow `blob:` in `script-src`
+  for `onnxruntime-web`'s dynamic loader imports; the document and all other
+  scripts keep `blob:` disallowed in `script-src`.
 - **Crash-diagnostics privacy (`src/lib/sentry-privacy.ts`):** strict
   allowlist `beforeSend` scrubber plus structural IPv4/IPv6 loopback and private
   hostname parser (replaced hardcoded literal IPs flagged by SonarCloud S1313

@@ -28,6 +28,7 @@ test.describe('failure classification', () => {
     expect(k('download', 'NetworkError when attempting to fetch resource.')).toBe('network');
     expect(k('download', 'TypeError: Failed to fetch')).toBe('network');
     expect(k('runtime', 'Failed to fetch dynamically imported module: https://esm.sh/x')).toBe('module');
+    expect(k('initialization', 'no available backend found. ERR: [webgpu] TypeError: Failed to fetch dynamically imported module: blob:https://moodsift.example/abc')).toBe('module');
     expect(k('initialization', 'failed to load ort-wasm-simd-threaded.asyncify.wasm')).toBe('wasm');
     expect(k('initialization', 'std::bad_alloc: out of memory')).toBe('memory');
     expect(k('integrity', 'whatever')).toBe('integrity');

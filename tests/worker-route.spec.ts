@@ -34,6 +34,24 @@ test.describe('Worker static assets & security headers', () => {
     expect(csp).toContain("img-src 'self' data: blob:");
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("worker-src 'self' blob:");
+    const scriptSrc = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
+    expect(scriptSrc).not.toContain('blob:');
+  });
+
+  test('only dedicated on-device AI worker bundles allow blob: in script-src', async () => {
+    const jsAssets = env({
+      ASSETS: { fetch: async () => new Response('export {}', { status: 200, headers: { 'Content-Type': 'text/javascript' } }) },
+    });
+    const scriptSrcOf = async (path: string): Promise<string> => {
+      const res = await worker.fetch(new Request(`${ORIGIN}${path}`), jsAssets);
+      const csp = res.headers.get('Content-Security-Policy') ?? '';
+      return csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
+    };
+
+    expect(await scriptSrcOf('/assets/ai-worker-7WCaAep1.js')).toContain('blob:');
+    expect(await scriptSrcOf('/assets/embedding-worker-Bc7hvlRv.js')).toContain('blob:');
+    expect(await scriptSrcOf('/assets/index-abc123.js')).not.toContain('blob:');
+    expect(await scriptSrcOf('/assets/engine-worker-Cbu1kn59.js')).not.toContain('blob:');
   });
 
   test('null-body asset responses (204, 304) receive isolation headers without throwing', async () => {
