@@ -9,6 +9,8 @@ function createAppBridge() {
   let sidebarCollapsed = $state(false);
   let compactMode = $state(false);
   let activeSearchTarget = $state<SearchTarget | null>(null);
+  let activeEpisodesId = $state<number | null>(null);
+  let episodesReturnScreen = $state<'results' | 'search' | 'landing'>('landing');
 
   store.subscribe((next) => {
     current = next;
@@ -30,8 +32,33 @@ function createAppBridge() {
     get activeSearchTarget(): SearchTarget | null {
       return activeSearchTarget;
     },
+    get activeEpisodesId(): number | null {
+      return activeEpisodesId;
+    },
+    get episodesReturnScreen(): 'results' | 'search' | 'landing' {
+      return episodesReturnScreen;
+    },
     setActiveSearchTarget(target: SearchTarget | null): void {
       activeSearchTarget = target;
+    },
+    openEpisodes(tmdbId: number, from?: 'results' | 'search' | 'landing'): void {
+      if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return;
+      episodesReturnScreen =
+        from ?? (current.screen === 'results' || current.screen === 'search' ? current.screen : 'landing');
+      activeEpisodesId = tmdbId;
+      store.setScreen('episodes');
+    },
+    leaveEpisodes(): void {
+      const id = activeEpisodesId;
+      activeEpisodesId = null;
+      if (episodesReturnScreen === 'results' && current.results.length > 0) {
+        store.setScreen('results');
+      } else if (id) {
+        activeSearchTarget = { kind: 'title', tmdbType: 'tv', id };
+        store.openInSearch({ kind: 'title', tmdbType: 'tv', id });
+      } else {
+        store.setScreen('landing');
+      }
     },
     toggleSidebar(): void {
       sidebarCollapsed = !sidebarCollapsed;
@@ -47,6 +74,7 @@ function createAppBridge() {
     },
     setScreen(screen: Screen): void {
       if (screen !== 'search') activeSearchTarget = null;
+      if (screen !== 'episodes') activeEpisodesId = null;
       store.setScreen(screen);
     },
     setQuizAnswers(answers: QuizAnswers): void {
@@ -82,6 +110,7 @@ function createAppBridge() {
     },
     reset(): void {
       activeSearchTarget = null;
+      activeEpisodesId = null;
       store.reset();
     },
   };
