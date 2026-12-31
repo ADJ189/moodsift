@@ -1,8 +1,8 @@
 // worker/dev-proxy.ts
 //
 // Vite development/preview middleware calling the exact production Worker
-// handlers for /api/health, /api/tmdb/*, /api/omdb, /api/img/*, and /models/*.
-// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY) stay strictly inside
+// handlers for /api/health, /api/tmdb/*, /api/omdb, /api/series-graph/*, /api/img/*, and /models/*.
+// Local .env secrets (TMDB_TOKEN / TMDB_KEY / OMDB_KEY / SERIES_GRAPH_KEY) stay strictly inside
 // Node dev tooling and are never baked into dist/.
 
 import { once } from 'node:events';
@@ -12,11 +12,17 @@ import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
+import {
+  handleSeriesGraphProxy,
+  resolveSeriesGraphKey,
+  SERIES_GRAPH_PREFIX,
+  type SeriesGraphProxyEnv,
+} from './series-graph-proxy.ts';
 import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
 type Next = (err?: unknown) => void;
 
-export interface DevProxySecrets extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {}
+export interface DevProxySecrets extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv, SeriesGraphProxyEnv {}
 
 function requestHeaders(req: IncomingMessage): Headers {
   const headers = new Headers();
@@ -71,10 +77,11 @@ function makeMiddleware(env: DevProxySecrets) {
     const isHealth = url.pathname === '/api/health';
     const isTmdb = url.pathname.startsWith(TMDB_PREFIX);
     const isOmdb = url.pathname === OMDB_PATH;
+    const isSeriesGraph = url.pathname.startsWith(SERIES_GRAPH_PREFIX);
     const isImg = url.pathname.startsWith(IMAGE_PREFIX);
     const isModel = url.pathname.startsWith(MODEL_PREFIX);
 
-    if (!isHealth && !isTmdb && !isOmdb && !isImg && !isModel) {
+    if (!isHealth && !isTmdb && !isOmdb && !isSeriesGraph && !isImg && !isModel) {
       next();
       return;
     }
@@ -104,6 +111,7 @@ function makeMiddleware(env: DevProxySecrets) {
                   ok: true,
                   tmdbConfigured: Boolean(tmdbAuth.token || tmdbAuth.apiKey),
                   omdbConfigured: Boolean(resolveOmdbKey(env)),
+                  seriesGraphConfigured: Boolean(resolveSeriesGraphKey(env)),
                 }),
             { status: 200, headers }
           );
@@ -112,6 +120,8 @@ function makeMiddleware(env: DevProxySecrets) {
         response = await handleTmdbProxy(request, url, env);
       } else if (isOmdb) {
         response = await handleOmdbProxy(request, url, env);
+      } else if (isSeriesGraph) {
+        response = await handleSeriesGraphProxy(request, url, env);
       } else if (isImg) {
         response = await handleImageProxy(request, url, env);
       } else {

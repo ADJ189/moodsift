@@ -10,7 +10,7 @@ const OMDB_ORIGIN = 'https://www.omdbapi.com/';
 const REQUEST_TIMEOUT_MS = 3_500;
 const MAX_OMDB_BYTES = 64 * 1024;
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
+export async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body?.cancel().catch(() => {});

@@ -6,22 +6,30 @@
 //   1. /api/health        -> JSON status (never exposes secrets)
 //   2. /api/tmdb/*        -> allowlisted TMDB v3 relay (worker/tmdb-proxy.ts)
 //   3. /api/omdb          -> optional OMDb relay (worker/omdb-proxy.ts)
-//   4. /api/img/*         -> allowlisted TMDB image relay (worker/image-proxy.ts)
-//   5. /models/*          -> pinned Hugging Face model relay (worker/model-proxy.ts)
-//   6. /wasm/*.wasm       -> self-hosted WASM with strict MIME & immutable cache
-//   7. /*                 -> static assets via env.ASSETS with COOP/COEP + CSP
+//   4. /api/series-graph/* -> optional Series/Films Graph relay (worker/series-graph-proxy.ts)
+//   5. /api/img/*         -> allowlisted TMDB image relay (worker/image-proxy.ts)
+//   6. /models/*          -> pinned Hugging Face model relay (worker/model-proxy.ts)
+//   7. /wasm/*.wasm       -> self-hosted WASM with strict MIME & immutable cache
+//   8. /*                 -> static assets via env.ASSETS with COOP/COEP + CSP
 //
-// Secrets (`TMDB_TOKEN` or `TMDB_KEY`, optional `OMDB_KEY`) live in Cloudflare
-// Worker Secrets — never baked into the client bundle.
+// Secrets (`TMDB_TOKEN` or `TMDB_KEY`, optional `OMDB_KEY`, optional
+// `SERIES_GRAPH_KEY`) live in Cloudflare Worker Secrets — never baked into the
+// client bundle.
 
 import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
 import { checkRateLimit, RELAY_LIMITS } from './rate-limit.ts';
+import {
+  handleSeriesGraphProxy,
+  resolveSeriesGraphKey,
+  SERIES_GRAPH_PREFIX,
+  type SeriesGraphProxyEnv,
+} from './series-graph-proxy.ts';
 import { handleTmdbProxy, resolveTmdbAuth, TMDB_PREFIX, type TmdbProxyEnv } from './tmdb-proxy.ts';
 
-export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv {
+export interface Env extends CorsEnv, TmdbProxyEnv, OmdbProxyEnv, SeriesGraphProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
@@ -107,6 +115,7 @@ function handleHealth(request: Request, env: Env): Response {
     ok: true,
     tmdbConfigured: Boolean(tmdbAuth.token || tmdbAuth.apiKey),
     omdbConfigured: Boolean(resolveOmdbKey(env)),
+    seriesGraphConfigured: Boolean(resolveSeriesGraphKey(env)),
   });
   return new Response(body, { status: 200, headers });
 }
@@ -144,6 +153,12 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
     const limited = enforceRateLimit(request, env, RELAY_LIMITS.omdb);
     if (limited) return limited;
     return handleOmdbProxy(request, url, env);
+  }
+
+  if (url.pathname.startsWith(SERIES_GRAPH_PREFIX)) {
+    const limited = enforceRateLimit(request, env, RELAY_LIMITS.seriesGraph);
+    if (limited) return limited;
+    return handleSeriesGraphProxy(request, url, env);
   }
 
   if (url.pathname.startsWith(IMAGE_PREFIX)) {

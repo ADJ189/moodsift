@@ -26,6 +26,9 @@ const buckets = new Map<string, Bucket>();
 export const RELAY_LIMITS = {
   tmdb: { name: 'tmdb', capacity: 90, refillPerSec: 1.5 },
   omdb: { name: 'omdb', capacity: 45, refillPerSec: 0.75 },
+  // Per-isolate limiter only; edge cache (s-maxage=21600) + client inflight dedup
+  // guard Series Graph's shared 5 req/s account/IP cap across isolates.
+  seriesGraph: { name: 'series-graph', capacity: 15, refillPerSec: 1.5 },
   img: { name: 'img', capacity: 160, refillPerSec: 4 },
   model: { name: 'model', capacity: 30, refillPerSec: 0.5 },
 } as const satisfies Record<string, RateLimitRule>;
