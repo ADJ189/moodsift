@@ -74,8 +74,10 @@
       const section = uiState.settingsInitial;
       return section && section !== 'appearance' ? { name: 'settings', section } : { name: 'settings' };
     }
-    if (screen === 'episodes' && appState.activeEpisodesId) {
-      return { name: 'episodes', id: appState.activeEpisodesId };
+    if (screen === 'episodes') {
+      return appState.activeEpisodesId
+        ? { name: 'episodes', id: appState.activeEpisodesId }
+        : { name: 'landing' };
     }
     if (screen === 'search') {
       const target = appState.activeSearchTarget;
