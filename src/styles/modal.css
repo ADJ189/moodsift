@@ -85,6 +85,7 @@
   background-color: var(--surface-hover);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .modal-hero .poster-frame {
@@ -93,7 +94,48 @@
 }
 
 .modal-hero .poster-img {
-  object-position: center 20%;
+  object-position: center 30%;
+}
+
+.modal-hero-poster-fallback::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  z-index: 0;
+  background-image: var(--modal-hero-bg, none);
+  background-size: cover;
+  background-position: center;
+  filter: blur(16px);
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+:root[data-transparency='reduced'] .modal-hero-poster-fallback::before {
+  filter: none;
+  opacity: 0.16;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .modal-hero-poster-fallback::before {
+    filter: none;
+    opacity: 0.16;
+  }
+}
+
+.modal-hero-poster-fallback .poster-frame {
+  z-index: 1;
+  padding: 10px;
+}
+
+.modal-hero-poster-fallback .poster-img {
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: contain;
+  object-position: center;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
 }
 
 .modal-body {

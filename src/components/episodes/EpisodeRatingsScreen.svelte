@@ -21,7 +21,7 @@
     type HeatmapOrientation,
     type TrajectorySummary,
   } from '../../lib/series-trajectory';
-  import { getTitleDetails, getTvSeriesMeta, posterUrl, type TvSeriesMeta } from '../../lib/tmdb';
+  import { backdropUrl, getTitleDetails, getTvSeriesMeta, posterUrl, type TvSeriesMeta } from '../../lib/tmdb';
   import type { CatalogItem } from '../../lib/types';
   import { appState } from '../../state/app.svelte';
   import CommentThread from '../series/CommentThread.svelte';
@@ -144,6 +144,7 @@
   const hasPeaks = $derived(
     Boolean(summary && (summary.weakestEpisode || summary.bestSeason || summary.dipSeason || summary.finaleDelta !== null)),
   );
+  const heroBackdrop = $derived(titleItem ? backdropUrl(titleItem.backdropPath) : null);
 
   const deltaMeta = $derived.by(() => {
     const fromEp = summary?.finaleDeltaFrom;
@@ -173,39 +174,44 @@
       </button>
     </div>
   {:else}
-    <header class="ep-header">
-      {#if titleItem?.posterPath}
-        <div class="ep-header-poster">
-          <PosterImage src={posterUrl(titleItem.posterPath, 'md')} alt="" fallbackText={titleItem.title} />
-        </div>
-      {/if}
-      <div class="ep-header-body">
-        <h1>{titleItem?.title ?? 'Series episode ratings'}</h1>
-        <p class="ep-header-meta">
-          {[yearSpan, `${summary.seasons.length} ${summary.seasons.length === 1 ? 'season' : 'seasons'}`]
-            .filter(Boolean)
-            .join(' / ')}
-        </p>
+    <header
+      class={['ep-header', heroBackdrop && 'ep-header-has-backdrop']}
+      style={heroBackdrop ? `--ep-hero-bg: url('${heroBackdrop}')` : undefined}
+    >
+      <div class="ep-header-inner">
+        {#if titleItem?.posterPath}
+          <div class="ep-header-poster">
+            <PosterImage src={posterUrl(titleItem.posterPath, 'md')} alt="" fallbackText={titleItem.title} eager={true} />
+          </div>
+        {/if}
+        <div class="ep-header-body">
+          <h1>{titleItem?.title ?? 'Series episode ratings'}</h1>
+          <p class="ep-header-meta">
+            {[yearSpan, `${summary.seasons.length} ${summary.seasons.length === 1 ? 'season' : 'seasons'}`]
+              .filter(Boolean)
+              .join(' / ')}
+          </p>
 
-        <div class="ep-header-rating">
-          <SeriesAttribution kind="series" url={showData?.url ?? null} />
-          {#if showData?.rating !== null && showData?.rating !== undefined && showData.votes > 0}
-            <span class="ep-header-score">
-              <strong>{showData.rating.toFixed(1)}/10</strong>
-              <span>({showData.votes.toLocaleString()} community votes)</span>
-            </span>
+          <div class="ep-header-rating">
+            <SeriesAttribution kind="series" url={showData?.url ?? null} />
+            {#if showData?.rating !== null && showData?.rating !== undefined && showData.votes > 0}
+              <span class="ep-header-score">
+                <strong>{showData.rating.toFixed(1)}/10</strong>
+                <span>({showData.votes.toLocaleString()} community votes)</span>
+              </span>
+            {/if}
+          </div>
+
+          {#if summary.verdict}
+            <p class="ep-header-verdict">{summary.verdict}</p>
+          {/if}
+
+          {#if countMismatch}
+            <p class="ep-section-note">
+              Episode numbering follows TMDB; cour-split anime or regional releases may differ from TMDB totals.
+            </p>
           {/if}
         </div>
-
-        {#if summary.verdict}
-          <p class="ep-header-verdict">{summary.verdict}</p>
-        {/if}
-
-        {#if countMismatch}
-          <p class="ep-section-note">
-            Episode numbering follows TMDB; cour-split anime or regional releases may differ from TMDB totals.
-          </p>
-        {/if}
       </div>
     </header>
 
