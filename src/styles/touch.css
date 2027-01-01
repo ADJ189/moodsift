@@ -36,6 +36,9 @@
   .sfb-sort,
   .sfb-seg,
   .sfb-genre-chip,
+  .sg-open-episodes-btn,
+  .search-card-rating,
+  .search-detail-actions .watchlist-btn,
   .ep-graph-seg-btn,
   .ep-more-btn,
   .ssf-token,
@@ -83,7 +86,8 @@
     min-height: var(--hit);
   }
 
-  .star {
+  .star,
+  .search-card-rating .star {
     min-height: var(--hit);
   }
 

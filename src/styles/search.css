@@ -16,8 +16,11 @@
   font-family: var(--font-body);
 }
 
-.search-input::-webkit-search-cancel-button {
-  cursor: pointer;
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 
 /* ── Streaming availability ───────────────────────────────────────── */
@@ -398,20 +401,73 @@
 .search-detail-hero {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
-  gap: 20px;
+  gap: 22px;
   align-items: start;
+}
+
+.search-detail-poster {
+  width: 180px;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  flex: none;
+}
+
+.search-detail-poster .poster-img {
+  object-position: center top;
 }
 
 .search-detail-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
   margin: 12px 0;
+}
+
+/* Keep WatchedButton and WatchlistButton inline inside Search detail view
+   instead of inheriting overlay card positioning from results.css. */
+.search-detail-actions .watchlist-btn {
+  position: static;
+  top: auto;
+  right: auto;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.search-detail-actions .watchlist-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  transform: none;
+}
+
+.search-detail-actions .watchlist-btn.active {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .search-detail-actions .watchlist-btn.active {
+    background: color-mix(in srgb, var(--amber) 14%, var(--surface));
+    border-color: color-mix(in srgb, var(--amber) 50%, var(--border));
+  }
 }
 
 @media (max-width: 860px) {
   .search-detail-hero {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-detail-poster {
+    width: min(180px, 52vw);
+    margin-inline: auto;
   }
 }
 
@@ -503,6 +559,8 @@
   background: transparent;
   border: 0;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   font: inherit;
   font-size: 1rem;
   color: var(--text-primary);
@@ -868,13 +926,75 @@
   align-items: center;
 }
 
+.search-tile-rate .star-row-sm {
+  margin-top: 0;
+  padding-top: 6px;
+  width: 100%;
+}
+
 .search-card-rating {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  min-height: 40px;
+  padding: 0 12px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--bg-0) 78%, transparent);
+  background: var(--surface);
   border: 1px solid var(--border);
+  transition: border-color var(--dur-fast) var(--ease-smooth), background-color var(--dur-fast) var(--ease-smooth);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .search-card-rating {
+    background: color-mix(in srgb, var(--surface) 88%, var(--bg-0));
+  }
+
+  .search-card-rating:has(.star.filled, .star.half-filled) {
+    background: color-mix(in srgb, var(--amber) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+  }
+}
+
+/* Override results.css .star-row-sm dashed card divider inside the Search pill. */
+.search-card-rating .star-row-sm {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.search-card-rating .star {
+  flex: 0 0 auto;
+  min-width: 26px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 1rem;
+}
+
+.search-card-rating .star-glyph {
+  display: block;
+  transform: translateY(-0.5px);
+}
+
+.search-card-rating .star-clear-btn {
+  min-height: 26px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  line-height: 1;
+}
+
+@media (forced-colors: active) {
+  .search-card-rating,
+  .search-detail-actions .watchlist-btn {
+    border: 1.5px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
 }
 
 @media (max-width: 640px) {
