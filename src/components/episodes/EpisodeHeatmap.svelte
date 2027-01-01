@@ -100,7 +100,7 @@
   );
 
   const grid = $derived(
-    isSingleSeasonStrip
+    isSingleSeasonStrip || viewMode !== 'matrix'
       ? { columnHeaders: [], rowHeaders: [], cells: [] }
       : buildHeatmapGrid(gridSummary, orientation, selectedSeason),
   );
@@ -488,12 +488,15 @@
     const trigger = ev.currentTarget as HTMLElement | null;
     const hadFocus = typeof document !== 'undefined' && document.activeElement === trigger;
     const prevCount = displayedSeasons.length;
-    const prevTableBtns =
-      viewMode === 'table' ? (gridEl?.querySelectorAll('button.ep-table-open').length ?? 0) : 0;
     const maxEp = Math.max(1, summary.maxEpisodeNumber);
     const step = Math.max(1, Math.min(10, Math.floor(MAX_INITIAL_CELLS / maxEp)));
+    const isFinalExpand = prevCount + step >= allActiveSeasons.length;
+    const prevTableBtns =
+      hadFocus && isFinalExpand && viewMode === 'table'
+        ? (gridEl?.querySelectorAll('button.ep-table-open').length ?? 0)
+        : 0;
     loadedSeasonChunks += step;
-    if (hadFocus && prevCount + step >= allActiveSeasons.length) {
+    if (hadFocus && isFinalExpand) {
       queueMicrotask(() => {
         const nextBtn =
           viewMode === 'matrix'

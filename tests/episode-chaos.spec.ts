@@ -270,8 +270,11 @@ test('dense flat trend dot click selects its own season and Table view preserves
   await page.goto('/title/tv/902/episodes');
   await page.getByRole('button', { name: 'All seasons' }).click();
   await page.getByRole('button', { name: 'Table view' }).click();
-  const moreBtn = page.getByRole('button', { name: /Show more seasons/i });
+  // Verify accessible name once up front, then iterate via CSS locator so Firefox
+  // doesn't re-scan thousands of table rows for accessible names on every click.
+  const moreBtn = page.locator('button.ep-more-btn');
   await expect(moreBtn).toBeVisible();
+  await expect(moreBtn).toHaveAccessibleName(/Show more seasons/i);
   let safety = 0;
   while ((await moreBtn.isVisible()) && safety++ < 15) {
     await moreBtn.focus();
