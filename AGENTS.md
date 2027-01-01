@@ -172,6 +172,8 @@ src/
     search-highlight.ts, mood-spaces.ts, up-next.ts, adaptive-theme.ts, card-format.ts
     # Appearance & Settings
     appearance.ts               9 palettes, defaults ('graphite'), undo/redo, looks, export/import
+    episode-graph-style.ts      Season trend graph style ('smooth'|'range'|'line', independent key)
+    series-trend-math.ts        Pure trend layout, Fritsch-Carlson spline, linear path, axis domain, label thinning
     fonts.ts                    9 self-hosted SIL OFL 1.1 Fontsource pairings (Space Grotesk + Geist + Geist Mono + Instrument Serif italic)
     settings-schema.ts          8-section declarative schema (defaultValue: 'graphite')
     settings-summary.ts         live summary strings per section
@@ -236,6 +238,7 @@ no cookies, no accounts. Flag any new outbound request or storage key and update
 | `cinematch-telemetry:v1` | Anonymous crash-only Sentry opt-out preference |
 | `cinematch-region` | Streaming region override (via `storage.ts`) |
 | `cinematch-heatmap-theme:v1` | Episode-ratings heatmap colour theme (`classic` default, 8 themes, via `storage.ts`) |
+| `cinematch-episode-graph:v1` | Episode season trend graph style (`smooth` default, `range`/`line`, via `storage.ts`, independent of appearance resets) |
 
 ## On-device AI invariants
 

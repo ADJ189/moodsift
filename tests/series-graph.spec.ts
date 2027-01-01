@@ -227,7 +227,7 @@ test('TV episode-ratings page: column default, invert toggle, spoiler reveal, ke
   await expect(classicRadio).toBeFocused();
   await expect(page.locator('.ep-screen')).toHaveAttribute('data-heatmap-theme', 'classic');
 
-  // Creative curved Season Trend chart (SVG path + spread whiskers + dashed mean)
+  // Season Trend chart: smooth default + range + straight line switcher (zero <polyline>)
   await expect(page.locator('svg.ep-trend-svg path.ep-trend-line')).toBeVisible();
   await expect(page.locator('svg.ep-trend-svg line.ep-trend-mean')).toHaveCount(1);
   const meanDash = await page
@@ -235,6 +235,28 @@ test('TV episode-ratings page: column default, invert toggle, spoiler reveal, ke
     .evaluate((el) => getComputedStyle(el).strokeDasharray);
   expect(meanDash).not.toBe('none');
   await expect(page.locator('svg.ep-trend-svg polyline')).toHaveCount(0);
+
+  // Single tab stop roving tabindex on trend nodes
+  const trendTabStops = await page.locator('svg.ep-trend-svg g.ep-trend-node[tabindex="0"]').count();
+  expect(trendTabStops).toBe(1);
+  const axisFontPx = await page
+    .locator('svg.ep-trend-svg text.ep-trend-axis')
+    .first()
+    .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  expect(axisFontPx).toBeGreaterThanOrEqual(12);
+  expect(axisFontPx).toBeLessThanOrEqual(13.5);
+
+  // Switch between Smooth / Range / Line without losing focus or creating <polyline>
+  const rangeRadio = page.getByRole('radio', { name: 'Range', exact: true });
+  await rangeRadio.click();
+  await expect(rangeRadio).toBeFocused();
+  await expect(page.locator('.ep-trend-section')).toHaveAttribute('data-graph-style', 'range');
+  await expect(page.locator('svg.ep-trend-svg rect.ep-trend-range-bar').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Line', exact: true }).click();
+  await expect(page.locator('.ep-trend-section')).toHaveAttribute('data-graph-style', 'line');
+  await expect(page.locator('svg.ep-trend-svg polyline')).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Smooth', exact: true }).click();
+  await expect(page.locator('.ep-trend-section')).toHaveAttribute('data-graph-style', 'smooth');
 
   // Theme picker switches theme and persists across reload
   await page.getByRole('radio', { name: /Cinema/i }).click();
@@ -360,33 +382,56 @@ test('15-season x 23-episode heatmap fits desktop unboxed, scrolls cleanly at 32
   await page.goto('/title/tv/201/episodes');
   await expect(page.locator('table.ep-matrix thead th')).toHaveCount(16);
 
-  // Desktop: unboxed (no 70vh inner clip) and zero horizontal page overflow
+  // Desktop: Option C extra-large cells, centered matrix, hybrid unboxed at 23 rows (<= 25)
   const desktopCheck = await page.evaluate(() => {
     const scroll = document.querySelector('.ep-matrix-scroll') as HTMLElement | null;
     const cell = document.querySelector('button.ep-cell') as HTMLElement | null;
+    const num = document.querySelector('button.ep-cell .ep-cell-num') as HTMLElement | null;
     const imgs = [...document.querySelectorAll('.ep-top-media img')] as HTMLImageElement[];
+    const rect = cell?.getBoundingClientRect();
+    const fontSize = num ? Number.parseFloat(getComputedStyle(num).fontSize) : 0;
+    const axisFont = (() => {
+      const t = document.querySelector('svg.ep-trend-svg text.ep-trend-axis');
+      return t ? Number.parseFloat(getComputedStyle(t).fontSize) : 0;
+    })();
     return {
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       maxHeight: scroll ? getComputedStyle(scroll).maxHeight : '',
+      hybridBoxed: scroll?.dataset.hybridBoxed ?? '',
       cellTransition: cell ? getComputedStyle(cell).transitionDuration : '',
+      cellW: rect?.width ?? 0,
+      cellH: rect?.height ?? 0,
+      fontSize,
+      axisFont,
       brokenImgs: imgs.filter((im) => im.complete && im.naturalWidth === 0).length,
     };
   });
   expect(desktopCheck.overflow).toBe(false);
   expect(desktopCheck.maxHeight).toBe('none');
+  expect(desktopCheck.hybridBoxed).toBe('false');
   expect(desktopCheck.cellTransition).toBe('0s');
+  expect(desktopCheck.cellH).toBeGreaterThanOrEqual(50);
+  expect(desktopCheck.cellW).toBeGreaterThanOrEqual(60);
+  expect(desktopCheck.fontSize).toBeGreaterThanOrEqual(19);
+  expect(desktopCheck.fontSize).toBeLessThanOrEqual(23.5);
+  expect(desktopCheck.axisFont).toBeGreaterThanOrEqual(12);
   expect(desktopCheck.brokenImgs).toBe(0);
 
-  // Mobile 320px: cells stay >= 44px with horizontal grid scroll, zero page overflow
+  // Mobile 320px: Option C 56x50 cells, >= 17px numbers, horizontal grid scroll, zero page overflow
   await page.setViewportSize({ width: 320, height: 700 });
   const mobileCheck = await page.evaluate(() => {
     const cell = document.querySelector('button.ep-cell') as HTMLElement | null;
+    const num = document.querySelector('button.ep-cell .ep-cell-num') as HTMLElement | null;
     const rect = cell?.getBoundingClientRect();
     return {
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-      minDim: rect ? Math.min(rect.width, rect.height) : 0,
+      cellW: rect?.width ?? 0,
+      cellH: rect?.height ?? 0,
+      fontSize: num ? Number.parseFloat(getComputedStyle(num).fontSize) : 0,
     };
   });
   expect(mobileCheck.overflow).toBe(false);
-  expect(mobileCheck.minDim).toBeGreaterThanOrEqual(44);
+  expect(mobileCheck.cellW).toBeGreaterThanOrEqual(56);
+  expect(mobileCheck.cellH).toBeGreaterThanOrEqual(50);
+  expect(mobileCheck.fontSize).toBeGreaterThanOrEqual(17);
 });

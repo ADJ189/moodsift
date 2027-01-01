@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import {
+    getEpisodeGraphStyle,
+    setEpisodeGraphStyle,
+    subscribeEpisodeGraphStyle,
+    type EpisodeGraphStyle,
+  } from '../../lib/episode-graph-style';
   import { getHeatmapTheme, setHeatmapTheme, type HeatmapThemeId } from '../../lib/heatmap-theme';
   import {
     fetchSeriesComments,
@@ -10,6 +17,7 @@
   import type { NormalizedComment } from '../../lib/series-comments';
   import {
     analyzeSeriesTrajectory,
+    pickDefaultSeason,
     type HeatmapOrientation,
     type TrajectorySummary,
   } from '../../lib/series-trajectory';
@@ -35,14 +43,31 @@
 
   let orientation = $state<HeatmapOrientation>('seasons-columns');
   let heatmapTheme = $state<HeatmapThemeId>(getHeatmapTheme());
+  let graphStyle = $state<EpisodeGraphStyle>(getEpisodeGraphStyle());
   let selectedSeason = $state<number | null>(null);
   let activeEpisode = $state<SeriesGraphEpisode | null>(null);
   let activeOpener = $state<HTMLElement | undefined>(undefined);
   let specialsOpen = $state(false);
+  let unsubGraphStyle: () => void = () => {};
+
+  onMount(() => {
+    unsubGraphStyle = subscribeEpisodeGraphStyle((next) => {
+      graphStyle = next;
+    });
+  });
+
+  onDestroy(() => {
+    unsubGraphStyle();
+  });
 
   function handleChangeTheme(next: HeatmapThemeId) {
     heatmapTheme = next;
     setHeatmapTheme(next);
+  }
+
+  function handleChangeGraphStyle(next: EpisodeGraphStyle) {
+    graphStyle = next;
+    setEpisodeGraphStyle(next);
   }
 
   $effect(() => {
@@ -74,6 +99,7 @@
       showData = show;
       const analyzed = eps && eps.length > 0 ? analyzeSeriesTrajectory(eps) : null;
       summary = analyzed;
+      selectedSeason = analyzed?.shouldDefaultSingleSeason ? pickDefaultSeason(analyzed.seasons) : null;
       showComments = comments ?? [];
       loading = false;
     });
@@ -202,6 +228,8 @@
             seasons={summary.seasons}
             overallAverage={summary.overallAverage}
             {selectedSeason}
+            {graphStyle}
+            onChangeGraphStyle={handleChangeGraphStyle}
             onSelectSeason={(s) => (selectedSeason = s)}
           />
         {/if}

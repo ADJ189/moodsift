@@ -132,6 +132,22 @@ export const SETTINGS_SCHEMA: readonly SettingDescriptor[] = [
     'Glass (refraction on Chromium desktop, vibrancy on Safari/Firefox), calmer Translucent, or opaque Solid.'
   ),
   { id: 'appearance.adaptiveTint', section: 'appearance', label: 'Adaptive artwork theme', description: 'Subtly tint surfaces using WCAG-checked poster tones.', type: 'toggle', storageKey: 'cinematch-appearance:v1', prefKey: 'adaptiveTint', defaultValue: true, resetScope: 'appearance', keywords: ['artwork', 'dynamic', 'tint', 'poster'] },
+  {
+    id: 'appearance.episodeGraph',
+    section: 'appearance',
+    label: 'Episode season graph',
+    description: 'Visual style for the season trend graph on episode-ratings pages. Stored independently of appearance resets.',
+    type: 'segmented',
+    storageKey: 'cinematch-episode-graph:v1',
+    defaultValue: 'smooth',
+    resetScope: 'none',
+    options: opts(
+      ['smooth', 'Smooth curve', 'Monotone curve with spread whiskers'],
+      ['range', 'Season range', 'Weakest-to-strongest bar and average dot'],
+      ['line', 'Straight line', 'Direct segments with spread whiskers'],
+    ),
+    keywords: ['graph', 'chart', 'trend', 'season', 'curve', 'range', 'line', 'episode', 'heatmap'],
+  },
   appearanceChoice(
     'browsing.navLayout', 'browsing', 'Navigation layout', 'navLayout', 'topbar', 'browsing',
     opts(['topbar', 'Top bar', 'Clean centered bar (default)'], ['sidebar', 'Sidebar', 'Collapsible left rail'], ['dock', 'Compact dock', 'Floating pill dock']),
