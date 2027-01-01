@@ -470,10 +470,65 @@
     group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIdx]?.focus();
   }
 
-  function showMoreSeasons() {
+  let seasonMoreBtnEl = $state<HTMLButtonElement | null>(null);
+  let stripMoreBtnEl = $state<HTMLButtonElement | null>(null);
+
+  function focusAfterExpand(target: HTMLButtonElement | null) {
+    queueMicrotask(() => {
+      if (target) {
+        target.focus();
+        return;
+      }
+      const fallback = chipsEl?.querySelector<HTMLButtonElement>('.ep-chip.active');
+      fallback?.focus();
+    });
+  }
+
+  function showMoreSeasons(ev: MouseEvent) {
+    const trigger = ev.currentTarget as HTMLElement | null;
+    const hadFocus = typeof document !== 'undefined' && document.activeElement === trigger;
+    const prevCount = displayedSeasons.length;
+    const prevTableBtns =
+      viewMode === 'table' ? (gridEl?.querySelectorAll('button.ep-table-open').length ?? 0) : 0;
     const maxEp = Math.max(1, summary.maxEpisodeNumber);
     const step = Math.max(1, Math.min(10, Math.floor(MAX_INITIAL_CELLS / maxEp)));
     loadedSeasonChunks += step;
+    if (hadFocus && prevCount + step >= allActiveSeasons.length) {
+      queueMicrotask(() => {
+        const nextBtn =
+          viewMode === 'matrix'
+            ? tableEl?.querySelector<HTMLButtonElement>(`button.ep-cell[data-c="${prevCount}"]`)
+            : gridEl?.querySelectorAll<HTMLButtonElement>('button.ep-table-open')[prevTableBtns] ??
+              null;
+        focusAfterExpand(nextBtn ?? null);
+      });
+    } else if (hadFocus) {
+      queueMicrotask(() => seasonMoreBtnEl?.focus());
+    }
+  }
+
+  function showMoreStripEpisodes(ev: MouseEvent) {
+    const trigger = ev.currentTarget as HTMLElement | null;
+    const hadFocus = typeof document !== 'undefined' && document.activeElement === trigger;
+    const prevCount = displayedStripMax;
+    loadedStripCount += STRIP_CHUNK_EPISODES;
+    if (hadFocus && prevCount + STRIP_CHUNK_EPISODES >= stripMaxEp) {
+      queueMicrotask(() => {
+        const btns = gridEl?.querySelectorAll<HTMLButtonElement>('button.ep-strip-cell[data-idx]');
+        let target: HTMLButtonElement | null = null;
+        if (btns) {
+          for (const b of btns) {
+            if (Number(b.dataset.idx) >= prevCount) {
+              target = b;
+              break;
+            }
+          }
+        }
+        focusAfterExpand(target);
+      });
+    } else if (hadFocus) {
+      queueMicrotask(() => stripMoreBtnEl?.focus());
+    }
   }
 </script>
 
@@ -632,9 +687,10 @@
       {#if remainingStripCount > 0}
         <div class="ep-more-wrap">
           <button
+            bind:this={stripMoreBtnEl}
             type="button"
             class="btn btn-ghost ep-more-btn"
-            onclick={() => (loadedStripCount += STRIP_CHUNK_EPISODES)}
+            onclick={showMoreStripEpisodes}
           >
             Show more episodes ({remainingStripCount} remaining)
           </button>
@@ -745,6 +801,7 @@
       {#if remainingSeasonCount > 0}
         <div class="ep-more-wrap">
           <button
+            bind:this={seasonMoreBtnEl}
             type="button"
             class="btn btn-ghost ep-more-btn"
             onclick={showMoreSeasons}
@@ -755,7 +812,7 @@
       {/if}
     {/if}
   {:else}
-    <div class="ep-table-scroll">
+    <div class="ep-table-scroll" bind:this={gridEl}>
       <table class="ep-data-table">
         <thead>
           <tr>
@@ -791,5 +848,18 @@
         </tbody>
       </table>
     </div>
+
+    {#if remainingSeasonCount > 0}
+      <div class="ep-more-wrap">
+        <button
+          bind:this={seasonMoreBtnEl}
+          type="button"
+          class="btn btn-ghost ep-more-btn"
+          onclick={showMoreSeasons}
+        >
+          Show more seasons ({remainingSeasonCount} remaining)
+        </button>
+      </div>
+    {/if}
   {/if}
 </section>

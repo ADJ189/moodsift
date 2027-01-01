@@ -108,6 +108,33 @@
     el?.focus();
   }
 
+  function nearestNodeIndex(clientX: number): number {
+    if (!layout || !svgEl || layout.nodes.length === 0) return -1;
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0) return -1;
+    const svgX = ((clientX - rect.left) / rect.width) * layout.width;
+    let bestIdx = 0;
+    let bestDist = Math.abs(layout.nodes[0]!.x - svgX);
+    for (let i = 1; i < layout.nodes.length; i++) {
+      const dist = Math.abs(layout.nodes[i]!.x - svgX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  function handleNodeClick(ev: MouseEvent, fallbackIdx: number) {
+    if (!layout) return;
+    const resolvedIdx = ev.detail > 0 ? nearestNodeIndex(ev.clientX) : fallbackIdx;
+    const node = layout.nodes[resolvedIdx >= 0 ? resolvedIdx : fallbackIdx];
+    if (!node) return;
+    rovingIdx = resolvedIdx >= 0 ? resolvedIdx : fallbackIdx;
+    activeSeason = node.season;
+    onSelectSeason?.(node.season);
+  }
+
   function handleNodeKeydown(e: KeyboardEvent, idx: number, season: number) {
     if (!layout) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
@@ -147,6 +174,22 @@
   const barWidth = $derived(
     layout ? Math.max(4, Math.min(18, Math.floor(layout.colWidth * 0.42))) : 8,
   );
+
+  /** Non-overlapping hit strip bounds between adjacent node midpoints so dense
+   * flat trends always select the dot directly under the pointer. */
+  const hitStrips = $derived.by(() => {
+    if (!layout) return [] as { x: number; width: number }[];
+    const nodes = layout.nodes;
+    return nodes.map((node, idx) => {
+      const prev = nodes[idx - 1];
+      const next = nodes[idx + 1];
+      const leftEdge = prev ? (prev.x + node.x) / 2 : Math.max(layout.padLeft, node.x - layout.colWidth / 2);
+      const rightEdge = next
+        ? (node.x + next.x) / 2
+        : Math.min(layout.width - layout.padRight, node.x + layout.colWidth / 2);
+      return { x: leftEdge, width: Math.max(1, rightEdge - leftEdge) };
+    });
+  });
 </script>
 
 {#if layout}
@@ -285,10 +328,17 @@
                   rovingIdx = idx;
                 }}
                 onblur={() => (activeSeason = null)}
-                onclick={() => onSelectSeason?.(node.season)}
+                onclick={(ev) => handleNodeClick(ev, idx)}
                 onkeydown={(ev) => handleNodeKeydown(ev, idx, node.season)}
               >
-                <circle cx={node.x} cy={node.y} r="22" fill="transparent" class="ep-trend-hit" />
+                <rect
+                  x={hitStrips[idx]?.x ?? node.x}
+                  y={layout.padTop}
+                  width={hitStrips[idx]?.width ?? 1}
+                  height={Math.max(1, layout.baselineY - layout.padTop)}
+                  fill="transparent"
+                  class="ep-trend-hit"
+                />
                 <circle
                   cx={node.x}
                   cy={node.y}

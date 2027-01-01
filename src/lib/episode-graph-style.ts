@@ -102,12 +102,13 @@ export function __resetEpisodeGraphStyleForTests(): void {
   listeners.clear();
 }
 
-// Adopt changes made in another tab immediately.
+// Adopt changes (and localStorage.clear() null-key events) made in another tab immediately.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (e) => {
-    if ((e as { key?: string | null }).key !== EPISODE_GRAPH_KEY) return;
+    const key = (e as { key?: string | null }).key;
+    if (key !== EPISODE_GRAPH_KEY && key !== null) return;
     const next = readStored();
-    if (next === getEpisodeGraphStyle()) return;
+    if (current !== null && next === current) return;
     current = next;
     notify(next);
   });

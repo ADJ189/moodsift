@@ -1324,7 +1324,7 @@ button.ep-cell:focus-visible {
 
 .ep-trend-range-bar {
   fill: var(--text-secondary);
-  opacity: 0.42;
+  opacity: 0.78;
   stroke: var(--text-secondary);
   stroke-width: 1;
 }
