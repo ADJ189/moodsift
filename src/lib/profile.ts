@@ -35,6 +35,8 @@ const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
 const KEY_MEMORY = 'cinematch.taste-memory:v1';
 const MAX_HISTORY = 1000; // oldest entries drop off past this — plenty for scoring, bounded for storage
 const MAX_WATCHED = 1500;
+const MAX_WATCHLIST = 1500;
+const MAX_PROFILE_ID_CHARS = 64;
 const MAX_OVERVIEW_CHARS = 600;
 const MAX_KEYWORDS = 12;
 const MAX_PEOPLE_IDS = 8;
@@ -246,7 +248,7 @@ const filterAllowed = (v: unknown, allowed: Set<string>): string[] =>
 function sanitizeBaseEntry(raw: Record<string, unknown>) {
   const id = num(raw.id, -1);
   const tmdbType: 'movie' | 'tv' | null = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
+  if (!Number.isSafeInteger(id) || id <= 0 || !tmdbType) return null;
   return {
     id,
     tmdbType,
@@ -308,7 +310,7 @@ function sanitizeWatchlistEntry(raw: unknown): WatchlistEntry | null {
   if (!isObj(raw)) return null;
   const id = num(raw.id, -1);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (id < 0 || !tmdbType) return null;
+  if (!Number.isSafeInteger(id) || id <= 0 || !tmdbType) return null;
   return {
     id,
     tmdbType,
@@ -347,14 +349,16 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     : [];
   return {
     version: 1,
-    id: str(raw.id) || base.id,
+    id: str(raw.id).trim().slice(0, MAX_PROFILE_ID_CHARS) || base.id,
     displayName: str(raw.displayName).trim().slice(0, 40) || base.displayName,
     avatarColor: /^#[0-9a-fA-F]{6}$/.test(str(raw.avatarColor)) ? str(raw.avatarColor) : base.avatarColor,
     avatarEmoji: emoji,
     createdAt: num(raw.createdAt, base.createdAt),
     lastVisitAt: num(raw.lastVisitAt, base.lastVisitAt),
     history: dedupe(history).slice(-MAX_HISTORY),
-    watchlist: dedupe(watchlist),
+    watchlist: dedupe(watchlist)
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .slice(0, MAX_WATCHLIST),
     ...(watched.length > 0 ? { watched: dedupe(watched).slice(-MAX_WATCHED) } : {}),
     ...(dismissedKeys.length > 0 ? { dismissedKeys } : {}),
   };
@@ -892,6 +896,7 @@ export function toggleWatchlist(item: CatalogItem): boolean {
       posterPath: item.posterPath,
       addedAt: Date.now(),
     });
+    if (p.watchlist.length > MAX_WATCHLIST) p.watchlist = p.watchlist.slice(0, MAX_WATCHLIST);
   }
   writeProfile(p);
   return !already;
@@ -1089,7 +1094,9 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
     }
     const have = new Set(cur.watchlist.map((w) => keyOf(w)));
     cur.history = capHistory([...byKey.values()]);
-    cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))];
+    cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))]
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .slice(0, MAX_WATCHLIST);
     const haveWatched = new Set((cur.watched ?? []).map((w) => keyOf(w)));
     const incomingWatched = (incoming.watched ?? []).filter((w) => !haveWatched.has(keyOf(w)));
     if (incomingWatched.length > 0) {

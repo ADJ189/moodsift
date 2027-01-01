@@ -33,6 +33,8 @@
     "test:rust": "node scripts/build-wasm.mjs --test",
     "ai:manifest": "node scripts/generate-ai-manifest.mjs",
     "ai:manifest:check": "node scripts/generate-ai-manifest.mjs --check",
+    "ai:runtime:manifest": "node scripts/generate-ai-runtime-manifest.mjs",
+    "ai:runtime:check": "node scripts/generate-ai-runtime-manifest.mjs --check",
     "ai:eval": "node scripts/eval-ai-models.mjs --mode=dry-run",
     "taste:eval": "node scripts/taste-eval.mjs --mode=personas"
   },

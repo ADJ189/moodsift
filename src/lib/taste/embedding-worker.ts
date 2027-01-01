@@ -11,21 +11,20 @@
 //   - Strictly checks `event.origin` (DedicatedWorkerGlobalScope rule)
 
 import manifest from '../../data/ai-manifest.json' with { type: 'json' };
+import runtimeManifest from '../../data/ai-runtime-manifest.json' with { type: 'json' };
 import {
   cacheStore,
   createIntegrityTracker,
   manifestFor,
   type ManifestFileShape,
 } from '../ai-integrity.ts';
+import {
+  importVerifiedRuntime,
+  resolveVerifiedWasmUrls,
+  type RuntimeManifestShape,
+} from '../ai-runtime-integrity.ts';
 import { resolveBrowserProfile } from '../browser-profile.ts';
 import { EMBEDDING_MODEL } from './embeddings.ts';
-
-const TRANSFORMERS_VERSION = '4.4.0';
-const JS_CDN_SOURCES = [
-  `https://esm.sh/@huggingface/transformers@${TRANSFORMERS_VERSION}`,
-  `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TRANSFORMERS_VERSION}/+esm`,
-  `https://unpkg.com/@huggingface/transformers@${TRANSFORMERS_VERSION}?module`,
-];
 
 const MAX_BATCH_TEXTS = 64;
 const MAX_TEXT_CHARS = 600;
@@ -65,6 +64,7 @@ interface RuntimeEnv {
     onnx?: {
       wasm?: {
         numThreads?: number;
+        wasmPaths?: { mjs?: string; wasm?: string };
       };
     };
   };
@@ -118,14 +118,13 @@ function l2Normalize(vec: Float32Array): Float32Array {
 }
 
 async function importRuntime(): Promise<RuntimeModule> {
-  for (const src of JS_CDN_SOURCES) {
-    try {
-      const mod: unknown = await import(/* @vite-ignore */ src);
-      if (isRuntimeModule(mod)) return mod;
-    } catch {
-      // Try next pinned CDN mirror
-    }
-  }
+  const loaded = await importVerifiedRuntime(runtimeManifest as RuntimeManifestShape, {
+    fetchImpl: (input, init) => fetch(input, init),
+    createObjectUrl: (blob) => URL.createObjectURL(blob),
+    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+    importModule: (blobUrl) => import(/* @vite-ignore */ blobUrl),
+  });
+  if (loaded.ok && isRuntimeModule(loaded.mod)) return loaded.mod;
   throw new Error('runtime-import-failed');
 }
 
@@ -197,6 +196,25 @@ async function getExtractor(
         mod.env.backends.onnx.wasm.numThreads = crossOriginIsolated
           ? Math.min(profile.compute.wasmMaxThreads, hwThreads)
           : 1;
+        const paths = mod.env.backends.onnx.wasm.wasmPaths;
+        if (paths && typeof paths.mjs === 'string' && typeof paths.wasm === 'string') {
+          const verified = await resolveVerifiedWasmUrls(
+            { mjs: paths.mjs, wasm: paths.wasm },
+            runtimeManifest as RuntimeManifestShape,
+            {
+              fetchImpl: (input, init) => fetch(input, init),
+              createObjectUrl: (blob) => URL.createObjectURL(blob),
+              revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+            }
+          );
+          if (verified.matched) {
+            if (!verified.ok) {
+              return { ok: false, error: 'integrity-failed', backend: null, shaderF16: false };
+            }
+            paths.mjs = verified.mjsUrl;
+            paths.wasm = verified.wasmUrl;
+          }
+        }
       }
 
       // WebGPU-first probe with automatic WASM fallback (never overrides wasmPaths).

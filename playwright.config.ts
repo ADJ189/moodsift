@@ -73,12 +73,13 @@ export default defineConfig({
     },
     {
       // A second build with *no* TMDB credential, for the "no key → no request,
-      // static sample visual" case. The empty vars win over any local .env.
+      // static sample visual" case. Uses the same wrapper script as CI so
+      // VITE_TMDB_DISABLED / VITE_OMDB_DISABLED stay identical across local & CI.
       command: SKIP_BUILD
         ? `node node_modules/vite/bin/vite.js preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`
-        : `node node_modules/vite/bin/vite.js build --outDir dist-e2e-nokey --emptyOutDir && node node_modules/vite/bin/vite.js preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`,
+        : `node scripts/build-e2e-nokey.mjs && node node_modules/vite/bin/vite.js preview --outDir dist-e2e-nokey --port ${NOKEY_PORT} --strictPort --bypass-lock`,
       url: `http://localhost:${NOKEY_PORT}`,
-      env: { VITE_TMDB_KEY: '', VITE_TMDB_TOKEN: '', VITE_SENTRY_DSN: '' },
+      env: { VITE_TMDB_DISABLED: 'true', VITE_OMDB_DISABLED: 'true', VITE_TMDB_KEY: '', VITE_TMDB_TOKEN: '', VITE_SENTRY_DSN: '' },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
