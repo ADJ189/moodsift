@@ -569,7 +569,9 @@
         <article class="search-detail-view">
           <button type="button" class="btn-text" onclick={clearDetail}>← Back to results</button>
           <div class="search-detail-hero">
-            <PosterImage src={posterUrl(detailTitle.posterPath, 'lg')} alt="" fallbackText={detailTitle.title} />
+            <div class="search-detail-poster">
+              <PosterImage src={posterUrl(detailTitle.posterPath, 'lg')} alt="" fallbackText={detailTitle.title} />
+            </div>
             <div>
               <h2>{detailTitle.title}</h2>
               <p class="search-hero-meta">

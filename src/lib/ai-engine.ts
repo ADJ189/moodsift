@@ -47,6 +47,7 @@ import {
   type FailureStage,
 } from './ai-diagnostics.ts';
 import { cacheStore, createIntegrityTracker, manifestFor, sanitizeUrl, type FetchFn, type IntegrityReport, type ManifestFileShape } from './ai-integrity.ts';
+import { resolveVerifiedWasmUrls, type RuntimeManifestShape } from './ai-runtime-integrity.ts';
 
 export type Stage = 'detecting' | 'runtime' | 'downloading' | 'integrity' | 'initializing' | 'verifying' | 'quality';
 
@@ -114,6 +115,11 @@ export interface EngineDeps {
   baseFetch: FetchFn;
   cacheStorage: CacheStorageLike | undefined;
   manifest: ManifestFileShape;
+  /** Optional runtime/WASM integrity manifest used to SHA-256 verify pinned
+   * ONNX Runtime Web assets before ORT initializes them. */
+  runtimeManifest?: RuntimeManifestShape;
+  createObjectUrl?: (blob: Blob) => string;
+  revokeObjectUrl?: (url: string) => void;
   /** Same-origin base for Transformers.js model files, e.g.
    * `https://moodsift.example/models/`. Every config/tokenizer/weight request
    * is built from this host and `remotePathTemplate`, and integrity tracking
@@ -180,6 +186,13 @@ export function createEngine(deps: EngineDeps) {
   let draining = false;
   let activeDrain: Promise<void> | null = null;
   let wedged = false;
+  let releaseWasmUrls: (() => void) | null = null;
+
+  const releaseActiveWasmUrls = (): void => {
+    const fn = releaseWasmUrls;
+    releaseWasmUrls = null;
+    fn?.();
+  };
 
   const stage = (s: Stage, c?: Candidate) => deps.post({ type: 'stage', stage: s, model: c?.label, approxMb: c?.approxMb });
 
@@ -198,9 +211,53 @@ export function createEngine(deps: EngineDeps) {
    * generic "NetworkError" a blocked asset produces deep inside ONNX Runtime
    * otherwise cannot be told apart from a model-download failure. Records
    * unreachable hosts and continues loading even if every probe fails. */
-  async function ensureWasmHost(env: any, attempts: AttemptRecord[]): Promise<void> {
+  async function ensureWasmHost(env: any, attempts: AttemptRecord[]): Promise<boolean> {
     const paths = env?.backends?.onnx?.wasm?.wasmPaths;
-    if (!paths || typeof paths !== 'object' || typeof paths.mjs !== 'string' || typeof paths.wasm !== 'string') return;
+    if (!paths || typeof paths !== 'object' || typeof paths.mjs !== 'string' || typeof paths.wasm !== 'string') return true;
+    if (!deps.runtimeManifest || !deps.createObjectUrl || !deps.revokeObjectUrl) {
+      attempts.push({
+        key: 'runtime',
+        label: 'ONNX WASM runtime',
+        ok: false,
+        stage: 'integrity',
+        kind: 'integrity',
+        url: sanitizeUrl(paths.wasm),
+        host: hostOf(paths.wasm),
+        message: 'ONNX WASM verification dependencies are unavailable.',
+      });
+      return false;
+    }
+    const verified = await resolveVerifiedWasmUrls(
+      { mjs: paths.mjs, wasm: paths.wasm },
+      deps.runtimeManifest,
+      {
+        fetchImpl: deps.baseFetch,
+        createObjectUrl: deps.createObjectUrl,
+        revokeObjectUrl: deps.revokeObjectUrl,
+      },
+    );
+    if (verified.matched) {
+      if (verified.ok) {
+        releaseActiveWasmUrls();
+        releaseWasmUrls = verified.release;
+        paths.mjs = verified.mjsUrl;
+        paths.wasm = verified.wasmUrl;
+        return true;
+      }
+      for (const f of verified.failures) {
+        attempts.push({
+          key: 'runtime',
+          label: 'ONNX WASM runtime',
+          ok: false,
+          stage: 'integrity',
+          kind: /sha-256|size|not pinned/i.test(f.message) ? 'integrity' : deps.isOffline() ? 'offline' : 'wasm',
+          url: sanitizeUrl(f.url),
+          host: hostOf(f.url),
+          message: cleanMessage(f.message),
+        });
+      }
+      return false;
+    }
     const m = /^(https:\/\/)cdn\.jsdelivr\.net(\/npm\/onnxruntime-web@[^/]+\/dist\/)(.+)$/.exec(paths.wasm);
     const hosts: { host: string; mjs: string; wasm: string }[] = [{ host: new URL(paths.wasm).host, mjs: paths.mjs, wasm: paths.wasm }];
     if (m) {
@@ -218,7 +275,7 @@ export function createEngine(deps: EngineDeps) {
           paths.mjs = h.mjs;
           paths.wasm = h.wasm;
         }
-        return;
+        return true;
       }
       attempts.push({
         key: 'runtime',
@@ -232,6 +289,7 @@ export function createEngine(deps: EngineDeps) {
         message: failedUrl.message,
       });
     }
+    return true;
     // Every host failed: carry on. The real attempt will fail with the same
     // (now recorded) resource named, instead of a bare "NetworkError".
   }
@@ -350,7 +408,12 @@ export function createEngine(deps: EngineDeps) {
         // onnxruntime-web builds, so only ask when the page is isolated.
         env.backends.onnx.wasm.numThreads = resources.crossOriginIsolated ? Math.max(1, resources.cores - 1) : 1;
       }
-      await ensureWasmHost(env, attempts);
+      const wasmReady = await ensureWasmHost(env, attempts);
+      if (!wasmReady) {
+        releaseActiveWasmUrls();
+        fail('The ONNX WASM runtime could not be verified from any source.');
+        return;
+      }
 
       const cacheName: string = typeof env.cacheKey === 'string' ? env.cacheKey : 'transformers-cache';
       const openModelCache = async (): Promise<CacheLike | undefined> => {
@@ -509,8 +572,10 @@ export function createEngine(deps: EngineDeps) {
           await disposeGenerator(built);
         }
       }
+      if (!generator) releaseActiveWasmUrls();
       fail(summarizeFailures(attempts));
     } catch (err) {
+      if (!generator) releaseActiveWasmUrls();
       fail(cleanMessage(err) || 'Failed to load the on-device model.');
     } finally {
       loading = false;

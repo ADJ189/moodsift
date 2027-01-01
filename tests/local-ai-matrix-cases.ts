@@ -3,6 +3,13 @@ import { createEngine, type EngineDeps, type InMsg, type OutMsg } from '../src/l
 import { buildCandidates, MODELS } from '../src/lib/ai-policy.ts';
 import { detectDevice, type DeviceNavigator } from '../src/lib/ai-worker.ts';
 import type { ManifestFileShape } from '../src/lib/ai-integrity.ts';
+import type { RuntimeManifestShape } from '../src/lib/ai-runtime-integrity.ts';
+
+const MOCK_RUNTIME_MANIFEST: RuntimeManifestShape = {
+  schema: 1,
+  transformers: { package: '@huggingface/transformers', version: '4.4.0', file: 'dist/transformers.min.js', size: 1, sha256: '0'.repeat(64), urls: [] },
+  onnxruntimeWeb: { package: 'onnxruntime-web', version: '1.31.1', baseUrls: [], files: {} },
+};
 
 // Shared brute-force matrix cases for the decision code: 3 model families ×
 // 2 backends × 4 modes × 7 device profiles. Environment dependencies are
@@ -174,6 +181,9 @@ export function harness(profile: ProfileDefinition, options?: HarnessOptions) {
     baseFetch,
     cacheStorage: { open: async () => ({ match: async () => undefined, put: async () => undefined, delete: async () => false }) },
     manifest: { schema: 1, generatedAt: null, models: {} } as ManifestFileShape,
+    runtimeManifest: MOCK_RUNTIME_MANIFEST,
+    createObjectUrl: () => 'blob:mock',
+    revokeObjectUrl: () => {},
     modelHost: HOST,
     now: () => Date.now(),
     isOffline: () => false,

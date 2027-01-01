@@ -25,9 +25,13 @@ not a server account, just a private identity scoped to one browser:
 - Your rating history (0.5–5 half-star precision) from calibration, Results, **Search**, the **Log watched & rated titles** modal, and CSV imports (Letterboxd or IMDb), with `ratedAt` timestamps for 180-day recency decay, plus optional bounded semantic metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`) saved on logged/rated entries for on-device Taste v2/v3 scoring
 - Your optional `watched[]` list (exposure without requiring a rating), watchlist, and `"Not for me"` dismissals (`dismissedKeys`)
 - Your streaming-region preference (`cinematch-region`, via `storage.ts`)
-- Your appearance preferences (`cinematch-appearance:v1`), workspace preferences (`cinematch-workspace:v1`), and saved looks (`cinematch-looks:v1`)
-- Your on-device AI mode (`cinematch-local-ai:v1`) and crash-diagnostics opt-out (`cinematch-telemetry:v1`)
+- Your appearance preferences (`cinematch-appearance:v1`), workspace preferences (`cinematch-workspace:v1`), saved looks (`cinematch-looks:v1`), and one-time landing vibe selector state (`cinematch-vibe:v1`)
+- Your recent Search queries (`cinematch-recent-searches:v1`, up to 6 entries, via `storage.ts`)
+- Your on-device AI mode (`cinematch-local-ai:v1`), crash-diagnostics opt-out (`cinematch-telemetry:v1`), and one-time telemetry notice dismissal (`cinematch-telemetry-notice:v1`)
 - Your episode-ratings heatmap colour theme (`cinematch-heatmap-theme:v1`) and season trend graph style (`cinematch-episode-graph:v1`)
+- A one-time chunk-reload guard flag (`cinematch.chunk-reload`, via `storage.ts`)
+- Browser Cache Storage entries for public Series/Films Graph community ratings (`moodsift-series-graph:v1`; comments are never cached) and on-device AI file integrity receipts (`moodsift-ai-integrity-v1`)
+- IndexedDB cache for Taste v3 embedding vectors (`moodsift-embeddings`)
 
 The profile is saved in `localStorage` under `cinematch.profile.v2` as a
 versioned plain-JSON record (`MOODPROFILE|3|json|…`, via `profile-codec.ts`).
@@ -37,9 +41,15 @@ support were removed in v1.15.0; unreadable data is set aside (never overwritten
 or deleted during normal use, though explicit taste-memory erasure deletes the
 legacy v1 key and unreadable v2 copies).
 
-None of this is sent anywhere. Clear site data in your browser, use **Reset my
-data** in the profile popover, or use **Settings → Profile & Taste** to pause
-personalization, export or import a readable JSON backup, and erase everything.
+None of this is sent anywhere. Clear site data in your browser to wipe every key
+and cache above. Using **Reset my data** in the profile popover or **Erase
+taste memory** in **Settings → Profile & Taste** deletes only the local profile
+records (`cinematch.profile.v2`, `cinematch.profile.v1`, `cinematch.profile.v2.unreadable` copies), the
+personalization pause flag (`cinematch.taste-memory:v1`), and cached Taste v3
+embeddings (`moodsift-embeddings`); it leaves recent searches, appearance,
+heatmap/graph preferences, and the public Series Graph ratings cache untouched.
+In **Settings → Profile & Taste** you can also pause personalization or export
+and import a readable JSON backup.
 When storage is blocked (private/incognito mode), the app still works in
 session-only mode and says so plainly.
 
@@ -60,14 +70,17 @@ session-only mode and says so plainly.
 - **JustWatch data via TMDB** — streaming/watch-provider availability is
   fetched through the same TMDB proxy path, not directly from JustWatch.
 - **On-device AI** (`src/lib/ai-worker.ts`, `src/lib/taste/embedding-worker.ts`)
-  loads Transformers.js from a public CDN (`esm.sh`, `cdn.jsdelivr.net`, or
-  `unpkg.com`) — for explanation rewording only when opted in, and
-  automatically without an explicit opt-in in the default **Balanced** mode
-  (as well as Fastest/Best) for shadow-only Taste v3 embeddings — then runs
-  entirely in your browser via WebGPU or WASM. Model files are requested from
-  Moodsift's own `/models/` relay (`worker/model-proxy.ts`), which validates
-  exact allowlisted repos and 40-char commit SHAs and fetches from Hugging Face
-  server-side:
+  downloads the pinned Transformers.js runtime bundle and ONNX Runtime Web
+  WASM/loader assets from a public CDN mirror (`cdn.jsdelivr.net`,
+  `fastly.jsdelivr.net`, or `unpkg.com`), verifies every byte against
+  committed SHA-256 hashes and sizes (`src/data/ai-runtime-manifest.json`),
+  and only then executes them inside the dedicated worker via `blob:` URLs —
+  for explanation rewording only when opted in, and automatically without an
+  explicit opt-in in the default **Balanced** mode (as well as Fastest/Best)
+  for shadow-only Taste v3 embeddings — then runs entirely in your browser via
+  WebGPU or WASM. Model files are requested from Moodsift's own `/models/` relay
+  (`worker/model-proxy.ts`), which validates exact allowlisted repos and 40-char
+  commit SHAs and fetches from Hugging Face server-side:
   - Rewording: **Qwen3-0.6B-ONNX** and **LFM2.5-350M-ONNX** (`Qwen2.5`,
     `SmolLM2`, and `Gemma-3-270M` were removed).
   - Taste v3 embeddings (shadow-only evaluation with no visible reordering; auto-downloads in Balanced/Fastest/Best AI modes without an explicit opt-in, never in Lightweight/data-saver; WebGPU-first with WASM fallback; IndexedDB cache keyed by `revision:textVersion:mediaKey` and validated against a fingerprint of the effective embedding text):

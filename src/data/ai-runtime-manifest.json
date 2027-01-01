@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "transformers": {
+    "package": "@huggingface/transformers",
+    "version": "4.4.0",
+    "file": "dist/transformers.min.js",
+    "size": 651545,
+    "sha256": "18d9d80795bc14f6ff6e31809c83213a3b851d61b59a259ffa4e1de835729f56",
+    "urls": [
+      "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.min.js",
+      "https://fastly.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.min.js",
+      "https://unpkg.com/@huggingface/transformers@4.4.0/dist/transformers.min.js"
+    ]
+  },
+  "onnxruntimeWeb": {
+    "package": "onnxruntime-web",
+    "version": "1.31.1",
+    "baseUrls": [
+      "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/",
+      "https://fastly.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/",
+      "https://unpkg.com/onnxruntime-web@1.31.1/dist/"
+    ],
+    "files": {
+      "ort-wasm-simd-threaded.mjs": {
+        "size": 24738,
+        "sha256": "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3"
+      },
+      "ort-wasm-simd-threaded.wasm": {
+        "size": 14848852,
+        "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
+      },
+      "ort-wasm-simd-threaded.jsep.mjs": {
+        "size": 47250,
+        "sha256": "7838b4b2e77d6f1a739cd0de800e7f18a089328b365e6af4d416a88a94fd7fd3"
+      },
+      "ort-wasm-simd-threaded.jsep.wasm": {
+        "size": 29520971,
+        "sha256": "5ab8361783822d02a57d1e97cf2514bceb451a628f2b29ae0d7b6e618201ff8f"
+      },
+      "ort-wasm-simd-threaded.jspi.mjs": {
+        "size": 51321,
+        "sha256": "eeb051cdbdb9f6edd8992cb4f81ad3c94ad01e4d8f767ffb415143e8afc41fc5"
+      },
+      "ort-wasm-simd-threaded.jspi.wasm": {
+        "size": 17920659,
+        "sha256": "b89a3efceeb6df2ba29a66fef59f48fd7b7c22a62af54c3cfe05e63863a07fd5"
+      },
+      "ort-wasm-simd-threaded.asyncify.mjs": {
+        "size": 53457,
+        "sha256": "59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302"
+      },
+      "ort-wasm-simd-threaded.asyncify.wasm": {
+        "size": 28747738,
+        "sha256": "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec"
+      }
+    }
+  }
+}

@@ -17,16 +17,13 @@
 
 import { createEngine, RuntimeImportError, type InMsg, type RuntimeModule } from './ai-engine.ts';
 import manifest from '../data/ai-manifest.json' with { type: 'json' };
+import runtimeManifest from '../data/ai-runtime-manifest.json' with { type: 'json' };
+import { importVerifiedRuntime, type RuntimeManifestShape } from './ai-runtime-integrity.ts';
 import type { ManifestFileShape } from './ai-integrity';
 import type { ResourceSnapshot } from './ai-policy';
 
-/** Runtime source order. Exact pins only; never a range or `latest`. */
-export const TRANSFORMERS_VERSION = '4.4.0';
-const JS_CDN_SOURCES = [
-  `https://esm.sh/@huggingface/transformers@${TRANSFORMERS_VERSION}`,
-  `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TRANSFORMERS_VERSION}/+esm`,
-  `https://unpkg.com/@huggingface/transformers@${TRANSFORMERS_VERSION}?module`,
-];
+/** Pinned runtime version matching src/data/ai-runtime-manifest.json. */
+export const TRANSFORMERS_VERSION = runtimeManifest.transformers.version;
 
 export type DeviceNavigator = {
   deviceMemory?: number;
@@ -69,21 +66,25 @@ export async function detectDevice(
   };
 }
 
-/** Returns the first pinned CDN module with a pipeline export. If all sources
- * fail, rejects with RuntimeImportError containing each source's failure. */
+/** Downloads and SHA-256 verifies the pinned Transformers.js bundle before
+ * executing it via a temporary `blob:` URL. Fails closed if no mirror matches
+ * the committed digest in src/data/ai-runtime-manifest.json. */
 async function importRuntime(): Promise<RuntimeModule> {
-  const failures: { url: string; message: string }[] = [];
-  for (const src of JS_CDN_SOURCES) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const mod: any = await import(/* @vite-ignore */ src);
-      if (mod?.pipeline) return mod;
-      failures.push({ url: src, message: 'loaded but had no pipeline export' });
-    } catch (err) {
-      failures.push({ url: src, message: err instanceof Error ? err.message : String(err) });
-    }
+  const loaded = await importVerifiedRuntime(runtimeManifest as RuntimeManifestShape, {
+    fetchImpl: (input, init) => fetch(input, init),
+    createObjectUrl: (blob) => URL.createObjectURL(blob),
+    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+    importModule: (blobUrl) => import(/* @vite-ignore */ blobUrl),
+  });
+  if (!loaded.ok) {
+    throw new RuntimeImportError('The AI runtime could not be verified from any source.', loaded.failures);
   }
-  throw new RuntimeImportError('The AI runtime could not be loaded from any source.', failures);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const mod: any = loaded.mod;
+  if (mod?.pipeline) return mod;
+  throw new RuntimeImportError('The AI runtime could not be loaded from any source.', [
+    { url: loaded.sourceUrl, message: 'loaded but had no pipeline export' },
+  ]);
 }
 
 const ctx = (typeof self !== 'undefined' ? self : undefined) as unknown as {
@@ -115,6 +116,9 @@ if (ctx && isDedicatedWorker && typeof ctx.postMessage === 'function' && ctx.loc
     baseFetch: (input, init) => fetch(input, init),
     cacheStorage: ctx.caches,
     manifest: manifest as ManifestFileShape,
+    runtimeManifest: runtimeManifest as RuntimeManifestShape,
+    createObjectUrl: (blob) => URL.createObjectURL(blob),
+    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
     // Same-origin model downloads: worker/index.ts (and the Vite dev/preview
     // middleware) serve /models/ by validating the pinned repository/revision
     // and relaying Hugging Face server-side. Inference stays in this worker.

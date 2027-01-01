@@ -3,6 +3,13 @@ import { expect, test } from '@playwright/test';
 import { createEngine, RuntimeImportError, type EngineDeps, type InMsg, type OutMsg } from '../src/lib/ai-engine';
 import { buildCandidates, MODELS, type ResourceSnapshot } from '../src/lib/ai-policy';
 import type { ManifestFileShape } from '../src/lib/ai-integrity';
+import type { RuntimeManifestShape } from '../src/lib/ai-runtime-integrity';
+
+const MOCK_RUNTIME_MANIFEST: RuntimeManifestShape = {
+  schema: 1,
+  transformers: { package: '@huggingface/transformers', version: '4.4.0', file: 'dist/transformers.min.js', size: 1, sha256: '0'.repeat(64), urls: [] },
+  onnxruntimeWeb: { package: 'onnxruntime-web', version: '1.31.1', baseUrls: [], files: {} },
+};
 
 const MODEL_HOST = 'https://moodsift.example/models/';
 const strong: ResourceSnapshot & { webgpuApi: boolean } = { deviceMemoryGb: 8, cores: 8, mobile: false, webgpuAdapter: true, crossOriginIsolated: true, webgpuApi: true };
@@ -100,6 +107,9 @@ function harness(opts: { behaviour?: Record<string, Behaviour>; resources?: type
     baseFetch,
     cacheStorage: { open: async () => (calls.cacheOpens++, { match: async (k) => cacheMap.get(k)?.clone(), put: async (k, r) => void cacheMap.set(k, r), delete: async (k) => cacheMap.delete(k) }) },
     manifest: opts.manifest ?? ({ schema: 1, generatedAt: null, models: {} } as ManifestFileShape),
+    runtimeManifest: MOCK_RUNTIME_MANIFEST,
+    createObjectUrl: () => 'blob:mock',
+    revokeObjectUrl: () => {},
     modelHost: MODEL_HOST,
     now: () => Date.now(),
     isOffline: () => false,
@@ -318,6 +328,9 @@ test.describe('local AI engine (real decision code, injected environment)', () =
         baseFetch: async () => new Response('', { status: 200 }),
         cacheStorage: undefined,
         manifest: { schema: 1, generatedAt: null, models: {} } as ManifestFileShape,
+        runtimeManifest: MOCK_RUNTIME_MANIFEST,
+        createObjectUrl: () => 'blob:mock',
+        revokeObjectUrl: () => {},
         modelHost: MODEL_HOST,
         now: () => Date.now(),
         isOffline: () => false,

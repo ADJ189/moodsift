@@ -38,12 +38,12 @@ const BOOT_SCRIPT_CSP_HASH = "'sha256-UFIdoQIZMt2eQgc9PRM0Zj0y0qYBKJdfO3zy2cCBWN
 
 const CSP_DIRECTIVES = [
   "default-src 'self'",
-  `script-src 'self' ${BOOT_SCRIPT_CSP_HASH} 'wasm-unsafe-eval' https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com`,
+  `script-src 'self' ${BOOT_SCRIPT_CSP_HASH} 'wasm-unsafe-eval'`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://esm.sh https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
+  "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://fastly.jsdelivr.net https://unpkg.com https://*.ingest.us.sentry.io https://*.ingest.sentry.io",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -53,13 +53,18 @@ const CSP_DIRECTIVES = [
 const CSP_POLICY = CSP_DIRECTIVES.join('; ');
 
 // Dedicated on-device AI workers (ai-worker, embedding-worker) load
-// onnxruntime-web's dynamic loader via `import('blob:...')`. Keep `blob:` out
-// of the document and all other script responses.
-const CSP_AI_WORKER_POLICY = CSP_DIRECTIVES.map((directive) =>
-  directive.startsWith('script-src ')
-    ? directive.replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' blob:")
-    : directive
-).join('; ');
+// onnxruntime-web's dynamic loader via `import('blob:...')` and fetch verified
+// WASM bytes from `blob:` URLs. Keep `blob:` out of the document and all other
+// script responses.
+const CSP_AI_WORKER_POLICY = CSP_DIRECTIVES.map((directive) => {
+  if (directive.startsWith('script-src ')) {
+    return directive.replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' blob:");
+  }
+  if (directive.startsWith('connect-src ')) {
+    return `${directive} blob:`;
+  }
+  return directive;
+}).join('; ');
 
 const AI_WORKER_SCRIPT_RE = /^\/assets\/(?:ai|embedding)-worker-[^/]+\.js$/;
 
@@ -69,6 +74,7 @@ const ISOLATION_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'Content-Security-Policy': CSP_POLICY,
 };
 
@@ -81,12 +87,18 @@ function applyIsolationHeaders(headers: Headers, url: URL): void {
 
 function isSourceMapPath(pathname: string): boolean {
   let candidate = pathname;
-  try {
-    // Decode percent-encoded separators/dots (e.g. %2emap) before checking.
-    candidate = decodeURIComponent(pathname);
-  } catch {
-    return true;
+  // Iteratively decode nested percent-encoding (e.g. %252emap) before checking.
+  for (let i = 0; i < 5; i++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(candidate);
+    } catch {
+      return true;
+    }
+    if (decoded === candidate) break;
+    candidate = decoded;
   }
+  if (candidate.includes('%')) return true;
   return candidate.toLowerCase().endsWith('.map');
 }
 
@@ -132,6 +144,21 @@ function enforceRateLimit(
   });
 }
 
+function guardRelayRequest(
+  request: Request,
+  env: Env,
+  rule: (typeof RELAY_LIMITS)[keyof typeof RELAY_LIMITS],
+): Response | null {
+  if (request.method === 'OPTIONS') {
+    return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
+  }
+  const originCheck = checkCorsOrigin(request, env);
+  if (!originCheck.allowed) {
+    return jsonError(request, 403, 'origin-not-allowed', env);
+  }
+  return enforceRateLimit(request, env, rule);
+}
+
 interface ExecutionContextLike {
   waitUntil(promise: Promise<unknown>): void;
 }
@@ -144,41 +171,34 @@ async function dispatch(request: Request, env: Env, ctx?: ExecutionContextLike):
   }
 
   if (url.pathname.startsWith(TMDB_PREFIX)) {
-    const limited = enforceRateLimit(request, env, RELAY_LIMITS.tmdb);
-    if (limited) return limited;
+    const blocked = guardRelayRequest(request, env, RELAY_LIMITS.tmdb);
+    if (blocked) return blocked;
     return handleTmdbProxy(request, url, env);
   }
 
   if (url.pathname === OMDB_PATH) {
-    const limited = enforceRateLimit(request, env, RELAY_LIMITS.omdb);
-    if (limited) return limited;
+    const blocked = guardRelayRequest(request, env, RELAY_LIMITS.omdb);
+    if (blocked) return blocked;
     return handleOmdbProxy(request, url, env);
   }
 
   if (url.pathname.startsWith(SERIES_GRAPH_PREFIX)) {
-    const limited = enforceRateLimit(request, env, RELAY_LIMITS.seriesGraph);
-    if (limited) return limited;
+    const blocked = guardRelayRequest(request, env, RELAY_LIMITS.seriesGraph);
+    if (blocked) return blocked;
     return handleSeriesGraphProxy(request, url, env, {
       waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : undefined,
     });
   }
 
   if (url.pathname.startsWith(IMAGE_PREFIX)) {
-    const limited = enforceRateLimit(request, env, RELAY_LIMITS.img);
-    if (limited) return limited;
+    const blocked = guardRelayRequest(request, env, RELAY_LIMITS.img);
+    if (blocked) return blocked;
     return handleImageProxy(request, url, env);
   }
 
   if (url.pathname.startsWith(MODEL_PREFIX)) {
-    if (request.method === 'OPTIONS') {
-      return handleCorsPreflight(request, env, 'GET, HEAD, OPTIONS');
-    }
-    const originCheck = checkCorsOrigin(request, env);
-    if (!originCheck.allowed) {
-      return jsonError(request, 403, 'origin-not-allowed', env);
-    }
-    const limited = enforceRateLimit(request, env, RELAY_LIMITS.model);
-    if (limited) return limited;
+    const blocked = guardRelayRequest(request, env, RELAY_LIMITS.model);
+    if (blocked) return blocked;
     const res = await handleModelProxy(request, url);
     const headers = new Headers(res.headers);
     applyCorsHeaders(headers, request, env);

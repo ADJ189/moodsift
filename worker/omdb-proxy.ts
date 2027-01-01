@@ -147,9 +147,9 @@ export async function handleOmdbProxy(
     } catch {
       cacheControl = 'no-store';
     }
-  } else if (upstream.ok && nullBody) {
-    cacheControl = 'public, max-age=86400, s-maxage=86400';
   }
+  // Never cache unvalidated HEAD/null-body 200 responses: OMDb signals failed
+  // lookups with HTTP 200 + {"Response":"False"}, which cannot be inspected without a body.
 
   const headers = new Headers({
     'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',

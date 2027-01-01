@@ -35,7 +35,9 @@
   let closed = false;
 
   const titleId = $derived(`modal-title-${item.tmdbType}-${item.id}`);
-  const backdropSrc = $derived(backdropUrl(item.backdropPath) ?? posterUrl(item.posterPath, 'xl'));
+  const backdropOnlySrc = $derived(backdropUrl(item.backdropPath));
+  const hasBackdrop = $derived(Boolean(backdropOnlySrc));
+  const backdropSrc = $derived(backdropOnlySrc ?? posterUrl(item.posterPath, 'xl'));
   const saved = $derived.by(() => {
     const k = keyOf(item);
     return profileState.profile.watchlist.some((w) => keyOf(w) === k);
@@ -127,7 +129,10 @@
       <Icon svg={ICON.close} size={18} />
     </button>
 
-    <div class="modal-hero">
+    <div
+      class={['modal-hero', !hasBackdrop && 'modal-hero-poster-fallback']}
+      style={!hasBackdrop && backdropSrc ? `--modal-hero-bg: url('${backdropSrc}')` : undefined}
+    >
       <PosterImage src={backdropSrc} alt="" fallbackText={item.title.slice(0, 1)} eager={true} />
     </div>
 

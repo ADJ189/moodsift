@@ -22,10 +22,11 @@ test.describe('Worker static assets & security headers', () => {
     expect(csp).not.toContain('https://api.themoviedb.org');
     expect(csp).not.toContain('https://image.tmdb.org');
     expect(csp).not.toContain('https://www.omdbapi.com');
+    expect(csp).not.toContain('https://esm.sh');
     for (const host of [
       'https://huggingface.co',
-      'https://esm.sh',
       'https://cdn.jsdelivr.net',
+      'https://fastly.jsdelivr.net',
       'https://unpkg.com',
       'https://*.ingest.us.sentry.io',
     ]) {
@@ -36,34 +37,44 @@ test.describe('Worker static assets & security headers', () => {
     expect(csp).toContain("worker-src 'self' blob:");
     const scriptSrc = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
     expect(scriptSrc).not.toContain('blob:');
+    expect(scriptSrc).not.toContain('https://cdn.jsdelivr.net');
+    expect(scriptSrc).not.toContain('https://fastly.jsdelivr.net');
+    expect(scriptSrc).not.toContain('https://unpkg.com');
+    expect(scriptSrc).not.toContain('https://esm.sh');
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).toMatch(/'sha256-[A-Za-z0-9+/=]+'/);
+    expect(res.headers.get('Permissions-Policy')).toContain('camera=()');
+    expect(res.headers.get('Permissions-Policy')).toContain('geolocation=()');
     expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
     expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
   });
 
-  test('blocks .map and percent-encoded %2emap asset requests with 404', async () => {
-    for (const path of ['/assets/index.js.map', '/assets/index.js%2emap', '/assets/INDEX.JS.MAP']) {
+  test('blocks .map and percent-encoded %2emap / %252emap asset requests with 404', async () => {
+    for (const path of ['/assets/index.js.map', '/assets/index.js%2emap', '/assets/index.js%252emap', '/assets/INDEX.JS.MAP']) {
       const res = await worker.fetch(new Request(`${ORIGIN}${path}`), env());
       expect(res.status, path).toBe(404);
       expect(res.headers.get('Cache-Control')).toBe('no-store');
     }
   });
 
-  test('only dedicated on-device AI worker bundles allow blob: in script-src', async () => {
+  test('only dedicated on-device AI worker bundles allow blob: in script-src and connect-src', async () => {
     const jsAssets = env({
       ASSETS: { fetch: async () => new Response('export {}', { status: 200, headers: { 'Content-Type': 'text/javascript' } }) },
     });
-    const scriptSrcOf = async (path: string): Promise<string> => {
+    const directiveOf = async (path: string, name: string): Promise<string> => {
       const res = await worker.fetch(new Request(`${ORIGIN}${path}`), jsAssets);
       const csp = res.headers.get('Content-Security-Policy') ?? '';
-      return csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src ')) ?? '';
+      return csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
     };
 
-    expect(await scriptSrcOf('/assets/ai-worker-7WCaAep1.js')).toContain('blob:');
-    expect(await scriptSrcOf('/assets/embedding-worker-Bc7hvlRv.js')).toContain('blob:');
-    expect(await scriptSrcOf('/assets/index-abc123.js')).not.toContain('blob:');
-    expect(await scriptSrcOf('/assets/engine-worker-Cbu1kn59.js')).not.toContain('blob:');
+    for (const workerPath of ['/assets/ai-worker-7WCaAep1.js', '/assets/embedding-worker-Bc7hvlRv.js']) {
+      expect(await directiveOf(workerPath, 'script-src')).toContain('blob:');
+      expect(await directiveOf(workerPath, 'connect-src')).toContain('blob:');
+    }
+    for (const nonAiPath of ['/', '/assets/index-abc123.js', '/assets/engine-worker-Cbu1kn59.js']) {
+      expect(await directiveOf(nonAiPath, 'script-src')).not.toContain('blob:');
+      expect(await directiveOf(nonAiPath, 'connect-src')).not.toContain('blob:');
+    }
   });
 
   test('null-body asset responses (204, 304) receive isolation headers without throwing', async () => {

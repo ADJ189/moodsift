@@ -35,6 +35,8 @@ const KEY_UNREADABLE = 'cinematch.profile.v2.unreadable';
 const KEY_MEMORY = 'cinematch.taste-memory:v1';
 const MAX_HISTORY = 1000; // oldest entries drop off past this — plenty for scoring, bounded for storage
 const MAX_WATCHED = 1500;
+const MAX_WATCHLIST = 1500;
+const MAX_PROFILE_ID_CHARS = 64;
 const MAX_OVERVIEW_CHARS = 600;
 const MAX_KEYWORDS = 12;
 const MAX_PEOPLE_IDS = 8;
@@ -246,7 +248,7 @@ const filterAllowed = (v: unknown, allowed: Set<string>): string[] =>
 function sanitizeBaseEntry(raw: Record<string, unknown>) {
   const id = num(raw.id, -1);
   const tmdbType: 'movie' | 'tv' | null = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (!Number.isSafeInteger(id) || id < 0 || !tmdbType) return null;
+  if (!Number.isSafeInteger(id) || id <= 0 || !tmdbType) return null;
   return {
     id,
     tmdbType,
@@ -308,14 +310,17 @@ function sanitizeWatchlistEntry(raw: unknown): WatchlistEntry | null {
   if (!isObj(raw)) return null;
   const id = num(raw.id, -1);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
-  if (id < 0 || !tmdbType) return null;
+  if (!Number.isSafeInteger(id) || id <= 0 || !tmdbType) return null;
+  const now = Date.now();
+  const parsedAddedAt = typeof raw.addedAt === 'number' && Number.isFinite(raw.addedAt) && raw.addedAt >= 0 ? raw.addedAt : now;
+  const addedAt = Math.min(parsedAddedAt, now);
   return {
     id,
     tmdbType,
     title: str(raw.title, 'Untitled').slice(0, 200),
     year: num(raw.year),
     posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
-    addedAt: num(raw.addedAt, Date.now()),
+    addedAt,
   };
 }
 
@@ -347,14 +352,16 @@ function sanitizeProfile(raw: unknown): LocalProfile | null {
     : [];
   return {
     version: 1,
-    id: str(raw.id) || base.id,
+    id: str(raw.id).trim().slice(0, MAX_PROFILE_ID_CHARS) || base.id,
     displayName: str(raw.displayName).trim().slice(0, 40) || base.displayName,
     avatarColor: /^#[0-9a-fA-F]{6}$/.test(str(raw.avatarColor)) ? str(raw.avatarColor) : base.avatarColor,
     avatarEmoji: emoji,
     createdAt: num(raw.createdAt, base.createdAt),
     lastVisitAt: num(raw.lastVisitAt, base.lastVisitAt),
     history: dedupe(history).slice(-MAX_HISTORY),
-    watchlist: dedupe(watchlist),
+    watchlist: dedupe(watchlist)
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .slice(0, MAX_WATCHLIST),
     ...(watched.length > 0 ? { watched: dedupe(watched).slice(-MAX_WATCHED) } : {}),
     ...(dismissedKeys.length > 0 ? { dismissedKeys } : {}),
   };
@@ -892,6 +899,7 @@ export function toggleWatchlist(item: CatalogItem): boolean {
       posterPath: item.posterPath,
       addedAt: Date.now(),
     });
+    if (p.watchlist.length > MAX_WATCHLIST) p.watchlist = p.watchlist.slice(0, MAX_WATCHLIST);
   }
   writeProfile(p);
   return !already;
@@ -1035,6 +1043,8 @@ export interface TasteMemoryPreview {
   watchlistCount: number;
   /** Rows dropped as invalid, duplicate or over the cap. */
   skippedRows: number;
+  /** Valid deduplicated watchlist entries trimmed past the 1,500 cap. */
+  trimmedWatchlist?: number;
 }
 
 /** Validates and sanitizes a backup WITHOUT touching the active profile.
@@ -1053,6 +1063,13 @@ export function parseTasteMemoryImport(text: string): { ok: true; preview: Taste
   if (data.formatVersion !== 1) return { ok: false, error: 'That backup was made by a newer version of Moodsift and cannot be read here.' };
   if (!isObj(data.profile)) return { ok: false, error: 'The backup has no profile in it.' };
   const rawRows = Array.isArray(data.profile.history) ? data.profile.history.length : 0;
+  const validWatchlistKeys = new Set<string>();
+  if (Array.isArray(data.profile.watchlist)) {
+    for (const row of data.profile.watchlist) {
+      const clean = sanitizeWatchlistEntry(row);
+      if (clean) validWatchlistKeys.add(keyOf(clean));
+    }
+  }
   const profile = sanitizeProfile(data.profile);
   if (!profile) return { ok: false, error: 'The profile in that backup is not in a supported format.' };
   return {
@@ -1063,8 +1080,50 @@ export function parseTasteMemoryImport(text: string): { ok: true; preview: Taste
       importedCount: profile.history.filter((h) => h.source === 'import').length,
       watchlistCount: profile.watchlist.length,
       skippedRows: Math.max(0, rawRows - profile.history.length),
+      trimmedWatchlist: Math.max(0, validWatchlistKeys.size - profile.watchlist.length),
     },
   };
+}
+
+export interface WatchlistMergeImpact {
+  /** Existing titles currently in the watchlist that would be evicted by MAX_WATCHLIST. */
+  removedFromCurrent: number;
+  /** New titles from the backup that would not fit under MAX_WATCHLIST. */
+  removedFromBackup: number;
+}
+
+function mergeWatchlists(
+  currentWatchlist: readonly WatchlistEntry[],
+  incomingWatchlist: readonly WatchlistEntry[],
+): { merged: WatchlistEntry[]; removedFromCurrent: number; removedFromBackup: number } {
+  const currentKeys = new Set(currentWatchlist.map((w) => keyOf(w)));
+  const seenIncoming = new Set<string>();
+  const newFromBackup: WatchlistEntry[] = [];
+  for (const w of incomingWatchlist) {
+    const k = keyOf(w);
+    if (currentKeys.has(k) || seenIncoming.has(k)) continue;
+    seenIncoming.add(k);
+    newFromBackup.push(w);
+  }
+  const merged = [...currentWatchlist, ...newFromBackup]
+    .sort((a, b) => b.addedAt - a.addedAt)
+    .slice(0, MAX_WATCHLIST);
+  const keptKeys = new Set(merged.map((w) => keyOf(w)));
+  return {
+    merged,
+    removedFromCurrent: currentWatchlist.filter((w) => !keptKeys.has(keyOf(w))).length,
+    removedFromBackup: newFromBackup.filter((w) => !keptKeys.has(keyOf(w))).length,
+  };
+}
+
+/** Calculates how many titles merging `incomingWatchlist` into `currentWatchlist`
+ * would drop due to `MAX_WATCHLIST`, reported separately for current vs. backup. */
+export function previewWatchlistMerge(
+  incomingWatchlist: readonly WatchlistEntry[],
+  currentWatchlist: readonly WatchlistEntry[] = getProfile().watchlist,
+): WatchlistMergeImpact {
+  const { removedFromCurrent, removedFromBackup } = mergeWatchlists(currentWatchlist, incomingWatchlist);
+  return { removedFromCurrent, removedFromBackup };
 }
 
 /** Applies a previewed backup. `replace` swaps the whole profile; `merge` adds
@@ -1087,9 +1146,8 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
       else if (ex.source === 'import' && h.source !== 'import') byKey.set(k, h);
       else if (h.ratedAt > ex.ratedAt) byKey.set(k, h);
     }
-    const have = new Set(cur.watchlist.map((w) => keyOf(w)));
     cur.history = capHistory([...byKey.values()]);
-    cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))];
+    cur.watchlist = mergeWatchlists(cur.watchlist, incoming.watchlist).merged;
     const haveWatched = new Set((cur.watched ?? []).map((w) => keyOf(w)));
     const incomingWatched = (incoming.watched ?? []).filter((w) => !haveWatched.has(keyOf(w)));
     if (incomingWatched.length > 0) {

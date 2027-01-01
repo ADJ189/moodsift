@@ -39,14 +39,14 @@ bun run dev                          # Vite dev server on :5173 (mounts worker/d
 bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
 bun run build                        # npm run typecheck && vite build → dist/
-bun test tests/unit                  # fast local unit suite (~250 ms, 21 files / 122 tests with scripts/bun-preload.ts)
+bun test tests/unit                  # fast local unit suite (30 files / 189 tests with scripts/bun-preload.ts)
 npm run taste:eval                   # synthetic 6-persona × 5-seed Taste v1/v2/v3 benchmark (docs/Taste-Engine-Benchmark.md)
 npm run test:logic                   # 8 pure-Node Playwright specs (no browser launched)
 npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v5 single canonical binary + checksums)
 npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
-npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (122 tests)
+npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (189 tests)
 npm run build:e2e                    # dist-e2e/ (set VITE_TMDB_KEY=test-fixture-key)
 npm run build:e2e:nokey              # dist-e2e-nokey/ via scripts/build-e2e-nokey.mjs
 npm run worker:dev                   # run the real Cloudflare Worker locally against dist/
@@ -81,7 +81,7 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 1. `bun run typecheck` — 0 errors (checks `src/`, `worker/`, `tests/`, `vite.config.ts`, `playwright.config.ts`).
 2. `bun run lint` — **0 warnings, 0 errors**.
 3. `bun run build` — succeeds cleanly (`dist/`).
-4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **122/122** across 21 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
+4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **189/189** across 30 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
 5. `npm run test:logic` — 8 pure-Node specs pass with zero browser launch.
 6. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 7. Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
@@ -148,6 +148,7 @@ src/
   data/
     quiz-questions.ts, rating-seeds.ts
     ai-manifest.json            generated SHA-256 + byte sizes (26 files across Qwen3-0.6B, LFM2.5-350M, bge-small-en-v1.5)
+    ai-runtime-manifest.json    generated SHA-256 + byte sizes for pinned Transformers.js & ONNX Runtime Web WASM/loader assets
   styles/                       tokens.css (Cinema Graphite OKLCH), palettes.css (9 palettes), liquid-glass.css, search.css, settings/{cards,controls,index-cards,shell}.css, etc.
   lib/
     # Core state, catalog & privacy
@@ -181,10 +182,11 @@ src/
     ai-policy.ts                SOURCE OF TRUTH: Qwen3-0.6B & LFM2.5-350M pinned SHAs, eligibility, /no_think, output checks
     ai-settings.ts              AI mode (cinematch-local-ai:v1)
     ai-integrity.ts             streaming SHA-256 + byte-size verification + resolve/main → SHA rewrite
+    ai-runtime-integrity.ts     SHA-256 + byte-size verification for CDN-loaded Transformers.js & ORT WASM before blob: execution
     sha256.ts, ai-diagnostics.ts, ai-engine.ts, ai-worker.ts, llm.ts
 tests/
   fixtures.ts                   mockTmdb, mockSearchResults, completeQuiz, toResults, openSettings
-  unit/*.test.ts                21 pure-logic suites (122 tests; node:test + assert/strict; Bun + Node 26)
+  unit/*.test.ts                30 pure-logic suites (189 tests; node:test + assert/strict; Bun + Node 26)
   *.spec.ts                     23 Playwright specs (8 pure-Node in `logic` + 15 UI specs incl. focus-hitboxes.spec.ts; duplicate local-ai-matrix.spec.ts deleted)
 ```
 
@@ -227,18 +229,25 @@ no cookies, no accounts. Flag any new outbound request or storage key and update
 
 | Key | Purpose |
 | --- | --- |
-| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (v3-only) — ratings (`0.5–5` half-stars), optional `watched[]`, optional bounded metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`), watchlist, `dismissedKeys`, avatar |
+| `cinematch.profile.v2` | `MOODPROFILE\|3\|json\|<JSON>` (v3-only) — ratings (`0.5–5` half-stars), optional `watched[]`, optional bounded metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`), watchlist (max 1,500), `dismissedKeys`, avatar |
 | `cinematch.profile.v2.unreadable` | Unreadable record set aside — never overwritten or deleted |
+| `cinematch.profile.v1` | Legacy profile key — deleted only on explicit taste-memory erasure |
 | `cinematch.taste-memory:v1` | `{ version, paused }` |
 | `cinematch-appearance:v1` | Appearance preferences (`palette: 'graphite'`, `mode`, `cardType`, `designStyle`, `surfaceStyle`, `adaptiveTint`, `navLayout`, `compactMode`, `engineVersion`, `browserEngine`, motion, effects, `customAccent`) |
 | `cinematch-workspace:v1` | Workspace prefs (family-safe filter, exploration count, spaces) |
 | `cinematch-looks:v1` | Saved appearance looks (up to 3) |
 | `cinematch-vibe:v1` | One-time landing vibe selector state |
+| `cinematch-recent-searches:v1` | Recent Search queries (up to 6 entries, via `storage.ts`; not cleared by Erase Taste Memory) |
 | `cinematch-local-ai:v1` | On-device AI mode (independent of appearance undo/redo, looks, export, reset) |
 | `cinematch-telemetry:v1` | Anonymous crash-only Sentry opt-out preference |
+| `cinematch-telemetry-notice:v1` | One-time crash-diagnostics notice dismissal |
 | `cinematch-region` | Streaming region override (via `storage.ts`) |
 | `cinematch-heatmap-theme:v1` | Episode-ratings heatmap colour theme (`classic` default, 8 themes, via `storage.ts`) |
 | `cinematch-episode-graph:v1` | Episode season trend graph style (`smooth` default, `range`/`line`, via `storage.ts`, independent of appearance resets) |
+| `cinematch.chunk-reload` | One-time dynamic chunk reload guard flag (via `storage.ts`) |
+| `moodsift-series-graph:v1` | Cache Storage — public Series/Films Graph community ratings (comments stay memory-only) |
+| `moodsift-ai-integrity-v1` | Cache Storage — verified model-file SHA-256 receipts |
+| `moodsift-embeddings` | IndexedDB — cached Taste v3 embedding vectors (cleared on Erase Taste Memory) |
 
 ## On-device AI invariants
 
@@ -259,8 +268,9 @@ Full policy: [docs/Moodsift-Local-AI-Engine-Policy.md](docs/Moodsift-Local-AI-En
 
 - **`run_worker_first: true`** and **`compatibility_flags: ["fetch_redirect_error"]`** in `wrangler.jsonc`.
 - **`observability.traces.enabled: false`** in `wrangler.jsonc` until outbound fetch-span URL query-string redaction is verified (OMDb/TMDB query-param keys).
-- **CSP is enforced** in `worker/index.ts` (no longer Report-Only), alongside `COOP: same-origin`, `COEP: credentialless`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
-- **`.map` files blocked** with 404 from public static assets. Unknown `/api/*` or `/models` paths return JSON 404.
+- **CSP is enforced** in `worker/index.ts` (no longer Report-Only), alongside `COOP: same-origin`, `COEP: credentialless`, `X-Content-Type-Options: nosniff`, `Permissions-Policy`, and `Referrer-Policy: strict-origin-when-cross-origin`. Document `script-src` contains no CDN hosts and no `blob:`; AI workers verify SHA-256 against `src/data/ai-runtime-manifest.json` before executing runtime JS or pinned ORT WASM via `blob:` URLs.
+- **CORS/Origin checked before rate limits** on every relay route (`/api/tmdb/*`, `/api/omdb`, `/api/series-graph/*`, `/api/img/*`, `/models/*`) so disallowed cross-origin requests cannot consume a client's IP bucket.
+- **`.map` files blocked** with 404 from public static assets (iterative percent-decode guard). Unknown `/api/*` or `/models` paths return JSON 404.
 - **Null-body responses** (`101`, `204`, `205`, `304`): pass `null` body when wrapping responses.
 - **Former `/api/recommend` route is removed** (enforced by `hallmark.test.ts`).
 - **PR #102 SonarCloud S1313:** `src/lib/sentry-privacy.ts` uses structural IPv4/IPv6 octet/hex parsing for loopback/private host suppression (no hardcoded IP strings).
