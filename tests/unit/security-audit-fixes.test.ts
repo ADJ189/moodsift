@@ -30,6 +30,7 @@ import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
 import { __resetRateLimitsForTests } from '../../worker/rate-limit.ts';
 import { parseSeriesGraphRoute } from '../../worker/series-graph-proxy.ts';
 import { parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
+import { mockLocalStorage, restoreLocalStorage } from './storage-mock-helper.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -117,22 +118,19 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
 
   let wasmCreated = 0;
   const wasmRevoked: string[] = [];
+  const ortPaths = {
+    mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.mjs',
+    wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm',
+  };
   const ortMjsBytes = new Uint8Array([1, 2, 3]);
   const ortWasmBytes = new Uint8Array([0, 97, 115, 109]);
-  const okWasm = await resolveVerifiedWasmUrls(
-    {
-      mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.mjs',
-      wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm',
+  const okWasm = await resolveVerifiedWasmUrls(ortPaths, manifest, {
+    fetchImpl: async (url) => new Response(url.endsWith('.mjs') ? ortMjsBytes : ortWasmBytes, { status: 200 }),
+    createObjectUrl: () => `blob:wasm-${++wasmCreated}`,
+    revokeObjectUrl: (u) => {
+      wasmRevoked.push(u);
     },
-    manifest,
-    {
-      fetchImpl: async (url) => new Response(url.endsWith('.mjs') ? ortMjsBytes : ortWasmBytes, { status: 200 }),
-      createObjectUrl: () => `blob:wasm-${++wasmCreated}`,
-      revokeObjectUrl: (u) => {
-        wasmRevoked.push(u);
-      },
-    },
-  );
+  });
   assert.equal(okWasm.matched, true);
   if (okWasm.matched && okWasm.ok) {
     okWasm.release();
@@ -142,18 +140,11 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
     assert.fail('expected verified WASM URLs with release callback');
   }
 
-  const badWasm = await resolveVerifiedWasmUrls(
-    {
-      mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.mjs',
-      wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm',
-    },
-    manifest,
-    {
-      fetchImpl: async () => new Response(new Uint8Array([9, 9, 9]), { status: 200 }),
-      createObjectUrl: () => 'blob:bad',
-      revokeObjectUrl: () => {},
-    },
-  );
+  const badWasm = await resolveVerifiedWasmUrls(ortPaths, manifest, {
+    fetchImpl: async () => new Response(new Uint8Array([9, 9, 9]), { status: 200 }),
+    createObjectUrl: () => 'blob:bad',
+    revokeObjectUrl: () => {},
+  });
   assert.deepEqual(badWasm.matched, true);
   if (badWasm.matched) assert.equal(badWasm.ok, false);
 });
@@ -264,18 +255,24 @@ test('C-04: OMDb proxy never caches unvalidated HEAD 200 responses while GET Res
 });
 
 test('C-05: profile import caps watchlist length, truncates profile id, and drops invalid/fractional IDs', () => {
-  const map = new Map<string, string>();
-  const orig = globalThis.localStorage;
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: {
-      get length() { return map.size; },
-      key: (i: number) => [...map.keys()][i] ?? null,
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => { map.set(k, v); },
-      removeItem: (k: string) => { map.delete(k); },
-    },
-  });
+  mockLocalStorage(new Map<string, string>());
+  const makeBackup = (id: string, entries: Array<Record<string, unknown>>) =>
+    parseTasteMemoryImport(
+      JSON.stringify({
+        format: EXPORT_FORMAT,
+        formatVersion: 1,
+        profile: {
+          version: 1,
+          id,
+          displayName: 'Test',
+          avatarColor: '#a78bfa',
+          createdAt: 1,
+          lastVisitAt: 1,
+          history: [],
+          watchlist: entries,
+        },
+      }),
+    );
   try {
     __resetInMemoryStateForTests();
     const watchlist = [
@@ -291,22 +288,7 @@ test('C-05: profile import caps watchlist length, truncates profile id, and drop
         addedAt: i + 1,
       })),
     ];
-    const parsed = parseTasteMemoryImport(
-      JSON.stringify({
-        format: EXPORT_FORMAT,
-        formatVersion: 1,
-        profile: {
-          version: 1,
-          id: 'x'.repeat(10_000),
-          displayName: 'Test',
-          avatarColor: '#a78bfa',
-          createdAt: 1,
-          lastVisitAt: 1,
-          history: [],
-          watchlist,
-        },
-      }),
-    );
+    const parsed = makeBackup('x'.repeat(10_000), watchlist);
     assert.equal(parsed.ok, true);
     if (!parsed.ok) return;
     assert.equal(parsed.preview.profile.id.length, 64);
@@ -315,45 +297,18 @@ test('C-05: profile import caps watchlist length, truncates profile id, and drop
     assert.equal(parsed.preview.profile.watchlist[0]!.id, 1600, 'newest addedAt entries must be kept');
     assert.equal(parsed.preview.profile.watchlist.every((w) => Number.isSafeInteger(w.id) && w.id > 0), true);
 
-    const nowMs = Date.now();
-    const futureImport = parseTasteMemoryImport(
-      JSON.stringify({
-        format: EXPORT_FORMAT,
-        formatVersion: 1,
-        profile: {
-          version: 1,
-          id: 'future',
-          displayName: 'Test',
-          avatarColor: '#a78bfa',
-          createdAt: 1,
-          lastVisitAt: 1,
-          history: [],
-          watchlist: [{ id: 88888, tmdbType: 'movie', title: 'Far Future', year: 2026, posterPath: null, addedAt: nowMs + 365 * 86_400_000 }],
-        },
-      }),
-    );
+    const futureImport = makeBackup('future', [
+      { id: 88888, tmdbType: 'movie', title: 'Far Future', year: 2026, posterPath: null, addedAt: Date.now() + 365 * 86_400_000 },
+    ]);
     assert.equal(futureImport.ok, true);
     if (futureImport.ok) {
       assert.ok(futureImport.preview.profile.watchlist[0]!.addedAt <= Date.now(), 'future addedAt must be clamped to now');
     }
 
     applyTasteMemoryImport(parsed.preview.profile, 'replace');
-    const merged = parseTasteMemoryImport(
-      JSON.stringify({
-        format: EXPORT_FORMAT,
-        formatVersion: 1,
-        profile: {
-          version: 1,
-          id: 'incoming',
-          displayName: 'Test',
-          avatarColor: '#a78bfa',
-          createdAt: 1,
-          lastVisitAt: 1,
-          history: [],
-          watchlist: [{ id: 99999, tmdbType: 'tv', title: 'Newest', year: 2025, posterPath: null, addedAt: 5000 }],
-        },
-      }),
-    );
+    const merged = makeBackup('incoming', [
+      { id: 99999, tmdbType: 'tv', title: 'Newest', year: 2025, posterPath: null, addedAt: 5000 },
+    ]);
     assert.equal(merged.ok, true);
     if (merged.ok) {
       applyTasteMemoryImport(merged.preview.profile, 'merge');
@@ -361,7 +316,7 @@ test('C-05: profile import caps watchlist length, truncates profile id, and drop
       assert.equal(getProfile().watchlist[0]!.id, 99999);
     }
   } finally {
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: orig });
+    restoreLocalStorage();
   }
 });
 
