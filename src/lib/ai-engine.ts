@@ -186,6 +186,13 @@ export function createEngine(deps: EngineDeps) {
   let draining = false;
   let activeDrain: Promise<void> | null = null;
   let wedged = false;
+  let releaseWasmUrls: (() => void) | null = null;
+
+  const releaseActiveWasmUrls = (): void => {
+    const fn = releaseWasmUrls;
+    releaseWasmUrls = null;
+    fn?.();
+  };
 
   const stage = (s: Stage, c?: Candidate) => deps.post({ type: 'stage', stage: s, model: c?.label, approxMb: c?.approxMb });
 
@@ -207,36 +214,49 @@ export function createEngine(deps: EngineDeps) {
   async function ensureWasmHost(env: any, attempts: AttemptRecord[]): Promise<boolean> {
     const paths = env?.backends?.onnx?.wasm?.wasmPaths;
     if (!paths || typeof paths !== 'object' || typeof paths.mjs !== 'string' || typeof paths.wasm !== 'string') return true;
-    if (deps.runtimeManifest && deps.createObjectUrl && deps.revokeObjectUrl) {
-      const verified = await resolveVerifiedWasmUrls(
-        { mjs: paths.mjs, wasm: paths.wasm },
-        deps.runtimeManifest,
-        {
-          fetchImpl: deps.baseFetch,
-          createObjectUrl: deps.createObjectUrl,
-          revokeObjectUrl: deps.revokeObjectUrl,
-        },
-      );
-      if (verified.matched) {
-        if (verified.ok) {
-          paths.mjs = verified.mjsUrl;
-          paths.wasm = verified.wasmUrl;
-          return true;
-        }
-        for (const f of verified.failures) {
-          attempts.push({
-            key: 'runtime',
-            label: 'ONNX WASM runtime',
-            ok: false,
-            stage: 'integrity',
-            kind: /sha-256|size|not pinned/i.test(f.message) ? 'integrity' : deps.isOffline() ? 'offline' : 'wasm',
-            url: sanitizeUrl(f.url),
-            host: hostOf(f.url),
-            message: cleanMessage(f.message),
-          });
-        }
-        return false;
+    if (!deps.runtimeManifest || !deps.createObjectUrl || !deps.revokeObjectUrl) {
+      attempts.push({
+        key: 'runtime',
+        label: 'ONNX WASM runtime',
+        ok: false,
+        stage: 'integrity',
+        kind: 'integrity',
+        url: sanitizeUrl(paths.wasm),
+        host: hostOf(paths.wasm),
+        message: 'ONNX WASM verification dependencies are unavailable.',
+      });
+      return false;
+    }
+    const verified = await resolveVerifiedWasmUrls(
+      { mjs: paths.mjs, wasm: paths.wasm },
+      deps.runtimeManifest,
+      {
+        fetchImpl: deps.baseFetch,
+        createObjectUrl: deps.createObjectUrl,
+        revokeObjectUrl: deps.revokeObjectUrl,
+      },
+    );
+    if (verified.matched) {
+      if (verified.ok) {
+        releaseActiveWasmUrls();
+        releaseWasmUrls = verified.release;
+        paths.mjs = verified.mjsUrl;
+        paths.wasm = verified.wasmUrl;
+        return true;
       }
+      for (const f of verified.failures) {
+        attempts.push({
+          key: 'runtime',
+          label: 'ONNX WASM runtime',
+          ok: false,
+          stage: 'integrity',
+          kind: /sha-256|size|not pinned/i.test(f.message) ? 'integrity' : deps.isOffline() ? 'offline' : 'wasm',
+          url: sanitizeUrl(f.url),
+          host: hostOf(f.url),
+          message: cleanMessage(f.message),
+        });
+      }
+      return false;
     }
     const m = /^(https:\/\/)cdn\.jsdelivr\.net(\/npm\/onnxruntime-web@[^/]+\/dist\/)(.+)$/.exec(paths.wasm);
     const hosts: { host: string; mjs: string; wasm: string }[] = [{ host: new URL(paths.wasm).host, mjs: paths.mjs, wasm: paths.wasm }];
@@ -390,6 +410,7 @@ export function createEngine(deps: EngineDeps) {
       }
       const wasmReady = await ensureWasmHost(env, attempts);
       if (!wasmReady) {
+        releaseActiveWasmUrls();
         fail('The ONNX WASM runtime could not be verified from any source.');
         return;
       }
@@ -551,8 +572,10 @@ export function createEngine(deps: EngineDeps) {
           await disposeGenerator(built);
         }
       }
+      if (!generator) releaseActiveWasmUrls();
       fail(summarizeFailures(attempts));
     } catch (err) {
+      if (!generator) releaseActiveWasmUrls();
       fail(cleanMessage(err) || 'Failed to load the on-device model.');
     } finally {
       loading = false;

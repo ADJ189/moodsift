@@ -53,13 +53,18 @@ const CSP_DIRECTIVES = [
 const CSP_POLICY = CSP_DIRECTIVES.join('; ');
 
 // Dedicated on-device AI workers (ai-worker, embedding-worker) load
-// onnxruntime-web's dynamic loader via `import('blob:...')`. Keep `blob:` out
-// of the document and all other script responses.
-const CSP_AI_WORKER_POLICY = CSP_DIRECTIVES.map((directive) =>
-  directive.startsWith('script-src ')
-    ? directive.replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' blob:")
-    : directive
-).join('; ');
+// onnxruntime-web's dynamic loader via `import('blob:...')` and fetch verified
+// WASM bytes from `blob:` URLs. Keep `blob:` out of the document and all other
+// script responses.
+const CSP_AI_WORKER_POLICY = CSP_DIRECTIVES.map((directive) => {
+  if (directive.startsWith('script-src ')) {
+    return directive.replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' blob:");
+  }
+  if (directive.startsWith('connect-src ')) {
+    return `${directive} blob:`;
+  }
+  return directive;
+}).join('; ');
 
 const AI_WORKER_SCRIPT_RE = /^\/assets\/(?:ai|embedding)-worker-[^/]+\.js$/;
 

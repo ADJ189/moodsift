@@ -90,6 +90,13 @@ type ExtractorResult =
   | { ok: false; error: 'integrity-failed' | 'embedder-unavailable'; backend: 'webgpu' | 'wasm' | null; shaderF16: boolean };
 
 let extractorPromise: Promise<ExtractorResult> | null = null;
+let releaseWasmUrls: (() => void) | null = null;
+
+function releaseActiveWasmUrls(): void {
+  const fn = releaseWasmUrls;
+  releaseWasmUrls = null;
+  fn?.();
+}
 
 async function probeWebGpu(): Promise<{ available: boolean; shaderF16: boolean }> {
   try {
@@ -209,8 +216,11 @@ async function getExtractor(
           );
           if (verified.matched) {
             if (!verified.ok) {
+              releaseActiveWasmUrls();
               return { ok: false, error: 'integrity-failed', backend: null, shaderF16: false };
             }
+            releaseActiveWasmUrls();
+            releaseWasmUrls = verified.release;
             paths.mjs = verified.mjsUrl;
             paths.wasm = verified.wasmUrl;
           }
@@ -263,7 +273,10 @@ async function getExtractor(
     })().catch((): ExtractorResult => ({ ok: false, error: 'embedder-unavailable', backend: null, shaderF16: false }));
   }
   const resolved = await extractorPromise;
-  if (!resolved.ok) extractorPromise = null;
+  if (!resolved.ok) {
+    releaseActiveWasmUrls();
+    extractorPromise = null;
+  }
   return resolved;
 }
 

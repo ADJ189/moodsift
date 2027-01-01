@@ -219,7 +219,7 @@ export async function resolveVerifiedWasmUrls(
   deps: VerifiedWasmDeps,
 ): Promise<
   | { matched: false }
-  | { matched: true; ok: true; mjsUrl: string; wasmUrl: string; sourceHost: string }
+  | { matched: true; ok: true; mjsUrl: string; wasmUrl: string; sourceHost: string; release: () => void }
   | { matched: true; ok: false; failures: RuntimeSourceFailure[] }
 > {
   const ort = manifest.onnxruntimeWeb;
@@ -254,12 +254,30 @@ export async function resolveVerifiedWasmUrls(
       wasmBuf.set(wasmBytes);
       mjsUrl = deps.createObjectUrl(new Blob([mjsBuf], { type: 'text/javascript' }));
       wasmUrl = deps.createObjectUrl(new Blob([wasmBuf], { type: 'application/wasm' }));
+      const createdMjs = mjsUrl;
+      const createdWasm = wasmUrl;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        try {
+          deps.revokeObjectUrl(createdMjs);
+        } catch {
+          // Best-effort revocation
+        }
+        try {
+          deps.revokeObjectUrl(createdWasm);
+        } catch {
+          // Best-effort revocation
+        }
+      };
       return {
         matched: true,
         ok: true,
-        mjsUrl,
-        wasmUrl,
+        mjsUrl: createdMjs,
+        wasmUrl: createdWasm,
         sourceHost: new URL(base).host,
+        release,
       };
     } catch (err) {
       if (mjsUrl) deps.revokeObjectUrl(mjsUrl);
