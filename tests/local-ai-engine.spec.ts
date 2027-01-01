@@ -7,7 +7,7 @@ import type { RuntimeManifestShape } from '../src/lib/ai-runtime-integrity';
 
 const MOCK_RUNTIME_MANIFEST: RuntimeManifestShape = {
   schema: 1,
-  transformers: { package: '@huggingface/transformers', version: '4.4.0', file: 'dist/transformers.web.min.js', size: 1, sha256: '0'.repeat(64), urls: [] },
+  transformers: { package: '@huggingface/transformers', version: '4.4.0', file: 'dist/transformers.min.js', size: 1, sha256: '0'.repeat(64), urls: [] },
   onnxruntimeWeb: { package: 'onnxruntime-web', version: '1.31.1', baseUrls: [], files: {} },
 };
 

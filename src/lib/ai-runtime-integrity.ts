@@ -154,9 +154,11 @@ export interface VerifiedImportDeps {
   timeoutMs?: number;
 }
 
-/** Downloads the pinned Transformers.js bundle from the first mirror whose bytes
- * match SHA-256 + size, executes it via a temporary `blob:` URL, and revokes
- * the URL immediately after import completes. Returns `{ mod, failures }`. */
+/** Downloads the pinned self-contained Transformers.js bundle from the first
+ * mirror whose bytes match SHA-256 + size, executes it via a temporary `blob:`
+ * URL, and revokes the URL immediately after import completes. The pinned
+ * artifact must have zero bare module imports so `import(blobUrl)` links
+ * without external specifiers. Returns `{ mod, sourceUrl }` or `{ ok: false, failures }`. */
 export async function importVerifiedRuntime(
   manifest: RuntimeManifestShape,
   deps: VerifiedImportDeps,

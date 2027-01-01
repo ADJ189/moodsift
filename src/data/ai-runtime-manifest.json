@@ -3,13 +3,13 @@
   "transformers": {
     "package": "@huggingface/transformers",
     "version": "4.4.0",
-    "file": "dist/transformers.web.min.js",
-    "size": 528524,
-    "sha256": "7e3daf9b01dc987c4470fb3809d1553601a20c55b1c555dca0640f1dccd42fd1",
+    "file": "dist/transformers.min.js",
+    "size": 651545,
+    "sha256": "18d9d80795bc14f6ff6e31809c83213a3b851d61b59a259ffa4e1de835729f56",
     "urls": [
-      "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.web.min.js",
-      "https://fastly.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.web.min.js",
-      "https://unpkg.com/@huggingface/transformers@4.4.0/dist/transformers.web.min.js"
+      "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.min.js",
+      "https://fastly.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.min.js",
+      "https://unpkg.com/@huggingface/transformers@4.4.0/dist/transformers.min.js"
     ]
   },
   "onnxruntimeWeb": {

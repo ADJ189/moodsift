@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MANIFEST_PATH = resolve(ROOT, 'src/data/ai-runtime-manifest.json');
 
-const RUNTIME_JS_REL = 'dist/transformers.web.min.js';
+const RUNTIME_JS_REL = 'dist/transformers.min.js';
 const ORT_FILES = [
   'ort-wasm-simd-threaded.mjs',
   'ort-wasm-simd-threaded.wasm',

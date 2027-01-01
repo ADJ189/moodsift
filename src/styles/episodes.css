@@ -432,7 +432,8 @@
 }
 
 .sg-open-episodes-btn:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring);
 }
 
@@ -509,7 +510,8 @@
 }
 
 .sg-comments-report-link:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring);
   border-radius: 4px;
 }
@@ -557,7 +559,8 @@ a.sg-comment-author:hover {
 }
 
 a.sg-comment-author:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring);
   border-radius: 4px;
 }
@@ -742,6 +745,10 @@ a.sg-comment-author:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+.ep-header-body:only-child {
+  grid-column: 1 / -1;
 }
 
 .ep-header-body h1 {

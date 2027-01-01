@@ -1085,6 +1085,47 @@ export function parseTasteMemoryImport(text: string): { ok: true; preview: Taste
   };
 }
 
+export interface WatchlistMergeImpact {
+  /** Existing titles currently in the watchlist that would be evicted by MAX_WATCHLIST. */
+  removedFromCurrent: number;
+  /** New titles from the backup that would not fit under MAX_WATCHLIST. */
+  removedFromBackup: number;
+}
+
+function mergeWatchlists(
+  currentWatchlist: readonly WatchlistEntry[],
+  incomingWatchlist: readonly WatchlistEntry[],
+): { merged: WatchlistEntry[]; removedFromCurrent: number; removedFromBackup: number } {
+  const currentKeys = new Set(currentWatchlist.map((w) => keyOf(w)));
+  const seenIncoming = new Set<string>();
+  const newFromBackup: WatchlistEntry[] = [];
+  for (const w of incomingWatchlist) {
+    const k = keyOf(w);
+    if (currentKeys.has(k) || seenIncoming.has(k)) continue;
+    seenIncoming.add(k);
+    newFromBackup.push(w);
+  }
+  const merged = [...currentWatchlist, ...newFromBackup]
+    .sort((a, b) => b.addedAt - a.addedAt)
+    .slice(0, MAX_WATCHLIST);
+  const keptKeys = new Set(merged.map((w) => keyOf(w)));
+  return {
+    merged,
+    removedFromCurrent: currentWatchlist.filter((w) => !keptKeys.has(keyOf(w))).length,
+    removedFromBackup: newFromBackup.filter((w) => !keptKeys.has(keyOf(w))).length,
+  };
+}
+
+/** Calculates how many titles merging `incomingWatchlist` into `currentWatchlist`
+ * would drop due to `MAX_WATCHLIST`, reported separately for current vs. backup. */
+export function previewWatchlistMerge(
+  incomingWatchlist: readonly WatchlistEntry[],
+  currentWatchlist: readonly WatchlistEntry[] = getProfile().watchlist,
+): WatchlistMergeImpact {
+  const { removedFromCurrent, removedFromBackup } = mergeWatchlists(currentWatchlist, incomingWatchlist);
+  return { removedFromCurrent, removedFromBackup };
+}
+
 /** Applies a previewed backup. `replace` swaps the whole profile; `merge` adds
  * to it (an in-app rating beats an imported one, otherwise the newer rating
  * wins, and the same title is never counted twice). Merge keeps the current
@@ -1105,11 +1146,8 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
       else if (ex.source === 'import' && h.source !== 'import') byKey.set(k, h);
       else if (h.ratedAt > ex.ratedAt) byKey.set(k, h);
     }
-    const have = new Set(cur.watchlist.map((w) => keyOf(w)));
     cur.history = capHistory([...byKey.values()]);
-    cur.watchlist = [...cur.watchlist, ...incoming.watchlist.filter((w) => !have.has(keyOf(w)))]
-      .sort((a, b) => b.addedAt - a.addedAt)
-      .slice(0, MAX_WATCHLIST);
+    cur.watchlist = mergeWatchlists(cur.watchlist, incoming.watchlist).merged;
     const haveWatched = new Set((cur.watched ?? []).map((w) => keyOf(w)));
     const incomingWatched = (incoming.watched ?? []).filter((w) => !haveWatched.has(keyOf(w)));
     if (incomingWatched.length > 0) {

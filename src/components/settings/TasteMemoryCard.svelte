@@ -7,6 +7,7 @@
     getTasteMemoryInfo,
     MAX_IMPORT_CHARS,
     parseTasteMemoryImport,
+    previewWatchlistMerge,
     setPersonalizationPaused,
     subscribeTasteMemory,
     type TasteMemoryPreview,
@@ -33,6 +34,11 @@
   const info = $derived.by(() => {
     void tick;
     return getTasteMemoryInfo();
+  });
+
+  const mergeImpact = $derived.by(() => {
+    void tick;
+    return preview ? previewWatchlistMerge(preview.profile.watchlist) : null;
   });
 
   onMount(() => {
@@ -89,6 +95,19 @@
 
   function applyBackup(mode: 'replace' | 'merge') {
     if (!preview) return;
+    if (mode === 'merge' && mergeImpact && mergeImpact.removedFromCurrent > 0) {
+      const backupNote =
+        mergeImpact.removedFromBackup > 0
+          ? ` and ${plural(mergeImpact.removedFromBackup, 'older title')} from the backup will not be added`
+          : '';
+      if (
+        !confirm(
+          `Merging will remove ${plural(mergeImpact.removedFromCurrent, 'existing title')} from your current watchlist to stay within the 1,500 limit${backupNote}. Continue?`
+        )
+      ) {
+        return;
+      }
+    }
     const saved = applyTasteMemoryImport(preview.profile, mode);
     preview = null;
     importMsg = saved
@@ -191,8 +210,21 @@
     <div class="tm-preview">
       {#if preview}
         <p class="setting-hint">
-          This backup has {plural(preview.ratedCount, 'rated title')} ({preview.importedCount.toLocaleString()} imported) and {plural(preview.watchlistCount, 'watchlist title')}.{preview.skippedRows > 0 ? ` ${plural(preview.skippedRows, 'row')} could not be used and will be skipped.` : ''}{(preview.trimmedWatchlist ?? 0) > 0 ? ` ${plural(preview.trimmedWatchlist ?? 0, 'older watchlist title')} exceed the 1,500 limit and will not be kept.` : ''}
+          This backup has {plural(preview.ratedCount, 'rated title')} ({preview.importedCount.toLocaleString()} imported) and {plural(preview.watchlistCount, 'watchlist title')}.{preview.skippedRows > 0 ? ` ${plural(preview.skippedRows, 'row')} could not be used and will be skipped.` : ''}{(preview.trimmedWatchlist ?? 0) > 0 ? ` ${plural(preview.trimmedWatchlist ?? 0, 'older watchlist title')} in this backup exceed the 1,500 limit and will not be kept.` : ''}
         </p>
+        {#if mergeImpact && (mergeImpact.removedFromCurrent > 0 || mergeImpact.removedFromBackup > 0)}
+          <p
+            class={mergeImpact.removedFromCurrent > 0 ? 'setting-hint warn' : 'setting-hint'}
+            role={mergeImpact.removedFromCurrent > 0 ? 'alert' : 'status'}
+            data-tm="merge-warning"
+          >
+            {mergeImpact.removedFromCurrent > 0
+              ? `Merging will remove ${plural(mergeImpact.removedFromCurrent, 'existing title')} from your current watchlist to stay within the 1,500 limit.`
+              : ''}{mergeImpact.removedFromCurrent > 0 && mergeImpact.removedFromBackup > 0 ? ' ' : ''}{mergeImpact.removedFromBackup > 0
+              ? `${plural(mergeImpact.removedFromBackup, 'title')} from this backup will not be kept due to the 1,500 limit.`
+              : ''}
+          </p>
+        {/if}
         <div class="ai-diag-actions">
           <button
             class="btn btn-primary"

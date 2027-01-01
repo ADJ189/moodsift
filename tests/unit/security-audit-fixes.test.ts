@@ -19,6 +19,7 @@ import {
   EXPORT_FORMAT,
   getProfile,
   parseTasteMemoryImport,
+  previewWatchlistMerge,
 } from '../../src/lib/profile.ts';
 import { sanitizeErrorEvent } from '../../src/lib/sentry-privacy.ts';
 // @ts-expect-error — plain .mjs script, no type declarations
@@ -78,12 +79,12 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
     transformers: {
       package: '@huggingface/transformers',
       version: '4.4.0',
-      file: 'dist/transformers.web.min.js',
+      file: 'dist/transformers.min.js',
       size: expected.size,
       sha256: expected.sha256,
       urls: [
-        'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.web.min.js',
-        'https://unpkg.com/@huggingface/transformers@4.4.0/dist/transformers.web.min.js',
+        'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0/dist/transformers.min.js',
+        'https://unpkg.com/@huggingface/transformers@4.4.0/dist/transformers.min.js',
       ],
     },
     onnxruntimeWeb: {
@@ -148,12 +149,41 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
 test('C-01: committed ai-runtime-manifest.json matches local dist pins and worker document script-src drops CDNs', async () => {
   const manifest = JSON.parse(read('src/data/ai-runtime-manifest.json')) as RuntimeManifestShape;
   assert.equal(manifest.schema, 1);
+  assert.equal(manifest.transformers.file, 'dist/transformers.min.js', 'runtime bundle must be self-contained for blob: URL import');
   assert.ok(manifest.transformers.urls.length >= 2);
   for (const url of manifest.transformers.urls) {
     assert.equal(new URL(url).hostname === 'esm.sh', false, 'mutable esm.sh wrapper must not be used for runtime import');
   }
   const generated = (await buildRuntimeManifest()) as RuntimeManifestShape;
   assert.deepEqual(manifest, generated, 'committed ai-runtime-manifest.json must match installed node_modules pins');
+  const bundlePath = resolve(ROOT, 'node_modules', manifest.transformers.package, manifest.transformers.file);
+  const bundleBytes = readFileSync(bundlePath);
+  const capturedBlobs = new Map<string, Blob>();
+  let revokedBlob: string | null = null;
+  const linked = await importVerifiedRuntime(manifest, {
+    fetchImpl: async () => new Response(bundleBytes, { status: 200 }),
+    createObjectUrl: (blob) => {
+      const id = 'blob:real-runtime-test';
+      capturedBlobs.set(id, blob);
+      return id;
+    },
+    revokeObjectUrl: (url) => {
+      revokedBlob = url;
+    },
+    importModule: async (blobUrl) => {
+      const blob = capturedBlobs.get(blobUrl);
+      assert.ok(blob, 'expected verified blob for module linking test');
+      const dataUrl = `data:text/javascript;base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}`;
+      return import(dataUrl);
+    },
+  });
+  assert.equal(linked.ok, true, 'real pinned runtime artifact must verify and link with zero external bare imports');
+  if (linked.ok) {
+    const mod = linked.mod as { pipeline?: unknown; env?: unknown };
+    assert.equal(typeof mod.pipeline, 'function');
+    assert.equal(typeof mod.env, 'object');
+  }
+  assert.equal(revokedBlob, 'blob:real-runtime-test');
   const workerSrc = read('worker/index.ts');
   const scriptSrcLine = workerSrc.split(/\r?\n/).find((line) => line.includes('script-src ')) ?? '';
   for (const host of ['esm.sh', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'unpkg.com']) {
@@ -214,12 +244,27 @@ test('C-03: all GitHub Actions workflows are SHA-pinned with no pull_request_tar
   const workflowsDir = resolve(ROOT, '.github/workflows');
   const files = readdirSync(workflowsDir).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
   assert.ok(files.length >= 4);
+  const fullShaActionRe = /^[^@\s]+@[0-9a-f]{40}$/i;
+  const pinnedDockerRe = /^docker:\/\/.+@sha256:[0-9a-f]{64}$/i;
+  let externalActionCount = 0;
   for (const file of files) {
     const content = readFileSync(resolve(workflowsDir, file), 'utf8');
     assert.equal(content.includes('pull_request_target'), false, `${file} must not use pull_request_target`);
-    const tagPins = content.match(/uses:\s*[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@v\d+/g) ?? [];
-    assert.deepEqual(tagPins, [], `${file} contains tag-pinned actions: ${tagPins.join(', ')}`);
+    for (const rawLine of content.split(/\r?\n/)) {
+      if (/^\s*#/.test(rawLine)) continue;
+      const match = rawLine.match(/^\s*(?:-\s*)?uses:\s*(.+)$/);
+      if (!match) continue;
+      const ref = match[1]!.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
+      if (ref.startsWith('./')) continue;
+      if (ref.startsWith('docker://')) {
+        assert.match(ref, pinnedDockerRe, `${file} contains unpinned Docker action reference: ${ref}`);
+        continue;
+      }
+      externalActionCount += 1;
+      assert.match(ref, fullShaActionRe, `${file} contains non-40-hex-SHA action reference: ${ref}`);
+    }
   }
+  assert.ok(externalActionCount > 0, 'expected to inspect at least one external GitHub Action reference');
 });
 
 test('C-04: OMDb proxy never caches unvalidated HEAD 200 responses while GET Response=True caches 24h', async () => {
@@ -304,12 +349,23 @@ test('C-05: profile import caps watchlist length, truncates profile id, and drop
     applyTasteMemoryImport(parsed.preview.profile, 'replace');
     const merged = makeBackup('incoming', [
       { id: 99999, tmdbType: 'tv', title: 'Newest', year: 2025, posterPath: null, addedAt: 5000 },
+      { id: 99998, tmdbType: 'movie', title: 'Older New', year: 2020, posterPath: null, addedAt: 10 },
+      { id: 99997, tmdbType: 'movie', title: 'Oldest New', year: 2020, posterPath: null, addedAt: 5 },
+      { id: 1600, tmdbType: 'movie', title: 'Duplicate Existing', year: 2020, posterPath: null, addedAt: 1600 },
     ]);
     assert.equal(merged.ok, true);
     if (merged.ok) {
+      const impact = previewWatchlistMerge(merged.preview.profile.watchlist);
+      assert.deepEqual(impact, { removedFromCurrent: 1, removedFromBackup: 2 });
+      const beforeIds = new Set(getProfile().watchlist.map((w) => `${w.tmdbType}:${w.id}`));
       applyTasteMemoryImport(merged.preview.profile, 'merge');
+      const afterIds = new Set(getProfile().watchlist.map((w) => `${w.tmdbType}:${w.id}`));
+      const actuallyRemovedFromCurrent = [...beforeIds].filter((k) => !afterIds.has(k)).length;
+      assert.equal(actuallyRemovedFromCurrent, impact.removedFromCurrent);
       assert.equal(getProfile().watchlist.length, 1500);
       assert.equal(getProfile().watchlist[0]!.id, 99999);
+      assert.equal(afterIds.has('movie:99998'), false);
+      assert.equal(afterIds.has('movie:99997'), false);
     }
   } finally {
     restoreLocalStorage();
