@@ -14,6 +14,11 @@ import {
   type HeatmapThemeId,
 } from '../../src/lib/heatmap-theme.ts';
 import { contrastRatio, parseColor } from './color-contrast-helper.ts';
+import {
+  mockLocalStorage,
+  mockThrowingLocalStorage,
+  restoreLocalStorage,
+} from './storage-mock-helper.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const BANDS = ['peak', 'awesome', 'great', 'good', 'average', 'bad', 'weak'] as const;
@@ -35,35 +40,13 @@ function extractVars(css: string, selector: string): Record<string, string> {
   return vars;
 }
 
-const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-
-function mockStorage(store: Map<string, string>) {
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-      removeItem: (k: string) => {
-        store.delete(k);
-      },
-      key: (i: number) => [...store.keys()][i] ?? null,
-      get length() {
-        return store.size;
-      },
-    },
-  });
-}
-
 afterEach(() => {
-  if (origDesc) Object.defineProperty(globalThis, 'localStorage', origDesc);
-  else delete (globalThis as { localStorage?: unknown }).localStorage;
+  restoreLocalStorage();
 });
 
 test('heatmap theme persistence validates ids and falls back to classic', () => {
   const store = new Map<string, string>();
-  mockStorage(store);
+  mockLocalStorage(store);
 
   assert.equal(DEFAULT_HEATMAP_THEME, 'classic');
   assert.equal(HEATMAP_THEMES.length, 8);
@@ -79,12 +62,7 @@ test('heatmap theme persistence validates ids and falls back to classic', () => 
   assert.equal(setHeatmapTheme('unknown' as HeatmapThemeId), false);
 
   // Thrown storage access degrades silently
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    get() {
-      throw new Error('blocked');
-    },
-  });
+  mockThrowingLocalStorage('blocked');
   assert.equal(getHeatmapTheme(), 'classic');
   assert.equal(setHeatmapTheme('aurora'), false);
 });

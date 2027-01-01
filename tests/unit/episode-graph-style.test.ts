@@ -15,37 +15,20 @@ import {
   type EpisodeGraphStyle,
 } from '../../src/lib/episode-graph-style.ts';
 import { keysForResetScope, searchSettings } from '../../src/lib/settings-schema.ts';
-
-const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-
-function mockStorage(store: Map<string, string>) {
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-      removeItem: (k: string) => {
-        store.delete(k);
-      },
-      key: (i: number) => [...store.keys()][i] ?? null,
-      get length() {
-        return store.size;
-      },
-    },
-  });
-}
+import {
+  mockLocalStorage,
+  mockThrowingLocalStorage,
+  restoreLocalStorage,
+} from './storage-mock-helper.ts';
 
 afterEach(() => {
   __resetEpisodeGraphStyleForTests();
-  if (origDesc) Object.defineProperty(globalThis, 'localStorage', origDesc);
-  else delete (globalThis as { localStorage?: unknown }).localStorage;
+  restoreLocalStorage();
 });
 
 test('episode graph style defaults to smooth, validates values, and notifies subscribers', () => {
   const store = new Map<string, string>();
-  mockStorage(store);
+  mockLocalStorage(store);
 
   assert.equal(DEFAULT_EPISODE_GRAPH_STYLE, 'smooth');
   assert.deepEqual(
@@ -81,16 +64,11 @@ test('episode graph style defaults to smooth, validates values, and notifies sub
 
 test('corrupt or throwing storage falls back cleanly to smooth and keeps session state', () => {
   const store = new Map<string, string>([[EPISODE_GRAPH_KEY, '{"bad":true}']]);
-  mockStorage(store);
+  mockLocalStorage(store);
   assert.equal(getEpisodeGraphStyle(), 'smooth');
 
   __resetEpisodeGraphStyleForTests();
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    get() {
-      throw new Error('SecurityError');
-    },
-  });
+  mockThrowingLocalStorage('SecurityError');
   assert.equal(getEpisodeGraphStyle(), 'smooth');
   assert.equal(setEpisodeGraphStyle('range'), false);
   assert.equal(isEpisodeGraphStylePersisted(), false);
