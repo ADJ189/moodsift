@@ -22,6 +22,7 @@ import {
   formatBandLabel,
   HEATMAP_BANDS,
   isThinEpisode,
+  pickDefaultSeason,
 } from '../../src/lib/series-trajectory.ts';
 
 const origFetch = globalThis.fetch;
@@ -350,4 +351,181 @@ test('7-band scale boundaries, thin preservation, labels, and top-6 tie breaking
   assert.equal(tieShow.topRatedEpisodes[1]?.episode, 2, 'higher votes wins tie');
   assert.equal(tieShow.topRatedEpisodes[2]?.episode, 1);
   assert.equal(tieShow.topRatedEpisodes.some((e) => e.season === 2), false, 'thin excluded from topRatedEpisodes');
+});
+
+test('data chaos: extreme shapes, hostile values, gaps, duplicates, and out-of-order rows', async () => {
+  const mk = (season: number, episode: number, rating: number | null, votes = 150): SeriesGraphEpisode => ({
+    season,
+    episode,
+    rating,
+    votes,
+    confidence: classifyConfidence(rating, votes),
+  });
+
+  // 0 episodes and 1 episode
+  const empty = analyzeSeriesTrajectory([]);
+  assert.equal(empty.seasons.length, 0);
+  assert.equal(empty.totalCells, 0);
+  assert.equal(empty.shouldDefaultSingleSeason, false);
+  assert.deepEqual(buildHeatmapGrid(empty, 'seasons-columns'), { columnHeaders: [], rowHeaders: [], cells: [] });
+
+  const one = analyzeSeriesTrajectory([mk(1, 1, 10.0, 1_000_000_000)]);
+  assert.equal(one.seasons.length, 1);
+  assert.equal(one.overallAverage, 10);
+  assert.equal(one.shouldDefaultSingleSeason, false);
+
+  // Supernatural 15x23 (345 cells) stays open by default
+  const snEps: SeriesGraphEpisode[] = [];
+  for (let s = 1; s <= 15; s++) {
+    for (let e = 1; e <= 23; e++) snEps.push(mk(s, e, 7.5 + ((s + e) % 20) / 10));
+  }
+  const sn = analyzeSeriesTrajectory(snEps);
+  assert.equal(sn.totalCells, 345);
+  assert.equal(sn.suggestSingleSeason, true);
+  assert.equal(sn.shouldDefaultSingleSeason, false);
+
+  // Massive shows default to single season with highest usableCount (tie -> latest)
+  const longAnime = analyzeSeriesTrajectory(Array.from({ length: 1000 }, (_, i) => mk(1, i + 1, 8.2)));
+  assert.equal(longAnime.shouldDefaultSingleSeason, true);
+  assert.equal(pickDefaultSeason(longAnime.seasons), 1);
+
+  const unevenEps: SeriesGraphEpisode[] = [
+    ...Array.from({ length: 500 }, (_, i) => mk(1, i + 1, 7.9)),
+    mk(2, 1, 8.5),
+    mk(3, 1, 9.0, 5), // thin only
+  ];
+  const uneven = analyzeSeriesTrajectory(unevenEps);
+  assert.equal(uneven.shouldDefaultSingleSeason, true);
+  assert.equal(pickDefaultSeason(uneven.seasons), 1, 'picks highest usableCount season');
+
+  // Tie in usableCount breaks toward latest season
+  const tieDefault = analyzeSeriesTrajectory([
+    mk(1, 1, 8.0), mk(1, 2, 8.0),
+    mk(3, 1, 8.5), mk(3, 2, 8.5),
+    mk(7, 1, 9.0, 5), // thin only
+  ]);
+  assert.equal(pickDefaultSeason(tieDefault.seasons), 3);
+
+  // 50x100 (5000 cells) & Season 0 with 500 specials
+  const big50: SeriesGraphEpisode[] = [];
+  for (let s = 0; s <= 50; s++) {
+    const cap = s === 0 ? 500 : 100;
+    for (let e = 1; e <= cap; e++) big50.push(mk(s, e, 6.5 + (e % 30) / 10));
+  }
+  const bigSummary = analyzeSeriesTrajectory(big50);
+  assert.equal(bigSummary.specials.length, 500);
+  assert.equal(bigSummary.seasons.length, 50);
+  assert.equal(bigSummary.totalCells, 5000);
+  assert.equal(bigSummary.shouldDefaultSingleSeason, true);
+
+  // Exact band boundaries incl. 0, 0.1, 4.99, 5.0, 6.0, 7.0, 8.0, 9.0, 9.69, 9.7, 10.0
+  assert.equal(classifyRatingValue(0), 'weak');
+  assert.equal(classifyRatingValue(0.1), 'weak');
+  assert.equal(classifyRatingValue(4.99), 'weak');
+  assert.equal(classifyRatingValue(5.0), 'bad');
+  assert.equal(classifyRatingValue(6.0), 'average');
+  assert.equal(classifyRatingValue(7.0), 'good');
+  assert.equal(classifyRatingValue(8.0), 'great');
+  assert.equal(classifyRatingValue(9.0), 'awesome');
+  assert.equal(classifyRatingValue(9.69), 'awesome');
+  assert.equal(classifyRatingValue(9.7), 'peak');
+  assert.equal(classifyRatingValue(10.0), 'peak');
+  assert.equal(classifyRatingValue(Number.NaN), 'missing');
+  assert.equal(classifyRatingValue(Number.POSITIVE_INFINITY), 'missing');
+
+  // Hostile parser payload: duplicates, out-of-order, negative/above-10, NaN, Infinity, numeric strings, episode 5000/5001
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        episodes: [
+          { season: 3, episode: 2, rating: '9.4', votes: '250' },
+          { season: 3, episode: 2, rating: 1.0, votes: 999 }, // duplicate ignored
+          { season: 1, episode: 5, rating: 12.0, votes: 100 }, // >10 -> null
+          { season: 1, episode: 6, rating: -2.0, votes: 100 }, // <0 -> null
+          { season: 1, episode: 7, rating: 'NaN', votes: 100 },
+          { season: 1, episode: 8, rating: 'Infinity', votes: 100 },
+          { season: 1, episode: 5000, rating: 8.0, votes: 25 },
+          { season: 1, episode: 5001, rating: 8.0, votes: 25 }, // over cap dropped
+          { season: 7, episode: 1, rating: 7.0, votes: 24 }, // thin
+          { season: 7, episode: 2, rating: 7.0, votes: 0 }, // missing
+          { season: 2, episode: 1, rating: 0, votes: 50 }, // rating 0 -> missing
+        ],
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  const parsed = await fetchSeriesEpisodes(777);
+  assert.ok(parsed);
+  assert.equal(parsed.some((e) => e.episode === 5001), false);
+  const s3e2 = parsed.find((e) => e.season === 3 && e.episode === 2)!;
+  assert.equal(s3e2.rating, 9.4, 'first duplicate kept');
+  assert.equal(parsed.find((e) => e.season === 1 && e.episode === 5)?.rating, null);
+  assert.equal(parsed.find((e) => e.season === 1 && e.episode === 6)?.rating, null);
+  assert.equal(parsed.find((e) => e.season === 1 && e.episode === 7)?.rating, null);
+  assert.equal(parsed.find((e) => e.season === 1 && e.episode === 8)?.rating, null);
+  assert.equal(parsed.find((e) => e.season === 1 && e.episode === 5000)?.confidence, 'indicative');
+  assert.equal(parsed.find((e) => e.season === 7 && e.episode === 1)?.confidence, 'thin');
+  assert.equal(parsed.find((e) => e.season === 7 && e.episode === 2)?.confidence, 'missing');
+  assert.equal(parsed.find((e) => e.season === 2 && e.episode === 1)?.confidence, 'missing');
+});
+
+test('property tests: seeded random grids preserve exact coordinates, counts, and filtered subset', () => {
+  let s = 987654321;
+  const rng = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  for (let trial = 0; trial < 20; trial++) {
+    const eps: SeriesGraphEpisode[] = [];
+    const seasonCount = 1 + Math.floor(rng() * 8);
+    const chosenSeasons = new Set<number>();
+    while (chosenSeasons.size < seasonCount) chosenSeasons.add(1 + Math.floor(rng() * 12));
+    const expectedKeys = new Set<string>();
+
+    for (const season of chosenSeasons) {
+      const epCount = 1 + Math.floor(rng() * 15);
+      for (let k = 0; k < epCount; k++) {
+        const episode = 1 + Math.floor(rng() * 20);
+        const key = `${season}:${episode}`;
+        if (expectedKeys.has(key)) continue;
+        expectedKeys.add(key);
+        const rating = Number((1 + rng() * 9).toFixed(1));
+        const votes = 1 + Math.floor(rng() * 500);
+        eps.push({ season, episode, rating, votes, confidence: classifyConfidence(rating, votes) });
+      }
+    }
+
+    const summary = analyzeSeriesTrajectory(eps);
+    const colsGrid = buildHeatmapGrid(summary, 'seasons-columns');
+    const rowsGrid = buildHeatmapGrid(summary, 'seasons-rows');
+
+    assert.equal(colsGrid.cells.length, colsGrid.rowHeaders.length);
+    for (const row of colsGrid.cells) assert.equal(row.length, colsGrid.columnHeaders.length);
+    assert.equal(rowsGrid.cells.length, colsGrid.columnHeaders.length);
+    assert.equal(rowsGrid.columnHeaders.length, colsGrid.rowHeaders.length);
+
+    const seenCols = new Set<string>();
+    for (let r = 0; r < colsGrid.cells.length; r++) {
+      for (let c = 0; c < colsGrid.cells[r]!.length; c++) {
+        const cell = colsGrid.cells[r]![c];
+        if (!cell) continue;
+        assert.equal(colsGrid.columnHeaders[c], `S${cell.season}`);
+        assert.equal(colsGrid.rowHeaders[r], `E${cell.episode}`);
+        const key = `${cell.season}:${cell.episode}`;
+        assert.equal(seenCols.has(key), false);
+        seenCols.add(key);
+      }
+    }
+    assert.equal(seenCols.size, expectedKeys.size);
+
+    const targetSeason = summary.seasons[0]!.season;
+    const filtered = buildHeatmapGrid(summary, 'seasons-columns', targetSeason);
+    assert.deepEqual(filtered.columnHeaders, [`S${targetSeason}`]);
+    const filteredCount = filtered.cells.flat().filter(Boolean).length;
+    assert.equal(filteredCount, summary.seasons[0]!.episodes.length);
+    assert.ok(filteredCount <= expectedKeys.size);
+  }
 });

@@ -24,7 +24,8 @@ function extractVars(css: string, selector: string): Record<string, string> {
   const m = re.exec(css);
   assert.ok(m, `Missing CSS block for ${selector}`);
   const vars: Record<string, string> = {};
-  for (const decl of m[1]!.split(';')) {
+  const body = m[1]!.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const decl of body.split(';')) {
     const idx = decl.indexOf(':');
     if (idx === -1) continue;
     const key = decl.slice(0, idx).trim();
@@ -131,5 +132,25 @@ test('all 8 heatmap themes x dark/light x 7 bands meet WCAG AA >= 4.5:1 contrast
   const crosshairBlocks = css.match(/\[data-crosshair-active='true'\][^{]*\{[^}]*\}/g) ?? [];
   for (const block of crosshairBlocks) {
     assert.ok(!/opacity\s*:\s*(?:0(?:\.\d+)?|\.\d+)/.test(block), `Crosshair rule dims cell opacity: ${block}`);
+  }
+
+  // Peak cells use a crisp ring (no blur shadow cost on dense grids)
+  const peakRule = /\.ep-cell-peak\s*\{([^}]*)\}/.exec(css);
+  assert.ok(peakRule, 'Missing .ep-cell-peak rule');
+  assert.equal(/0\s+0\s+14px/.test(peakRule[1]!), false, 'Blurred peak shadow should be removed');
+
+  // Trend marks must maintain >= 3:1 non-text contrast in both dark and light modes
+  const tokensCss = readFileSync(resolve(ROOT, 'src/styles/tokens.css'), 'utf8');
+  for (const [label, selector] of [
+    ['dark', ':root'],
+    ['light', ":root[data-theme='light']"],
+  ] as const) {
+    const tVars = extractVars(tokensCss, selector);
+    const bg = parseColor(tVars['--bg-1'] ?? '');
+    const fg = parseColor(tVars['--text-secondary'] ?? '');
+    const prim = parseColor(tVars['--text-primary'] ?? '');
+    assert.ok(bg && fg && prim, `Missing tokens for ${label} trend contrast check`);
+    assert.ok(contrastRatio(bg, fg) >= 3.0, `${label} --text-secondary on --bg-1 must be >= 3:1`);
+    assert.ok(contrastRatio(bg, prim) >= 4.5, `${label} --text-primary on --bg-1 must be >= 4.5:1`);
   }
 });
