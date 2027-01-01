@@ -51,7 +51,9 @@ export interface TrajectorySummary {
   readonly finaleDeltaFrom: SeriesGraphEpisode | null;
   readonly finaleDeltaTo: SeriesGraphEpisode | null;
   readonly maxEpisodeNumber: number;
+  readonly totalCells: number;
   readonly suggestSingleSeason: boolean;
+  readonly shouldDefaultSingleSeason: boolean;
 }
 
 export interface HeatmapGrid {
@@ -254,6 +256,8 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
     }
   }
 
+  const totalCells = seasons.length * maxEpisodeNumber;
+
   return {
     verdict: computeVerdict(seasonPool, seasons.length, bestSeason, dipSeason, finaleDelta),
     seasons,
@@ -268,8 +272,28 @@ export function analyzeSeriesTrajectory(episodes: readonly SeriesGraphEpisode[])
     finaleDeltaFrom,
     finaleDeltaTo,
     maxEpisodeNumber,
+    totalCells,
     suggestSingleSeason: seasons.length > 8 || maxEpisodeNumber > 25,
+    shouldDefaultSingleSeason: totalCells > 400 || maxEpisodeNumber > 30 || seasons.length > 20,
   };
+}
+
+/** Picks the best default season for massive shows: highest usableCount,
+ * tie-breaking toward the latest season. Falls back to ratedCount, then latest. */
+export function pickDefaultSeason(seasons: readonly SeasonStats[]): number | null {
+  if (seasons.length === 0) return null;
+  let best = seasons[0]!;
+  for (let i = 1; i < seasons.length; i++) {
+    const s = seasons[i]!;
+    if (
+      s.usableCount > best.usableCount ||
+      (s.usableCount === best.usableCount && s.ratedCount > best.ratedCount) ||
+      (s.usableCount === best.usableCount && s.ratedCount === best.ratedCount && s.season > best.season)
+    ) {
+      best = s;
+    }
+  }
+  return best.season;
 }
 
 /**
