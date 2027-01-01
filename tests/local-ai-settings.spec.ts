@@ -2,7 +2,7 @@ import { completeQuiz, expect, selectSettingsTab, test, toResults } from './fixt
 import type { Page } from '@playwright/test';
 
 const KEY = 'cinematch-local-ai:v1';
-const MODEL_HOSTS = /huggingface\.co|esm\.sh|cdn\.jsdelivr\.net|unpkg\.com/;
+const MODEL_HOSTS = /huggingface\.co|esm\.sh|cdn\.jsdelivr\.net|fastly\.jsdelivr\.net|unpkg\.com/;
 
 async function openAiTab(page: Page) {
   await page.getByRole('button', { name: 'Appearance settings', exact: true }).click();
