@@ -865,13 +865,22 @@ a.sg-comment-author:focus-visible {
   color: var(--sg-band-weak-fg);
 }
 
-/* --- Unboxed desktop heatmap matrix + mobile horizontal scroll --- */
+/* --- Option C extra-large heatmap matrix (container-query sized, centered) --- */
 
 .ep-matrix-scroll {
   width: 100%;
+  container-type: inline-size;
   overflow-x: auto;
   overflow-y: visible;
   background: transparent;
+}
+
+/* Hybrid scroll box: activates only when > 25 rows so sticky top, left, and
+   AVG footer all work without boxing standard <= 25-row shows like 15x23. */
+.ep-matrix-scroll-boxed {
+  max-height: min(72vh, 760px);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .ep-table-scroll {
@@ -885,10 +894,21 @@ a.sg-comment-author:focus-visible {
 
 .ep-matrix {
   --ep-cols: max(1, var(--ep-col-count, 10));
-  --ep-cell-size: clamp(44px, calc((min(1376px, 94vw) - 52px) / var(--ep-cols) - 6px), 70px);
+  --ep-gap: 4px;
+  --ep-axis-w: 48px;
+  /* border-spacing adds outer gaps too, so subtract (cols + 1) * gap */
+  --ep-cell-w: clamp(
+    60px,
+    calc((100cqw - var(--ep-axis-w) - (var(--ep-cols) + 1) * var(--ep-gap)) / var(--ep-cols)),
+    72px
+  );
+  --ep-cell-h: clamp(50px, calc(var(--ep-cell-w) * 0.75), 54px);
+  --ep-num: clamp(1.0625rem, calc(var(--ep-cell-w) * 0.32), 1.4375rem);
+  --ep-header-fs: 0.875rem;
+  --ep-avg-fs: 1.125rem;
   border-collapse: separate;
-  border-spacing: 6px;
-  margin: 0;
+  border-spacing: var(--ep-gap);
+  margin-inline: auto;
   width: max-content;
   table-layout: auto;
 }
@@ -900,7 +920,7 @@ a.sg-comment-author:focus-visible {
   background: var(--bg-0);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--ep-header-fs, 0.875rem);
   font-weight: 600;
   padding: 0.35rem 0.25rem;
   white-space: nowrap;
@@ -910,11 +930,11 @@ a.sg-comment-author:focus-visible {
 .ep-sticky-corner {
   position: sticky;
   top: 0;
-  left: 0;
-  z-index: 3;
-  width: 44px;
-  text-align: right;
-  padding-right: 0.5rem;
+  inset-inline-start: 0;
+  z-index: 4;
+  width: var(--ep-axis-w, 48px);
+  text-align: end;
+  padding-inline-end: 0.45rem;
 }
 
 .ep-sticky-top {
@@ -927,15 +947,32 @@ a.sg-comment-author:focus-visible {
 .ep-sticky-left,
 .ep-avg-label {
   position: sticky;
-  left: 0;
+  inset-inline-start: 0;
   z-index: 1;
-  width: 44px;
-  text-align: right;
-  padding-right: 0.5rem;
+  width: var(--ep-axis-w, 48px);
+  text-align: end;
+  padding-inline-end: 0.45rem;
+}
+
+.ep-matrix-scroll-boxed tfoot .ep-avg-label,
+.ep-matrix-scroll-boxed tfoot .ep-avg-cell {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-0);
+  z-index: 2;
+}
+
+.ep-matrix-scroll-boxed tfoot .ep-avg-label {
+  z-index: 3;
 }
 
 .ep-axis-active {
   color: var(--text-primary);
+}
+
+.ep-axis-muted {
+  color: var(--text-muted);
+  opacity: 0.55;
 }
 
 .ep-td {
@@ -947,26 +984,28 @@ a.sg-comment-author:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--ep-cell-size);
-  height: var(--ep-cell-size);
-  min-width: 44px;
-  min-height: 44px;
-  aspect-ratio: 1 / 1;
-  border-radius: 18%;
+  box-sizing: border-box;
+  width: var(--ep-cell-w, 72px);
+  height: var(--ep-cell-h, 54px);
+  min-width: 50px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: clamp(8px, calc(var(--ep-cell-h, 54px) * 0.16), 9px);
   border: 1.5px solid transparent;
   font-family: var(--font-mono);
-  font-size: clamp(0.7rem, 1.05vw, 0.875rem);
+  font-size: var(--ep-num, 1.4375rem);
   font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 button.ep-cell {
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-smooth), opacity var(--dur-fast) var(--ease-smooth), border-color var(--dur-fast) var(--ease-smooth), box-shadow var(--dur-fast) var(--ease-smooth);
+  transition: border-color var(--dur-fast) var(--ease-smooth), box-shadow var(--dur-fast) var(--ease-smooth), background-color var(--dur-fast) var(--ease-smooth);
 }
 
 button.ep-cell:hover {
-  transform: scale(1.05);
+  box-shadow: inset 0 0 0 2px var(--text-primary);
   z-index: 2;
 }
 
@@ -976,8 +1015,9 @@ button.ep-cell:focus-visible {
   z-index: 3;
 }
 
+/* Crisp 2px ring (no blur shadow cost on dense grids / low-end phones). */
 .ep-cell-peak {
-  box-shadow: 0 0 0 2px var(--sg-peak-ring), 0 0 14px var(--sg-peak-glow);
+  box-shadow: 0 0 0 2px var(--sg-peak-ring);
 }
 
 .ep-cell-thin {
@@ -987,7 +1027,7 @@ button.ep-cell:focus-visible {
 
 .ep-cell-selected {
   border-color: var(--text-primary);
-  box-shadow: 0 0 0 2px var(--text-primary);
+  box-shadow: 0 0 0 2px var(--text-primary), 0 0 12px var(--sg-peak-glow);
   z-index: 2;
 }
 
@@ -999,10 +1039,10 @@ button.ep-cell:focus-visible {
 
 .ep-thin-dot {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 5px;
-  height: 5px;
+  top: 3px;
+  inset-inline-end: 3px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
   background: currentColor;
 }
@@ -1020,12 +1060,12 @@ button.ep-cell:focus-visible {
 .ep-avg-cell,
 .ep-row-avg {
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--ep-avg-fs, 1.125rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   text-align: center;
-  padding: 0.4rem 0.15rem 0.25rem;
+  padding: 0.45rem 0.15rem 0.25rem;
 }
 
 .ep-avg-bar {
@@ -1046,9 +1086,78 @@ button.ep-cell:focus-visible {
 
 .ep-row-avg-bar {
   width: 4px;
-  height: 22px;
+  height: 26px;
   border-radius: 999px;
   flex: none;
+}
+
+/* Single-season / filtered-season wrapped episode strip */
+.ep-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 72px);
+  gap: 4px;
+  justify-content: start;
+}
+
+.ep-strip-cell {
+  width: 72px;
+  height: 54px;
+  flex-direction: column;
+  gap: 2px;
+  --ep-num: 1.25rem;
+}
+
+.ep-strip-code {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.ep-strip-code-muted {
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+
+.ep-strip-empty {
+  background: transparent;
+  border-color: var(--border);
+  border-style: dashed;
+}
+
+.ep-strip-avg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 54px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.ep-strip-avg-num {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding-top: 0.5rem;
+}
+
+.ep-more-btn {
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  font-size: var(--text-sm);
 }
 
 /* --- Accessible data table view --- */
@@ -1080,7 +1189,55 @@ button.ep-cell:focus-visible {
   padding: 0.25rem 0.5rem;
 }
 
-/* --- Creative Season Trend chart --- */
+/* --- Season Trend chart (ResizeObserver px SVG, 3 styles, roving tabindex) --- */
+
+.ep-trend-head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.ep-graph-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+}
+
+.ep-graph-seg-btn {
+  min-height: 32px;
+  padding: 0.25rem 0.65rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-smooth), color var(--dur-fast) var(--ease-smooth);
+}
+
+.ep-graph-seg-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.ep-graph-seg-btn[aria-checked='true'] {
+  background: var(--violet);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.ep-graph-seg-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 
 .ep-trend-wrap {
   border: 1px solid var(--border);
@@ -1113,19 +1270,19 @@ button.ep-cell:focus-visible {
   border-radius: 999px;
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .ep-trend-scroll {
   width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  max-width: 880px;
+  margin-inline: auto;
+  overflow: hidden;
 }
 
 .ep-trend-svg {
-  width: 100%;
-  height: auto;
   display: block;
+  max-width: 100%;
 }
 
 .ep-trend-hit {
@@ -1133,27 +1290,43 @@ button.ep-cell:focus-visible {
 }
 
 .ep-trend-grid {
-  stroke: var(--border);
+  stroke: var(--border-strong);
   stroke-width: 1;
 }
 
 .ep-trend-mean {
-  stroke: var(--text-muted);
+  stroke: var(--text-secondary);
   stroke-width: 1.5;
   stroke-dasharray: 5 5;
 }
 
 .ep-trend-axis {
-  fill: var(--text-muted);
+  fill: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
+.ep-trend-value {
+  fill: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Raised contrast so whiskers and range bars pass WCAG 1.4.11 (>= 3:1). */
 .ep-trend-whisker {
-  stroke: var(--text-muted);
+  stroke: var(--text-secondary);
   stroke-width: 2;
   stroke-linecap: round;
-  opacity: 0.45;
+  opacity: 0.85;
+}
+
+.ep-trend-range-bar {
+  fill: var(--text-secondary);
+  opacity: 0.42;
+  stroke: var(--text-secondary);
+  stroke-width: 1;
 }
 
 .ep-trend-line {
@@ -1248,10 +1421,6 @@ button.ep-peak-card:focus-visible {
 }
 
 @media (min-width: 1400px) {
-  .ep-trend-svg {
-    min-width: var(--trend-min-w, 540px);
-  }
-
   .ep-top-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
@@ -1471,8 +1640,16 @@ button.ep-peak-card:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ep-trend-svg {
-    min-width: var(--trend-min-w, 540px);
+  .ep-matrix {
+    --ep-cell-w: clamp(
+      56px,
+      calc((100cqw - var(--ep-axis-w) - (var(--ep-cols) + 1) * var(--ep-gap)) / var(--ep-cols)),
+      72px
+    );
+    --ep-cell-h: clamp(50px, calc(var(--ep-cell-w) * 0.8), 54px);
+    --ep-num: clamp(1.0625rem, calc(var(--ep-cell-w) * 0.32), 1.4375rem);
+    --ep-header-fs: 0.8125rem;
+    --ep-avg-fs: 1rem;
   }
 
   .ep-top-grid {
@@ -1519,14 +1696,6 @@ button.ep-peak-card:focus-visible {
     width: max-content;
     table-layout: auto;
   }
-
-  .ep-cell {
-    min-width: 44px;
-    min-height: 44px;
-    width: 44px;
-    height: 44px;
-    font-size: 0.78rem;
-  }
 }
 
 @media (max-width: 640px) {
@@ -1557,8 +1726,23 @@ button.ep-peak-card:focus-visible {
     width: 82px;
   }
 
-  .ep-trend-svg {
-    min-width: var(--trend-min-w, 540px);
+  .ep-matrix {
+    --ep-cell-w: 56px;
+    --ep-cell-h: 50px;
+    --ep-num: 1.125rem;
+    --ep-header-fs: 0.8125rem;
+    --ep-avg-fs: 1rem;
+  }
+
+  .ep-strip-grid {
+    grid-template-columns: repeat(auto-fill, 56px);
+  }
+
+  .ep-strip-cell,
+  .ep-strip-avg {
+    width: 56px;
+    height: 50px;
+    --ep-num: 1.0625rem;
   }
 
   .ep-top-grid {
@@ -1589,10 +1773,31 @@ button.ep-peak-card:focus-visible {
   .ep-chip,
   .ep-control-btn,
   .ep-theme-btn,
+  .ep-graph-seg-btn,
+  .ep-more-btn,
   .sg-open-episodes-btn,
   .sg-reveal-btn {
     min-height: 44px;
     min-width: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .ep-cell:not(.ep-cell-empty),
+  .ep-strip-avg,
+  .ep-graph-seg-btn[aria-checked='true'] {
+    border: 1.5px solid CanvasText;
+  }
+
+  .ep-trend-line,
+  .ep-trend-whisker,
+  .ep-trend-mean {
+    stroke: CanvasText;
+  }
+
+  .ep-trend-range-bar {
+    fill: CanvasText;
+    stroke: CanvasText;
   }
 }
 
@@ -1601,12 +1806,12 @@ button.ep-peak-card:focus-visible {
 :root[data-motion='off'] .ep-top-card,
 :root[data-motion='off'] .ep-chip,
 :root[data-motion='off'] .ep-theme-btn,
+:root[data-motion='off'] .ep-graph-seg-btn,
 :root[data-motion='off'] .ep-trend-dot,
 :root[data-motion='off'] .sg-attribution {
   transition: none;
 }
 
-:root[data-motion='off'] button.ep-cell:hover,
 :root[data-motion='off'] .ep-top-card:hover {
   transform: none;
 }
@@ -1625,12 +1830,12 @@ button.ep-peak-card:focus-visible {
   .ep-top-card,
   .ep-chip,
   .ep-theme-btn,
+  .ep-graph-seg-btn,
   .ep-trend-dot,
   .sg-attribution {
     transition: none;
   }
 
-  button.ep-cell:hover,
   .ep-top-card:hover {
     transform: none;
   }
