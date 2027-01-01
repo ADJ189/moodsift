@@ -38,13 +38,9 @@ const ORIGIN = 'https://moodsift.example';
 
 function walkFiles(dir: string, matcher: RegExp): string[] {
   if (!existsSync(dir)) return [];
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = resolve(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walkFiles(full, matcher));
-    else if (matcher.test(entry.name)) out.push(full);
-  }
-  return out;
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && matcher.test(entry.name))
+    .map((entry) => resolve(entry.parentPath, entry.name));
 }
 
 function sha256(bytes: Uint8Array): string {
