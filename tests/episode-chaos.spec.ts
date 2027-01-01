@@ -242,3 +242,42 @@ test('network chaos, rapid-fire churn, keyboard focus safety, RTL & forced-color
   await page.goto('/title/tv/802/episodes');
   await expect(page.getByText(/not available/i)).toBeVisible();
 });
+
+test('dense flat trend dot click selects its own season and Table view preserves Show more seasons + focus recovery', async ({ page }) => {
+  await mockTmdb(page);
+  const flat25: EpisodeFixture[] = [];
+  for (let s = 1; s <= 25; s++) {
+    flat25.push({ season: s, episode: 1, rating: 8.0, votes: 200 });
+    flat25.push({ season: s, episode: 2, rating: 8.0, votes: 200 });
+  }
+  await mockEpisodes(page, {
+    901: flat25,
+    902: makeGridEpisodes(50, 100),
+  });
+
+  // Dense flat 25-season trend: clicking early visible dot S3 selects S3, not a neighbor
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/title/tv/901/episodes');
+  await expect(page.locator('svg.ep-trend-svg')).toBeVisible();
+  const s3Dot = page.locator('svg.ep-trend-svg g.ep-trend-node[data-node-idx="2"] circle.ep-trend-dot');
+  await s3Dot.scrollIntoViewIfNeeded();
+  const box = await s3Dot.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(page.locator('.ep-chip.active')).toHaveText('S3');
+
+  // Table view retains Show more seasons control; final expansion moves focus off removed button
+  await page.goto('/title/tv/902/episodes');
+  await page.getByRole('button', { name: 'All seasons' }).click();
+  await page.getByRole('button', { name: 'Table view' }).click();
+  const moreBtn = page.getByRole('button', { name: /Show more seasons/i });
+  await expect(moreBtn).toBeVisible();
+  let safety = 0;
+  while ((await moreBtn.isVisible()) && safety++ < 15) {
+    await moreBtn.focus();
+    await page.keyboard.press('Enter');
+  }
+  await expect(moreBtn).toHaveCount(0);
+  const focusedTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
+  expect(focusedTag).toBe('BUTTON');
+});

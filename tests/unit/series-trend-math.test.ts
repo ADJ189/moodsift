@@ -131,7 +131,7 @@ test('computeVisibleLabelIndices guarantees zero overlap even at 200 seasons on 
       const spacing = width / (count - 1);
       for (let i = 1; i < kept.length; i++) {
         const pxGap = (kept[i]! - kept[i - 1]!) * spacing;
-        assert.ok(pxGap >= 42 * 0.85, `overlap detected for count=${count}, w=${width}: gap=${pxGap.toFixed(1)}px`);
+        assert.ok(pxGap >= 42 - 1e-9, `overlap detected for count=${count}, w=${width}: gap=${pxGap.toFixed(1)}px`);
       }
     }
   }
@@ -146,8 +146,12 @@ test('computeTrendLayout strictly increases x and switches height for mobile vs 
   assert.equal(mob.height, 220);
   assert.equal(desk.width, 880);
   assert.equal(mob.width, 320);
-  for (let i = 1; i < desk.nodes.length; i++) {
-    assert.ok(desk.nodes[i]!.x > desk.nodes[i - 1]!.x);
+  assert.equal(desk.nodes.length, 15);
+  assert.equal(mob.nodes.length, 15);
+  for (const layout of [desk, mob]) {
+    for (let i = 1; i < layout.nodes.length; i++) {
+      assert.ok(layout.nodes[i]!.x > layout.nodes[i - 1]!.x);
+    }
   }
   assert.ok(!desk.curvePath.includes('NaN'));
   assert.ok(!desk.linePath.includes('NaN'));

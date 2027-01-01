@@ -84,3 +84,39 @@ test('appearance reset scope does not touch cinematch-episode-graph:v1', () => {
   assert.ok(searchSettings('range').some((s) => s.id === 'appearance.episodeGraph'));
   assert.ok(searchSettings('line').some((s) => s.id === 'appearance.episodeGraph'));
 });
+
+test('cross-tab storage listener resets to smooth on null-key clear event and updates on matching key', async () => {
+  const handlers: Array<(e: { key: string | null }) => void> = [];
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      addEventListener: (type: string, fn: (e: { key: string | null }) => void) => {
+        if (type === 'storage') handlers.push(fn);
+      },
+    },
+  });
+
+  try {
+    const store = new Map<string, string>();
+    mockLocalStorage(store);
+    const mod = await import(`../../src/lib/episode-graph-style.ts?cb=${Date.now()}`);
+    assert.equal(handlers.length, 1);
+    const seen: string[] = [];
+    const unsub = mod.subscribeEpisodeGraphStyle((s: string) => seen.push(s));
+
+    store.set(EPISODE_GRAPH_KEY, 'line');
+    handlers[0]!({ key: EPISODE_GRAPH_KEY });
+    assert.equal(mod.getEpisodeGraphStyle(), 'line');
+
+    store.clear();
+    handlers[0]!({ key: null });
+    assert.equal(mod.getEpisodeGraphStyle(), 'smooth');
+    assert.deepEqual(seen, ['line', 'smooth']);
+
+    unsub();
+  } finally {
+    if (origWindow) Object.defineProperty(globalThis, 'window', origWindow);
+    else delete (globalThis as { window?: unknown }).window;
+  }
+});
