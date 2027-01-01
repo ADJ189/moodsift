@@ -2,6 +2,13 @@
   import { onDestroy, onMount } from 'svelte';
   import { AI_MODE_OPTIONS, getAiMode, setAiMode, subscribeAiMode, type AiMode } from '../../lib/ai-settings';
   import {
+    EPISODE_GRAPH_OPTIONS,
+    getEpisodeGraphStyle,
+    setEpisodeGraphStyle,
+    subscribeEpisodeGraphStyle,
+    type EpisodeGraphStyle,
+  } from '../../lib/episode-graph-style';
+  import {
     applyStarterPreset,
     exportAppearance,
     getPreferences,
@@ -45,8 +52,10 @@
   const sentryConfigured = isSentryConfigured();
   let regionValue = $state(getRegionOverride() ?? '');
   let aiMode = $state<AiMode>(getAiMode());
+  let episodeGraphStyle = $state<EpisodeGraphStyle>(getEpisodeGraphStyle());
   let unsubAiMode: () => void = () => {};
   let unsubTelemetry: () => void = () => {};
+  let unsubEpisodeGraph: () => void = () => {};
 
   onMount(() => {
     unsubAiMode = subscribeAiMode((m) => {
@@ -55,12 +64,34 @@
     unsubTelemetry = subscribeTelemetry((enabled) => {
       telemetryOn = enabled;
     });
+    unsubEpisodeGraph = subscribeEpisodeGraphStyle((style) => {
+      episodeGraphStyle = style;
+    });
   });
 
   onDestroy(() => {
     unsubAiMode();
     unsubTelemetry();
+    unsubEpisodeGraph();
   });
+
+  function handleGraphCardKeydown(e: KeyboardEvent, idx: number) {
+    const len = EPISODE_GRAPH_OPTIONS.length;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % len;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIdx = (idx - 1 + len) % len;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = len - 1;
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    const target = EPISODE_GRAPH_OPTIONS[nextIdx];
+    if (!target) return;
+    episodeGraphStyle = target.id;
+    setEpisodeGraphStyle(target.id);
+    onMarkChanged('appearance.episodeGraph');
+    const group = (e.currentTarget as HTMLElement).closest('[role="radiogroup"]');
+    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIdx]?.focus();
+  }
   let exportText = $state('');
   let importText = $state('');
   let ioMsg = $state('');
@@ -109,6 +140,54 @@
             value={prefs.palette}
             onChange={(pal) => setPref('palette', pal, desc.id)}
           />
+        </div>
+      {:else if desc.id === 'appearance.episodeGraph'}
+        <div class="stg-row stg-row-stack">
+          <div class="stg-row-meta">
+            <span class="stg-label">{desc.label}</span>
+            {#if desc.description}<p class="stg-desc">{desc.description}</p>{/if}
+          </div>
+          <div class="stg-graph-cards" role="radiogroup" aria-label={desc.label}>
+            {#each EPISODE_GRAPH_OPTIONS as opt, idx (opt.id)}
+              <button
+                type="button"
+                role="radio"
+                class={['stg-option-card', 'stg-graph-card', episodeGraphStyle === opt.id && 'active']}
+                aria-checked={episodeGraphStyle === opt.id ? 'true' : 'false'}
+                tabindex={episodeGraphStyle === opt.id ? 0 : -1}
+                onclick={() => {
+                  episodeGraphStyle = opt.id;
+                  setEpisodeGraphStyle(opt.id);
+                  onMarkChanged(desc.id);
+                }}
+                onkeydown={(ev) => handleGraphCardKeydown(ev, idx)}
+              >
+                <svg class="stg-graph-swatch" viewBox="0 0 72 28" aria-hidden="true">
+                  {#if opt.id === 'smooth'}
+                    <path d="M 4 22 C 16 20, 20 6, 36 12 C 50 17, 56 8, 68 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                    <circle cx="4" cy="22" r="2.2" fill="currentColor" />
+                    <circle cx="36" cy="12" r="2.2" fill="currentColor" />
+                    <circle cx="68" cy="6" r="2.2" fill="currentColor" />
+                  {:else if opt.id === 'range'}
+                    <rect x="8" y="8" width="6" height="16" rx="2" fill="currentColor" opacity="0.35" />
+                    <circle cx="11" cy="17" r="3" fill="currentColor" />
+                    <rect x="33" y="4" width="6" height="18" rx="2" fill="currentColor" opacity="0.35" />
+                    <circle cx="36" cy="11" r="3" fill="currentColor" />
+                    <rect x="58" y="6" width="6" height="16" rx="2" fill="currentColor" opacity="0.35" />
+                    <circle cx="61" cy="13" r="3" fill="currentColor" />
+                  {:else}
+                    <path d="M 4 21 L 24 9 L 44 16 L 68 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    <circle cx="4" cy="21" r="2.2" fill="currentColor" />
+                    <circle cx="24" cy="9" r="2.2" fill="currentColor" />
+                    <circle cx="44" cy="16" r="2.2" fill="currentColor" />
+                    <circle cx="68" cy="6" r="2.2" fill="currentColor" />
+                  {/if}
+                </svg>
+                <span class="stg-graph-card-label">{opt.label}</span>
+                <span class="stg-graph-card-desc">{opt.description}</span>
+              </button>
+            {/each}
+          </div>
         </div>
       {:else if desc.id === 'privacy.diagnostics'}
         <Toggle
