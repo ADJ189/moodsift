@@ -311,13 +311,16 @@ function sanitizeWatchlistEntry(raw: unknown): WatchlistEntry | null {
   const id = num(raw.id, -1);
   const tmdbType = raw.tmdbType === 'tv' ? 'tv' : raw.tmdbType === 'movie' ? 'movie' : null;
   if (!Number.isSafeInteger(id) || id <= 0 || !tmdbType) return null;
+  const now = Date.now();
+  const parsedAddedAt = typeof raw.addedAt === 'number' && Number.isFinite(raw.addedAt) && raw.addedAt >= 0 ? raw.addedAt : now;
+  const addedAt = Math.min(parsedAddedAt, now);
   return {
     id,
     tmdbType,
     title: str(raw.title, 'Untitled').slice(0, 200),
     year: num(raw.year),
     posterPath: typeof raw.posterPath === 'string' ? raw.posterPath : null,
-    addedAt: num(raw.addedAt, Date.now()),
+    addedAt,
   };
 }
 
@@ -1040,6 +1043,8 @@ export interface TasteMemoryPreview {
   watchlistCount: number;
   /** Rows dropped as invalid, duplicate or over the cap. */
   skippedRows: number;
+  /** Valid deduplicated watchlist entries trimmed past the 1,500 cap. */
+  trimmedWatchlist?: number;
 }
 
 /** Validates and sanitizes a backup WITHOUT touching the active profile.
@@ -1058,6 +1063,13 @@ export function parseTasteMemoryImport(text: string): { ok: true; preview: Taste
   if (data.formatVersion !== 1) return { ok: false, error: 'That backup was made by a newer version of Moodsift and cannot be read here.' };
   if (!isObj(data.profile)) return { ok: false, error: 'The backup has no profile in it.' };
   const rawRows = Array.isArray(data.profile.history) ? data.profile.history.length : 0;
+  const validWatchlistKeys = new Set<string>();
+  if (Array.isArray(data.profile.watchlist)) {
+    for (const row of data.profile.watchlist) {
+      const clean = sanitizeWatchlistEntry(row);
+      if (clean) validWatchlistKeys.add(keyOf(clean));
+    }
+  }
   const profile = sanitizeProfile(data.profile);
   if (!profile) return { ok: false, error: 'The profile in that backup is not in a supported format.' };
   return {
@@ -1068,6 +1080,7 @@ export function parseTasteMemoryImport(text: string): { ok: true; preview: Taste
       importedCount: profile.history.filter((h) => h.source === 'import').length,
       watchlistCount: profile.watchlist.length,
       skippedRows: Math.max(0, rawRows - profile.history.length),
+      trimmedWatchlist: Math.max(0, validWatchlistKeys.size - profile.watchlist.length),
     },
   };
 }

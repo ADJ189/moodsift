@@ -4,12 +4,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { createEngine } from '../../src/lib/ai-engine.ts';
 import {
   fetchVerifiedBytes,
   importVerifiedRuntime,
   resolveVerifiedWasmUrls,
   type RuntimeManifestShape,
 } from '../../src/lib/ai-runtime-integrity.ts';
+// @ts-expect-error — plain .mjs script, no type declarations
+import { buildRuntimeManifest } from '../../scripts/generate-ai-runtime-manifest.mjs';
 import {
   __resetInMemoryStateForTests,
   applyTasteMemoryImport,
@@ -100,7 +103,7 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
   let created = 0;
   let revoked = 0;
   const res = await importVerifiedRuntime(manifest, {
-    fetchImpl: async (url) => new Response(url.includes('jsdelivr') ? tampered : payload, { status: 200 }),
+    fetchImpl: async (url) => new Response(new URL(url).hostname === 'cdn.jsdelivr.net' ? tampered : payload, { status: 200 }),
     createObjectUrl: () => `blob:test-${++created}`,
     revokeObjectUrl: () => {
       revoked++;
@@ -108,9 +111,36 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
     importModule: async () => ({ pipeline: () => 'ok', env: {} }),
   });
   assert.equal(res.ok, true);
-  if (res.ok) assert.ok(res.sourceUrl.includes('unpkg.com'));
+  if (res.ok) assert.equal(new URL(res.sourceUrl).hostname, 'unpkg.com');
   assert.equal(created, 1);
   assert.equal(revoked, 1);
+
+  let wasmCreated = 0;
+  const wasmRevoked: string[] = [];
+  const ortMjsBytes = new Uint8Array([1, 2, 3]);
+  const ortWasmBytes = new Uint8Array([0, 97, 115, 109]);
+  const okWasm = await resolveVerifiedWasmUrls(
+    {
+      mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.mjs',
+      wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm',
+    },
+    manifest,
+    {
+      fetchImpl: async (url) => new Response(url.endsWith('.mjs') ? ortMjsBytes : ortWasmBytes, { status: 200 }),
+      createObjectUrl: () => `blob:wasm-${++wasmCreated}`,
+      revokeObjectUrl: (u) => {
+        wasmRevoked.push(u);
+      },
+    },
+  );
+  assert.equal(okWasm.matched, true);
+  if (okWasm.matched && okWasm.ok) {
+    okWasm.release();
+    okWasm.release();
+    assert.deepEqual(wasmRevoked, ['blob:wasm-1', 'blob:wasm-2']);
+  } else {
+    assert.fail('expected verified WASM URLs with release callback');
+  }
 
   const badWasm = await resolveVerifiedWasmUrls(
     {
@@ -128,13 +158,15 @@ test('C-01: ai-runtime-integrity refuses tampered, truncated, or oversized paylo
   if (badWasm.matched) assert.equal(badWasm.ok, false);
 });
 
-test('C-01: committed ai-runtime-manifest.json matches local dist pins and worker document script-src drops CDNs', () => {
+test('C-01: committed ai-runtime-manifest.json matches local dist pins and worker document script-src drops CDNs', async () => {
   const manifest = JSON.parse(read('src/data/ai-runtime-manifest.json')) as RuntimeManifestShape;
   assert.equal(manifest.schema, 1);
   assert.ok(manifest.transformers.urls.length >= 2);
   for (const url of manifest.transformers.urls) {
-    assert.equal(url.includes('esm.sh'), false, 'mutable esm.sh wrapper must not be used for runtime import');
+    assert.equal(new URL(url).hostname === 'esm.sh', false, 'mutable esm.sh wrapper must not be used for runtime import');
   }
+  const generated = (await buildRuntimeManifest()) as RuntimeManifestShape;
+  assert.deepEqual(manifest, generated, 'committed ai-runtime-manifest.json must match installed node_modules pins');
   const workerSrc = read('worker/index.ts');
   const scriptSrcLine = workerSrc.split(/\r?\n/).find((line) => line.includes('script-src ')) ?? '';
   for (const host of ['esm.sh', 'cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'unpkg.com']) {
@@ -142,6 +174,41 @@ test('C-01: committed ai-runtime-manifest.json matches local dist pins and worke
   }
   assert.equal(read('src/lib/ai-worker.ts').includes('esm.sh'), false);
   assert.equal(read('src/lib/taste/embedding-worker.ts').includes('esm.sh'), false);
+});
+
+test('C-01: createEngine fails closed when ONNX WASM verification deps are omitted', async () => {
+  const posts: Array<{ type: string; result?: { attempts?: Array<{ stage?: string; kind?: string }> } }> = [];
+  const engine = createEngine({
+    post: (msg) => posts.push(msg as { type: string; result?: { attempts?: Array<{ stage?: string; kind?: string }> } }),
+    detect: async () => ({ deviceMemoryGb: 8, cores: 8, mobile: false, webgpuAdapter: false, crossOriginIsolated: false, webgpuApi: false }),
+    importRuntime: async () => ({
+      pipeline: async () => [],
+      env: {
+        backends: {
+          onnx: {
+            wasm: {
+              wasmPaths: {
+                mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.mjs',
+                wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm',
+              },
+            },
+          },
+        },
+      },
+    }),
+    baseFetch: async () => {
+      throw new Error('must not probe unverified CDN host');
+    },
+    cacheStorage: undefined,
+    manifest: { schema: 1, generatedAt: null, models: {} },
+    modelHost: `${ORIGIN}/models/`,
+    now: () => Date.now(),
+    isOffline: () => false,
+  });
+  await engine.handle({ type: 'load', mode: 'balanced' });
+  const err = posts.at(-1);
+  assert.equal(err?.type, 'error');
+  assert.equal(err?.result?.attempts?.[0]?.kind, 'integrity');
 });
 
 test('C-02: deploy helper avoids npx and shell: true, and rejects unsafe SENTRY_RELEASE values', () => {
@@ -244,8 +311,31 @@ test('C-05: profile import caps watchlist length, truncates profile id, and drop
     if (!parsed.ok) return;
     assert.equal(parsed.preview.profile.id.length, 64);
     assert.equal(parsed.preview.profile.watchlist.length, 1500);
+    assert.equal(parsed.preview.trimmedWatchlist, 100);
     assert.equal(parsed.preview.profile.watchlist[0]!.id, 1600, 'newest addedAt entries must be kept');
     assert.equal(parsed.preview.profile.watchlist.every((w) => Number.isSafeInteger(w.id) && w.id > 0), true);
+
+    const nowMs = Date.now();
+    const futureImport = parseTasteMemoryImport(
+      JSON.stringify({
+        format: EXPORT_FORMAT,
+        formatVersion: 1,
+        profile: {
+          version: 1,
+          id: 'future',
+          displayName: 'Test',
+          avatarColor: '#a78bfa',
+          createdAt: 1,
+          lastVisitAt: 1,
+          history: [],
+          watchlist: [{ id: 88888, tmdbType: 'movie', title: 'Far Future', year: 2026, posterPath: null, addedAt: nowMs + 365 * 86_400_000 }],
+        },
+      }),
+    );
+    assert.equal(futureImport.ok, true);
+    if (futureImport.ok) {
+      assert.ok(futureImport.preview.profile.watchlist[0]!.addedAt <= Date.now(), 'future addedAt must be clamped to now');
+    }
 
     applyTasteMemoryImport(parsed.preview.profile, 'replace');
     const merged = parseTasteMemoryImport(

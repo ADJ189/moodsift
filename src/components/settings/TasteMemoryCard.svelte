@@ -191,7 +191,7 @@
     <div class="tm-preview">
       {#if preview}
         <p class="setting-hint">
-          This backup has {plural(preview.ratedCount, 'rated title')} ({preview.importedCount.toLocaleString()} imported) and {plural(preview.watchlistCount, 'watchlist title')}.{preview.skippedRows > 0 ? ` ${plural(preview.skippedRows, 'row')} could not be used and will be skipped.` : ''}
+          This backup has {plural(preview.ratedCount, 'rated title')} ({preview.importedCount.toLocaleString()} imported) and {plural(preview.watchlistCount, 'watchlist title')}.{preview.skippedRows > 0 ? ` ${plural(preview.skippedRows, 'row')} could not be used and will be skipped.` : ''}{(preview.trimmedWatchlist ?? 0) > 0 ? ` ${plural(preview.trimmedWatchlist ?? 0, 'older watchlist title')} exceed the 1,500 limit and will not be kept.` : ''}
         </p>
         <div class="ai-diag-actions">
           <button
