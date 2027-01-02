@@ -7,6 +7,7 @@ pub mod import;
 pub mod rank;
 pub mod score;
 pub mod search;
+pub mod v2;
 pub mod v3;
 
 /// Hard safety ceilings matching `src/lib/wasm/engine-worker.ts` (H-03).
@@ -14,10 +15,20 @@ const MAX_ALLOC_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BATCH_ITEMS: usize = 50_000;
 const MAX_BATCH_DIMS: usize = 512;
 
+/// Validates batch dimensions and returns `n_items * dims` when within `MAX_ALLOC_BYTES`.
+fn checked_matrix_len(n_items: usize, dims: usize) -> Option<usize> {
+    if n_items == 0 || dims == 0 || n_items > MAX_BATCH_ITEMS || dims > MAX_BATCH_DIMS {
+        return None;
+    }
+    let matrix_len = n_items.checked_mul(dims)?;
+    let matrix_bytes = matrix_len.checked_mul(core::mem::size_of::<f64>())?;
+    (matrix_bytes <= MAX_ALLOC_BYTES).then_some(matrix_len)
+}
+
 /// Exported ABI version verified by `src/lib/wasm/coreBridge.ts`.
 #[no_mangle]
 pub extern "C" fn moodsift_abi_version() -> u32 {
-    5
+    6
 }
 
 /// Allocates `len` bytes inside WASM linear memory for typed-array batch calls.
@@ -81,26 +92,16 @@ pub unsafe extern "C" fn moodsift_score_batch(
     bonus_ptr: *const f64,
     out_ptr: *mut f64,
 ) {
-    if n_items == 0
-        || dims == 0
-        || n_items > MAX_BATCH_ITEMS
-        || dims > MAX_BATCH_DIMS
-        || matrix_ptr.is_null()
+    let Some(matrix_len) = checked_matrix_len(n_items, dims) else {
+        return;
+    };
+    if matrix_ptr.is_null()
         || session_ptr.is_null()
         || profile_ptr.is_null()
         || quality_ptr.is_null()
         || bonus_ptr.is_null()
         || out_ptr.is_null()
     {
-        return;
-    }
-    let Some(matrix_len) = n_items.checked_mul(dims) else {
-        return;
-    };
-    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
-        return;
-    };
-    if matrix_bytes > MAX_ALLOC_BYTES {
         return;
     }
     let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
@@ -199,23 +200,10 @@ pub unsafe extern "C" fn moodsift_cosine_batch(
     query_ptr: *const f64,
     out_ptr: *mut f64,
 ) {
-    if n_items == 0
-        || dims == 0
-        || n_items > MAX_BATCH_ITEMS
-        || dims > MAX_BATCH_DIMS
-        || matrix_ptr.is_null()
-        || query_ptr.is_null()
-        || out_ptr.is_null()
-    {
-        return;
-    }
-    let Some(matrix_len) = n_items.checked_mul(dims) else {
+    let Some(matrix_len) = checked_matrix_len(n_items, dims) else {
         return;
     };
-    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
-        return;
-    };
-    if matrix_bytes > MAX_ALLOC_BYTES {
+    if matrix_ptr.is_null() || query_ptr.is_null() || out_ptr.is_null() {
         return;
     }
     let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
@@ -299,24 +287,14 @@ pub unsafe extern "C" fn moodsift_rocchio_centroid(
     neg_scale: f64,
     out_ptr: *mut f64,
 ) {
-    if n_items == 0
-        || dims == 0
-        || n_items > MAX_BATCH_ITEMS
-        || dims > MAX_BATCH_DIMS
-        || matrix_ptr.is_null()
+    let Some(matrix_len) = checked_matrix_len(n_items, dims) else {
+        return;
+    };
+    if matrix_ptr.is_null()
         || pos_weights_ptr.is_null()
         || neg_weights_ptr.is_null()
         || out_ptr.is_null()
     {
-        return;
-    }
-    let Some(matrix_len) = n_items.checked_mul(dims) else {
-        return;
-    };
-    let Some(matrix_bytes) = matrix_len.checked_mul(core::mem::size_of::<f64>()) else {
-        return;
-    };
-    if matrix_bytes > MAX_ALLOC_BYTES {
         return;
     }
     let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
@@ -342,25 +320,16 @@ pub unsafe extern "C" fn moodsift_multi_interest_max_sim(
     top_k: usize,
     out_ptr: *mut f64,
 ) {
-    if n_cands == 0
-        || n_liked == 0
-        || dims == 0
-        || top_k == 0
-        || n_cands > MAX_BATCH_ITEMS
-        || n_liked > MAX_BATCH_ITEMS
-        || dims > MAX_BATCH_DIMS
+    let (Some(cand_len), Some(liked_len)) =
+        (checked_matrix_len(n_cands, dims), checked_matrix_len(n_liked, dims))
+    else {
+        return;
+    };
+    if top_k == 0
         || cand_matrix_ptr.is_null()
         || liked_matrix_ptr.is_null()
         || liked_weights_ptr.is_null()
         || out_ptr.is_null()
-    {
-        return;
-    }
-    let (Some(cand_len), Some(liked_len)) = (n_cands.checked_mul(dims), n_liked.checked_mul(dims))
-    else {
-        return;
-    };
-    if cand_len.saturating_mul(8) > MAX_ALLOC_BYTES || liked_len.saturating_mul(8) > MAX_ALLOC_BYTES
     {
         return;
     }
@@ -392,25 +361,126 @@ pub unsafe extern "C" fn moodsift_mmr_select(
     select_k: usize,
     out_indices_ptr: *mut u32,
 ) -> usize {
-    if n_items == 0
-        || dims == 0
-        || select_k == 0
-        || n_items > MAX_BATCH_ITEMS
-        || dims > MAX_BATCH_DIMS
-        || scores_ptr.is_null()
-        || matrix_ptr.is_null()
-        || out_indices_ptr.is_null()
-    {
-        return 0;
-    }
-    let Some(matrix_len) = n_items.checked_mul(dims) else {
+    let Some(matrix_len) = checked_matrix_len(n_items, dims) else {
         return 0;
     };
-    if matrix_len.saturating_mul(8) > MAX_ALLOC_BYTES {
+    if select_k == 0 || scores_ptr.is_null() || matrix_ptr.is_null() || out_indices_ptr.is_null() {
         return 0;
     }
     let scores = unsafe { core::slice::from_raw_parts(scores_ptr, n_items) };
     let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
     let out_indices = unsafe { core::slice::from_raw_parts_mut(out_indices_ptr, select_k) };
     v3::mmr_select(n_items, dims, scores, matrix, lambda, select_k, out_indices)
+}
+
+/// ABI v6: Full batch Taste v2 scoring with keyword overlap, separate director/actor
+/// weights, and tunable decade/runtime/popularity terms.
+/// `weights_ptr` points to 7 `f64` values:
+/// `[profile_conf, w_keyword, w_director, w_actor, w_decade, w_runtime, w_popularity]`.
+///
+/// # Safety
+/// All pointers must be valid for their declared slice lengths and non-overlapping with `out_ptr`.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_score_v2_batch(
+    n_items: usize,
+    dims: usize,
+    matrix_ptr: *const f64,
+    session_ptr: *const f64,
+    profile_ptr: *const f64,
+    quality_ptr: *const f64,
+    keyword_sim_ptr: *const f64,
+    director_hit_ptr: *const f64,
+    actor_hit_ptr: *const f64,
+    decade_norm_ptr: *const f64,
+    runtime_norm_ptr: *const f64,
+    popularity_norm_ptr: *const f64,
+    bonus_ptr: *const f64,
+    weights_ptr: *const f64,
+    out_ptr: *mut f64,
+) {
+    let Some(matrix_len) = checked_matrix_len(n_items, dims) else {
+        return;
+    };
+    if [
+        matrix_ptr,
+        session_ptr,
+        profile_ptr,
+        quality_ptr,
+        keyword_sim_ptr,
+        director_hit_ptr,
+        actor_hit_ptr,
+        decade_norm_ptr,
+        runtime_norm_ptr,
+        popularity_norm_ptr,
+        bonus_ptr,
+        weights_ptr,
+    ]
+    .iter()
+    .any(|p| p.is_null())
+        || out_ptr.is_null()
+    {
+        return;
+    }
+    let matrix = unsafe { core::slice::from_raw_parts(matrix_ptr, matrix_len) };
+    let session = unsafe { core::slice::from_raw_parts(session_ptr, dims) };
+    let profile = unsafe { core::slice::from_raw_parts(profile_ptr, dims) };
+    let quality = unsafe { core::slice::from_raw_parts(quality_ptr, n_items) };
+    let keyword_sim = unsafe { core::slice::from_raw_parts(keyword_sim_ptr, n_items) };
+    let director_hit = unsafe { core::slice::from_raw_parts(director_hit_ptr, n_items) };
+    let actor_hit = unsafe { core::slice::from_raw_parts(actor_hit_ptr, n_items) };
+    let decade_norm = unsafe { core::slice::from_raw_parts(decade_norm_ptr, n_items) };
+    let runtime_norm = unsafe { core::slice::from_raw_parts(runtime_norm_ptr, n_items) };
+    let popularity_norm = unsafe { core::slice::from_raw_parts(popularity_norm_ptr, n_items) };
+    let bonus = unsafe { core::slice::from_raw_parts(bonus_ptr, n_items) };
+    let weights_slice = unsafe { core::slice::from_raw_parts(weights_ptr, v2::WEIGHT_PARAM_COUNT) };
+    let mut weights = [0.0f64; v2::WEIGHT_PARAM_COUNT];
+    weights.copy_from_slice(weights_slice);
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, n_items) };
+    v2::score_v2_batch(
+        n_items,
+        dims,
+        matrix,
+        session,
+        profile,
+        quality,
+        keyword_sim,
+        director_hit,
+        actor_hit,
+        decade_norm,
+        runtime_norm,
+        popularity_norm,
+        bonus,
+        &weights,
+        out,
+    );
+}
+
+/// ABI v6: Computes deterministic within-holdout `(precision@k, ndcg@k, mae)` into `out_ptr` (3 `f64`).
+///
+/// # Safety
+/// `pred_scores_ptr` and `truth_stars_ptr` must be valid for `n` `f64` elements;
+/// `out_ptr` must be valid for 3 `f64` elements and non-overlapping.
+#[no_mangle]
+pub unsafe extern "C" fn moodsift_holdout_metrics(
+    n: usize,
+    pred_scores_ptr: *const f64,
+    truth_stars_ptr: *const f64,
+    k: usize,
+    out_ptr: *mut f64,
+) {
+    if n == 0
+        || n > MAX_BATCH_ITEMS
+        || pred_scores_ptr.is_null()
+        || truth_stars_ptr.is_null()
+        || out_ptr.is_null()
+    {
+        return;
+    }
+    let preds = unsafe { core::slice::from_raw_parts(pred_scores_ptr, n) };
+    let truth = unsafe { core::slice::from_raw_parts(truth_stars_ptr, n) };
+    let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, 3) };
+    let mut buf = [0.0f64; 3];
+    v2::holdout_metrics(preds, truth, k, &mut buf);
+    out.copy_from_slice(&buf);
 }

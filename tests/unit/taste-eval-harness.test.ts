@@ -308,3 +308,32 @@ test('gate logic passes only when every real-data criterion is met', () => {
   overCache.cost.cacheKbPer1000 = 2049;
   assert.equal(evaluateGate(overCache, config).verdict, 'fail');
 });
+
+test('prepareMovieLensDataset preserves composite movie:<tmdbId>, half-stars, timestamps, and minRatings filter', async () => {
+  const { prepareMovieLensDataset } = await import('../../scripts/prepare-movielens-eval.mjs');
+  const linksCsv = 'movieId,imdbId,tmdbId\n1,0114709,862\n2,0113497,8844\n3,0113228,15602\n4,0114885,31357\n';
+  const moviesCsv = [
+    'movieId,title,genres',
+    '1,Toy Story (1995),Adventure|Animation|Children|Comedy|Fantasy',
+    '2,Jumanji (1995),Adventure|Children|Fantasy',
+    '3,Grumpier Old Men (1995),Comedy|Romance',
+    '4,Waiting to Exhale (1995),Comedy|Drama|Romance',
+  ].join('\n');
+  const ratingsCsv = [
+    'userId,movieId,rating,timestamp',
+    '10,1,4.5,1700000001',
+    '10,2,3.0,1700000002',
+    '10,3,2.5,1700000003',
+    '10,4,5.0,1700000004',
+    '20,1,1.0,1700000005', // filtered out (< 4 ratings)
+  ].join('\n');
+  const out = prepareMovieLensDataset({ ratingsCsv, linksCsv, moviesCsv, minRatings: 4, maxUsers: 10 });
+  assert.equal(out.stats.eligibleUsers, 1);
+  assert.equal(out.stats.catalogSize, 4);
+  assert.equal(out.ratings.synthetic, false);
+  assert.ok(out.ratings.ratings.every((r: { key: string; persona: string }) => r.key.startsWith('movie:') && r.persona === 'ml-user-10'));
+  const toy = out.ratings.ratings.find((r: { key: string }) => r.key === 'movie:862');
+  assert.ok(toy);
+  assert.equal(toy.value, 4.5);
+  assert.equal(toy.timestampMs, 1700000001 * 1000);
+});

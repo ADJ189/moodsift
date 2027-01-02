@@ -1,7 +1,9 @@
 <script lang="ts">
   import { AVATAR_EMOJIS } from '../../lib/profile';
   import { ICON } from '../../lib/icons';
+  import { buildWatchlistSharePayload, shareContent } from '../../lib/share';
   import { posterUrl, tmdbDetailsUrl } from '../../lib/tmdb';
+  import { showToast } from '../../lib/toast';
   import { profileState } from '../../state/profile.svelte';
   import Icon from '../ui/Icon.svelte';
   import PosterImage from '../ui/PosterImage.svelte';
@@ -26,6 +28,13 @@
       : 'This browser is blocking local storage (private mode?) — ratings and your watchlist won\u2019t survive closing the tab this session.'
   );
   const initialLetter = $derived(p.displayName.charAt(0).toUpperCase());
+
+  async function shareWatchlist() {
+    const payload = buildWatchlistSharePayload(p.watchlist, typeof window !== 'undefined' ? window.location.origin : undefined);
+    const outcome = await shareContent(payload);
+    if (outcome === 'copied') showToast('Copied watchlist summary to clipboard');
+    else if (outcome === 'unavailable') showToast('Sharing is unavailable on this browser.');
+  }
 </script>
 
 <div
@@ -124,6 +133,16 @@
   {/if}
 
   <div class="profile-divider"></div>
+  {#if p.watchlist.length > 0}
+    <button
+      type="button"
+      class="btn btn-ghost"
+      data-share-watchlist
+      onclick={() => void shareWatchlist()}
+    >
+      Share watchlist
+    </button>
+  {/if}
   <button
     type="button"
     class="btn-text-danger"

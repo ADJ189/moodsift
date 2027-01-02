@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "홈",
+  "nav_search": "검색",
+  "nav_quiz": "퀴즈",
+  "nav_episodes": "에피소드",
+  "nav_settings": "설정",
+  "landing_start_quiz": "퀴즈 시작",
+  "landing_repeat_quiz": "이전 퀴즈 다시 하기",
+  "quiz_skip": "건너뛰기",
+  "quiz_use_last": "이전 답변 사용",
+  "quiz_more_options": "더 보기",
+  "quiz_fewer_options": "접기",
+  "results_refresh": "다른 추천",
+  "results_on_my_services": "내 구독 서비스",
+  "results_family_safe": "가족 안전",
+  "share_button": "공유",
+  "share_copied": "링크가 복사되었습니다",
+  "pwa_update_ready": "업데이트 준비됨 — 새로고침",
+  "locale_label": "표시 언어",
+  "backfill_unrated_tv": "가족 안전을 위해 연령 등급이 없는 TV 작품 {count}개를 숨겼습니다."
+}

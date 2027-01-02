@@ -19,7 +19,9 @@
     type AppearancePreferences,
   } from '../../lib/appearance';
   import { APP_VERSION } from '../../lib/app-version';
-  import { getRegionOverride, REGIONS, setRegion } from '../../lib/region';
+  import { getRegion, getRegionOverride, REGIONS, setRegion } from '../../lib/region';
+  import { getLocaleOverride, setLocale, SUPPORTED_LOCALES, type SupportedLocale } from '../../lib/i18n/locale';
+  import { clearSavedProviders, fetchRegionProviders, getSavedProviderIds, toggleSavedProvider, type StreamingProviderOption } from '../../lib/streaming-services';
   import { disableTelemetry, enableTelemetry, isSentryConfigured, isTelemetryEnabled, subscribeTelemetry } from '../../lib/sentry';
   import { SETTINGS_SCHEMA, type SettingDescriptor, type SettingsSectionId } from '../../lib/settings-schema';
   import { showToast } from '../../lib/toast';
@@ -51,6 +53,22 @@
   let telemetryOn = $state(isTelemetryEnabled());
   const sentryConfigured = isSentryConfigured();
   let regionValue = $state(getRegionOverride() ?? '');
+  let localeValue = $state(getLocaleOverride() ?? '');
+  let providerOptions = $state<StreamingProviderOption[]>([]);
+  let providerLoading = $state(false);
+  let selectedProviderIds = $state<number[]>(getSavedProviderIds(getRegion()));
+
+  async function loadProvidersForRegion() {
+    if (providerLoading) return;
+    providerLoading = true;
+    try {
+      const region = getRegion();
+      selectedProviderIds = getSavedProviderIds(region);
+      providerOptions = (await fetchRegionProviders('movie', region)).slice(0, 18);
+    } finally {
+      providerLoading = false;
+    }
+  }
   let aiMode = $state<AiMode>(getAiMode());
   let episodeGraphStyle = $state<EpisodeGraphStyle>(getEpisodeGraphStyle());
   let unsubAiMode: () => void = () => {};
@@ -226,6 +244,8 @@
             bind:value={regionValue}
             onchange={() => {
               setRegion(regionValue || null);
+              selectedProviderIds = getSavedProviderIds(getRegion());
+              providerOptions = [];
               onMarkChanged(desc.id);
             }}
           >
@@ -235,6 +255,69 @@
             {/each}
           </select>
         </div>
+      {:else if desc.id === 'discovery.locale'}
+        <div class="stg-row">
+          <div class="stg-row-meta">
+            <label for={desc.id} class="stg-label">{desc.label}</label>
+            {#if desc.description}<p class="stg-desc">{desc.description}</p>{/if}
+          </div>
+          <select
+            id={desc.id}
+            class="facet-select"
+            bind:value={localeValue}
+            onchange={() => {
+              setLocale(localeValue ? (localeValue as SupportedLocale) : null);
+              onMarkChanged(desc.id);
+            }}
+          >
+            <option value="">Auto-detect</option>
+            {#each SUPPORTED_LOCALES as loc (loc.code)}
+              <option value={loc.code}>{loc.nativeLabel} ({loc.label})</option>
+            {/each}
+          </select>
+        </div>
+      {:else if desc.id === 'discovery.streamingServices'}
+        <div class="stg-row">
+          <div class="stg-row-meta">
+            <span class="stg-label">{desc.label}</span>
+            {#if desc.description}<p class="stg-desc">{desc.description} ({selectedProviderIds.length} selected for {getRegion()})</p>{/if}
+          </div>
+          <div class="chip-row">
+            <button type="button" class="btn btn-ghost" onclick={() => void loadProvidersForRegion()}>
+              {providerLoading ? 'Loading…' : providerOptions.length > 0 ? 'Refresh list' : 'Choose services'}
+            </button>
+            {#if selectedProviderIds.length > 0}
+              <button
+                type="button"
+                class="btn btn-ghost"
+                onclick={() => {
+                  clearSavedProviders(getRegion());
+                  selectedProviderIds = [];
+                  onMarkChanged(desc.id);
+                }}
+              >
+                Clear
+              </button>
+            {/if}
+          </div>
+        </div>
+        {#if providerOptions.length > 0}
+          <div class="chip-row" role="group" aria-label="Streaming providers">
+            {#each providerOptions as prov (prov.providerId)}
+              <button
+                type="button"
+                class={['chip chip-btn', selectedProviderIds.includes(prov.providerId) && 'active']}
+                aria-pressed={selectedProviderIds.includes(prov.providerId) ? 'true' : 'false'}
+                onclick={() => {
+                  selectedProviderIds = toggleSavedProvider(getRegion(), prov.providerId);
+                  onMarkChanged(desc.id);
+                }}
+              >
+                {prov.name}
+              </button>
+            {/each}
+          </div>
+        {/if}
       {:else if desc.id === 'ai.mode'}
         <Segmented
           label={desc.label}

@@ -10,6 +10,7 @@
 //
 // Pure TypeScript, zero Svelte imports, Node 26 strip-only safe.
 
+import { yearMatchesEra } from '../content-filters.ts';
 import { keyOf } from '../media-key.ts';
 import type { QuizAnswers } from '../types.ts';
 import { extractFeatureVectorWithMeta, genreIndex } from './features.ts';
@@ -74,12 +75,21 @@ const QUIZ_MOOD_MAP: Readonly<Record<string, readonly string[]>> = {
   cartoon: ['cartoon', 'animation', 'family'],
   sitcom: ['sitcom', 'comedy'],
   romance: ['romance', 'drama'],
+  fantasy: ['fantasy', 'adventure'],
+  crime: ['crime', 'mystery', 'thriller'],
+  true_story: ['documentary', 'history', 'drama'],
+  standup: ['comedy'],
+  superhero: ['action', 'scifi', 'adventure'],
+  reality: ['documentary', 'comedy'],
   documentary: ['documentary', 'history'],
   family: ['family', 'animation', 'adventure'],
 };
 
 const COMPANY_GENRE_BOOST: Readonly<Record<string, { boost: readonly string[]; penalty: readonly string[] }>> = {
   family: { boost: ['family', 'animation', 'adventure', 'comedy'], penalty: ['horror', 'crime'] },
+  young_kids: { boost: ['family', 'animation', 'cartoon', 'adventure'], penalty: ['horror', 'crime', 'thriller'] },
+  teens: { boost: ['adventure', 'scifi', 'fantasy', 'action', 'comedy'], penalty: ['horror'] },
+  parents: { boost: ['drama', 'comedy', 'history', 'documentary'], penalty: [] },
   date: { boost: ['romance', 'comedy', 'drama'], penalty: [] },
   friends: { boost: ['comedy', 'action', 'scifi', 'thriller'], penalty: [] },
   solo: { boost: ['drama', 'mystery', 'scifi', 'documentary'], penalty: [] },
@@ -127,6 +137,39 @@ export interface LongTermProfile {
   genreWeights: Float64Array;
   confidence: number; // [0, 1]
   likedPeople: Set<number>;
+  likedDirectors: Set<number>;
+  likedActors: Set<number>;
+  likedKeywords: Set<string>;
+}
+
+/** Default ABI v6 scoring weights (director > actor, keywords active, metadata terms off until Wave 6 ablations). */
+export const DEFAULT_V2_WEIGHTS = {
+  keywordWeight: 0.22,
+  directorWeight: 0.28,
+  actorWeight: 0.14,
+  decadeWeight: 0,
+  runtimeWeight: 0,
+  popularityWeight: 0,
+} as const;
+
+function normalizeKeyword(raw: string): string {
+  return raw.toLowerCase().trim();
+}
+
+/** Computes Jaccard-like overlap of normalized candidate keywords against liked keywords, bounded `[0, 1]`. */
+function keywordOverlap(candKeywords: readonly string[] | undefined, likedKeywords: ReadonlySet<string>): number {
+  if (!Array.isArray(candKeywords) || candKeywords.length === 0 || likedKeywords.size === 0) return 0;
+  let hits = 0;
+  const seen = new Set<string>();
+  for (const raw of candKeywords) {
+    const kw = normalizeKeyword(raw);
+    if (!kw || seen.has(kw)) continue;
+    seen.add(kw);
+    if (likedKeywords.has(kw)) hits += 1;
+  }
+  if (hits === 0) return 0;
+  // Normalize by min(4, candidate keyword count) so 2-3 matching tropes give strong signal.
+  return Math.min(1, hits / Math.min(4, seen.size));
 }
 
 /** Rocchio-style online learning from ratings, watchlist, and dismissals.
@@ -137,6 +180,9 @@ export function buildLongTermProfile(
 ): LongTermProfile {
   const genreWeights = new Float64Array(EXPANDED_GENRES.length);
   const likedPeople = new Set<number>(ctx.favoritePeopleIds ?? []);
+  const likedDirectors = new Set<number>();
+  const likedActors = new Set<number>();
+  const likedKeywords = new Set<string>();
   const nowMs = ctx.nowMs ?? Date.now();
   let weightSum = 0;
 
@@ -153,8 +199,22 @@ export function buildLongTermProfile(
     for (let i = 0; i < genreWeights.length; i++) {
       genreWeights[i] = genreWeights[i]! + centered * entry.vec.genres[i]! * w;
     }
-    if (val >= 4 && Array.isArray(entry.item.peopleIds)) {
-      for (const pid of entry.item.peopleIds) likedPeople.add(pid);
+    if (val >= 4) {
+      if (Array.isArray(entry.item.directorIds)) {
+        for (const pid of entry.item.directorIds) likedDirectors.add(pid);
+      }
+      if (Array.isArray(entry.item.actorIds)) {
+        for (const pid of entry.item.actorIds) likedActors.add(pid);
+      }
+      if (Array.isArray(entry.item.peopleIds)) {
+        for (const pid of entry.item.peopleIds) likedPeople.add(pid);
+      }
+      if (Array.isArray(entry.item.keywords)) {
+        for (const kw of entry.item.keywords) {
+          const norm = normalizeKeyword(kw);
+          if (norm) likedKeywords.add(norm);
+        }
+      }
     }
     weightSum += w;
   }
@@ -184,7 +244,7 @@ export function buildLongTermProfile(
     }
   }
   const confidence = Math.max(0, Math.min(1, weightSum / 10));
-  return { genreWeights, confidence, likedPeople };
+  return { genreWeights, confidence, likedPeople, likedDirectors, likedActors, likedKeywords };
 }
 
 export function calibrateMatchV2(rawScore: number): number {
@@ -249,7 +309,7 @@ export function rankCandidatesV2(
   const scored: { entry: ScoredV2Item; genres: Float64Array; genreNorm: number }[] = [];
   for (const [key, { item, vec, primaryGenre, genreNorm }] of deduped) {
     if (dismissed.has(key) || ratedKeys.has(key) || watched.has(key)) continue;
-    if (eraFilter && eraFilter !== 'any' && item.era !== eraFilter) continue;
+    if (eraFilter && eraFilter !== 'any' && !yearMatchesEra(item.year, item.era, eraFilter)) continue;
 
     // Session alignment weighted higher for the current session
     const sessionScore = useSession && genreNorm > 0 ? dot(vec.genres, sessionVec) / (genreNorm * sessionNorm) : 0;
@@ -270,8 +330,18 @@ export function rankCandidatesV2(
       }
     }
 
-    let peopleBonus = 0;
-    if (Array.isArray(item.peopleIds) && profile.likedPeople.size > 0) {
+    const weights = { ...DEFAULT_V2_WEIGHTS, ...ctx.weights };
+    const directorHit =
+      Array.isArray(item.directorIds) && profile.likedDirectors.size > 0 && item.directorIds.some((pid) => profile.likedDirectors.has(pid))
+        ? 1
+        : 0;
+    const actorHit =
+      Array.isArray(item.actorIds) && profile.likedActors.size > 0 && item.actorIds.some((pid) => profile.likedActors.has(pid))
+        ? 1
+        : 0;
+    let peopleBonus = directorHit * weights.directorWeight + actorHit * weights.actorWeight;
+    // Fallback when role split isn't present on legacy stored items.
+    if (peopleBonus === 0 && Array.isArray(item.peopleIds) && profile.likedPeople.size > 0) {
       for (const pid of item.peopleIds) {
         if (profile.likedPeople.has(pid)) {
           peopleBonus = 0.25;
@@ -280,13 +350,23 @@ export function rankCandidatesV2(
       }
     }
 
+    const kwSim = keywordOverlap(item.keywords, profile.likedKeywords);
+    const keywordBonus = kwSim * weights.keywordWeight;
+    const metaBonus =
+      vec.decadeNorm * weights.decadeWeight +
+      vec.runtimeNorm * weights.runtimeWeight +
+      vec.popularityNorm * weights.popularityWeight;
+
     let formatBonus = 0;
     if (ctx.quiz.format === 'movie' && vec.isSeries === 0) formatBonus = 0.15;
-    if (ctx.quiz.format === 'series' && vec.isSeries === 1) formatBonus = 0.15;
+    if ((ctx.quiz.format === 'series' || ctx.quiz.format === 'miniseries') && vec.isSeries === 1) formatBonus = 0.15;
 
     let langPenalty = 0;
     if (ctx.quiz.language === 'english' && item.language && item.language !== 'en') langPenalty = -0.2;
-    if (ctx.quiz.language === 'subtitles' && item.language === 'en') langPenalty = -0.1;
+    else if (ctx.quiz.language === 'subtitles' && item.language === 'en') langPenalty = -0.1;
+    else if (ctx.quiz.language && ctx.quiz.language !== 'any_lang' && item.language) {
+      langPenalty = item.language === ctx.quiz.language ? 0.22 : -0.18;
+    }
 
     let vibeBonus = 0;
     if (ctx.quiz.vibe && Array.isArray(item.vibe) && item.vibe.includes(ctx.quiz.vibe)) {
@@ -297,14 +377,27 @@ export function rankCandidatesV2(
     const shown = shownCounts?.[key] ?? 0;
     const fatiguePenalty = shown >= 2 ? -Math.min(0.18, (shown - 1) * 0.06) : 0;
 
-    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + externalBonus + peopleBonus + formatBonus + langPenalty + vibeBonus + fatiguePenalty;
+    const rawScore =
+      sessionScore * 0.55 +
+      longTermScore * 0.35 +
+      qualityBonus +
+      keywordBonus +
+      peopleBonus +
+      metaBonus +
+      externalBonus +
+      formatBonus +
+      langPenalty +
+      vibeBonus +
+      fatiguePenalty;
     const matchPct = calibrateMatchV2(rawScore);
 
     const reasons: string[] = [];
     if (sessionScore > 0.25 && primaryGenre) reasons.push(`Matches your ${primaryGenre} mood`);
     else if (vibeBonus > 0 && ctx.quiz.vibe) reasons.push(`Fits your ${ctx.quiz.vibe} vibe`);
     if (longTermScore > 0.12) reasons.push('Fits your past ratings');
-    if (peopleBonus > 0) reasons.push('Features people you liked');
+    if (directorHit > 0) reasons.push('From a director you liked');
+    else if (peopleBonus > 0) reasons.push('Features people you liked');
+    if (kwSim >= 0.25) reasons.push('Shares themes you liked');
     if (vec.bayesianQuality >= 0.74 && item.voteCount >= 100) reasons.push('Well-rated by viewers');
     if (reasons.length === 0) reasons.push('Balanced pick for your filters');
 

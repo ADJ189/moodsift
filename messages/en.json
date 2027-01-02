@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "Home",
+  "nav_search": "Search",
+  "nav_quiz": "Quiz",
+  "nav_episodes": "Episodes",
+  "nav_settings": "Settings",
+  "landing_start_quiz": "Start the quiz",
+  "landing_repeat_quiz": "Repeat last quiz",
+  "quiz_skip": "Skip",
+  "quiz_use_last": "Use last answers",
+  "quiz_more_options": "More options",
+  "quiz_fewer_options": "Show fewer",
+  "results_refresh": "Different picks",
+  "results_on_my_services": "On my services",
+  "results_family_safe": "Family-safe",
+  "share_button": "Share",
+  "share_copied": "Copied share link",
+  "pwa_update_ready": "Update ready — reload",
+  "locale_label": "Display language",
+  "backfill_unrated_tv": "{count} TV titles without age ratings were hidden to stay family-safe."
+}

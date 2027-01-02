@@ -68,7 +68,10 @@ test('heatmap theme persistence validates ids and falls back to classic', () => 
 });
 
 test('all 8 heatmap themes x dark/light x 7 bands meet WCAG AA >= 4.5:1 contrast', () => {
-  const css = readFileSync(resolve(ROOT, 'src/styles/episodes.css'), 'utf8');
+  const css = [
+    readFileSync(resolve(ROOT, 'src/styles/episodes/heatmap.css'), 'utf8'),
+    readFileSync(resolve(ROOT, 'src/styles/episodes/shell.css'), 'utf8'),
+  ].join('\n');
 
   // Verify Classic dark matches locked hex palette + accessible white fg on awesome & weak
   const classicDark = extractVars(css, "[data-heatmap-theme='classic']");

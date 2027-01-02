@@ -1,11 +1,31 @@
 export type Screen = 'landing' | 'quiz' | 'rating' | 'results' | 'search' | 'episodes';
 
-export type Genre = 'thriller' | 'comedy' | 'drama' | 'scifi' | 'horror' | 'adventure' | 'anime' | 'cartoon' | 'sitcom';
+export type Genre =
+  | 'thriller'
+  | 'comedy'
+  | 'drama'
+  | 'scifi'
+  | 'horror'
+  | 'adventure'
+  | 'anime'
+  | 'cartoon'
+  | 'sitcom'
+  | 'romance'
+  | 'fantasy'
+  | 'crime'
+  | 'true_story'
+  | 'standup'
+  | 'superhero'
+  | 'reality';
+export type MoodOption = Genre | 'surprise';
 export type Vibe = 'dark' | 'light' | 'intellectual' | 'feelgood' | 'epic';
-export type Era = 'classic' | 'mid' | 'recent' | 'any';
-export type Format = 'movie' | 'series' | 'both';
-export type Company = 'solo' | 'date' | 'friends' | 'family';
-export type Language = 'english' | 'subtitles' | 'any_lang';
+export type Era = 'classic' | 'mid' | 'recent' | 'recent_3y' | 'classic_70s' | 'pre_1970' | 'any';
+export type Format = 'movie' | 'series' | 'miniseries' | 'both';
+export type Company = 'solo' | 'date' | 'friends' | 'family' | 'young_kids' | 'teens' | 'parents';
+export type RegionalLanguageCode =
+  | 'en' | 'hi' | 'es' | 'ko' | 'ja' | 'fr' | 'pt' | 'de' | 'it' | 'ar'
+  | 'ta' | 'te' | 'ml' | 'bn' | 'zh' | 'tr' | 'ru' | 'th' | 'id' | 'pl';
+export type Language = 'english' | 'subtitles' | 'any_lang' | RegionalLanguageCode;
 /** A separate style dimension from `mood` — lets someone ask specifically
  * for anime, Western animation, or sitcom-style comedy rather than
  * overloading the tone question. 'live_action' means no preference here. */
@@ -15,7 +35,7 @@ export type ContentType = 'anime' | 'cartoon' | 'sitcom' | 'live_action';
 export type ResultsMode = 'grouped' | 'precise';
 
 export interface QuizAnswers {
-  mood?: Genre;
+  mood?: MoodOption;
   format?: Format;
   era?: Era;
   vibe?: Vibe;
@@ -35,6 +55,8 @@ export interface QuizQuestion {
   question: string;
   subtitle: string;
   options: QuizOption[];
+  /** Optional cap on initially visible options; extra options sit behind a "More" toggle. */
+  initialVisible?: number;
   /** Narrows/reorders this question's options based on answers already
    * given, so a later question doesn't offer something that contradicts
    * or just restates an earlier pick (e.g. "light & fun" after "horror"). */
@@ -63,6 +85,8 @@ export interface CatalogItem {
    * Taste v2/v3 learn from rated titles even outside the current pool. */
   keywords?: string[];
   peopleIds?: number[];
+  directorIds?: number[];
+  actorIds?: number[];
   runtimeMin?: number;
   certification?: string;
   externalRatings?: ExternalRatings;

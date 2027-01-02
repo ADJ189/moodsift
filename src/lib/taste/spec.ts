@@ -86,6 +86,8 @@ export interface RichCatalogItem extends Omit<CatalogItem, 'genres' | 'vibe'> {
   collectionId?: number;
   collectionName?: string;
   peopleIds?: number[];
+  directorIds?: number[];
+  actorIds?: number[];
   providerIds?: number[];
   isShortForm?: boolean;
   isSpecial?: boolean;
@@ -116,6 +118,15 @@ export interface TasteV3Options {
   disableMmr?: boolean;
 }
 
+export interface V2ScoringWeights {
+  readonly keywordWeight: number;
+  readonly directorWeight: number;
+  readonly actorWeight: number;
+  readonly decadeWeight: number;
+  readonly runtimeWeight: number;
+  readonly popularityWeight: number;
+}
+
 export interface TasteUserContext {
   quiz: QuizAnswers;
   ratings: RatingSignal[];
@@ -133,6 +144,8 @@ export interface TasteUserContext {
   explorationCount?: number;
   sliceSize?: number;
   disableMmr?: boolean;
+  /** Optional ABI v6 weight overrides (used by Wave 6 ablations). */
+  weights?: Partial<V2ScoringWeights>;
   spaceIntent?: {
     label: string;
     boostedGenres?: ExpandedGenre[];

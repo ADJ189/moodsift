@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "الرئيسية",
+  "nav_search": "بحث",
+  "nav_quiz": "الاختبار",
+  "nav_episodes": "الحلقات",
+  "nav_settings": "الإعدادات",
+  "landing_start_quiz": "ابدأ الاختبار",
+  "landing_repeat_quiz": "إعادة آخر اختبار",
+  "quiz_skip": "تخطي",
+  "quiz_use_last": "استخدام الإجابات السابقة",
+  "quiz_more_options": "المزيد من الخيارات",
+  "quiz_fewer_options": "عرض أقل",
+  "results_refresh": "اقتراحات أخرى",
+  "results_on_my_services": "على خدماتي",
+  "results_family_safe": "آمن للعائلة",
+  "share_button": "مشاركة",
+  "share_copied": "تم نسخ الرابط",
+  "pwa_update_ready": "تحديث جاهز — إعادة تحميل",
+  "locale_label": "اللغة",
+  "backfill_unrated_tv": "تم إخفاء {count} مسلسلات بدون تصنيف عمري للحفاظ على الأمان العائلي."
+}

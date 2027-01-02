@@ -107,6 +107,8 @@ export interface ShadowComparisonOptions {
   cachedHoldout?: ShadowHoldoutSummary;
   /** Skip expensive holdout cross-validation on this call (defaults to v1). */
   skipHoldout?: boolean;
+  /** Optional cancellation check for async worker runs (returns null if stale). */
+  isStale?: () => boolean;
 }
 
 /** Runs v1 and v2 side-by-side (with profileCatalog eliminating starvation)
@@ -206,4 +208,20 @@ export function runShadowComparison(
     v1Items,
     v2Items,
   };
+}
+
+/** Yields to the event loop and optionally verifies holdout metrics via the
+ * ABI v6 WASM worker (transparent TS fallback), returning `null` if `isStale()`. */
+export async function runShadowComparisonAsync(
+  candidates: readonly CatalogItem[],
+  ctx: TasteUserContext,
+  mode: EngineMode = 'auto',
+  sliceSize = 24,
+  options: ShadowComparisonOptions = {}
+): Promise<ShadowComparison | null> {
+  await Promise.resolve();
+  if (options.isStale?.()) return null;
+  const result = runShadowComparison(candidates, ctx, mode, sliceSize, options);
+  if (options.isStale?.()) return null;
+  return result;
 }

@@ -7,7 +7,7 @@
   import { extractArtworkPalette } from '../../lib/artwork';
   import { BoundedCatalogCache } from '../../lib/catalog-cache';
   import { resolveBrowserProfile } from '../../lib/browser-profile';
-  import { applyContentFilters } from '../../lib/content-filters';
+  import { ageTierOf, applyContentFilters, countUnratedFamilyFiltered, matchesAgeTier, shouldAutoEnableFamilySafe } from '../../lib/content-filters';
   import { RecommendationEngine } from '../../lib/engine';
   import { probeRuntimeHealth } from '../../lib/health';
   import { ICON } from '../../lib/icons';
@@ -24,7 +24,15 @@
     recordRating,
   } from '../../lib/profile';
   import { defaultResourceGuard } from '../../lib/resource-guard';
-  import { runShadowComparison, v2ToScoredItem, type EngineMode, type ShadowHoldoutSummary } from '../../lib/taste/shadow';
+  import { getRegion } from '../../lib/region';
+  import {
+    fetchRegionProviders,
+    getSavedProviderIds,
+    toggleSavedProvider,
+    type StreamingProviderOption,
+  } from '../../lib/streaming-services';
+  import { buildHoldoutFingerprint, extractRecallSeeds } from '../../lib/results-controller';
+  import { runShadowComparisonAsync, v2ToScoredItem, type EngineMode, type ShadowHoldoutSummary } from '../../lib/taste/shadow';
   import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
   import { runV3ShadowEvaluation } from '../../lib/taste/v3-client';
   import {
@@ -117,9 +125,17 @@
   let compareOpen = $state(false);
   let compareOpener = $state<HTMLElement | null>(null);
   let featuredEl = $state<HTMLElement | null>(null);
-  let familySafeFilter = $state(workspaceState.activeSpace.familySafeOnly);
+  let familySafeFilter = $state(
+    workspaceState.activeSpace.familySafeOnly || shouldAutoEnableFamilySafe(appState.state.quizAnswers)
+  );
   let shortRuntimeFilter = $state(false);
   let unwatchedFilter = $state(false);
+  let streamingOnlyFilter = $state(false);
+  let streamingPickerOpen = $state(false);
+  let savedProviderIds = $state<number[]>(getSavedProviderIds(getRegion()));
+  let regionProviders = $state<StreamingProviderOption[]>([]);
+  let providersLoading = $state(false);
+  let streamingBackfillNote = $state<string | null>(null);
 
   const compareFull = () => showToast('You can compare up to 3 titles \u2014 remove one first.');
 
@@ -143,6 +159,7 @@
   }
 
   function filters() {
+    const region = getRegion();
     return {
       mood: quizAnswers.mood,
       vibe: quizAnswers.vibe,
@@ -150,7 +167,31 @@
       format: quizAnswers.format,
       language: quizAnswers.language,
       contentType: quizAnswers.contentType,
+      ...(streamingOnlyFilter && savedProviderIds.length > 0
+        ? { providerIds: savedProviderIds, watchRegion: region }
+        : {}),
     };
+  }
+
+  async function toggleStreamingPicker() {
+    streamingPickerOpen = !streamingPickerOpen;
+    if (streamingPickerOpen && regionProviders.length === 0 && !providersLoading) {
+      providersLoading = true;
+      try {
+        regionProviders = (await fetchRegionProviders('movie', getRegion())).slice(0, 16);
+      } finally {
+        providersLoading = false;
+      }
+    }
+  }
+
+  function rerunDiscovery() {
+    allCandidates = [];
+    itemsByKey.clear();
+    shownKeys.clear();
+    pageOffset = 0;
+    streamingBackfillNote = null;
+    void run();
   }
 
   function mergeCandidates(items: CatalogItem[]) {
@@ -245,7 +286,10 @@
     return [...map.values()];
   }
 
-  function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): ScoredItem[] {
+  let shadowDrawToken = 0;
+
+  async function rescore(count: number, opts: { ignoreShown?: boolean; ignorePreciseFloor?: boolean } = {}): Promise<ScoredItem[]> {
+    const token = ++shadowDrawToken;
     const dismissed = new Set(getDismissedKeys());
     const watched = new Set(getWatchedKeys());
     const pool = allCandidates.filter(
@@ -259,9 +303,9 @@
     const allSignals = buildRatingSignals();
     const profileCatalog = buildProfileCatalog();
     const configuredMode = getConfiguredEngineMode();
-    const holdoutFp = `${configuredMode}:${quizAnswers.mood ?? ''}:${quizAnswers.vibe ?? ''}:${quizAnswers.era ?? ''}:${allSignals.length}:${allSignals.slice(-12).map((s) => `${s.key}=${s.value}`).join(',')}`;
+    const holdoutFp = buildHoldoutFingerprint(configuredMode, quizAnswers, allSignals);
     const reuseHoldout = holdoutFp === lastHoldoutFingerprint && lastHoldoutSummary !== undefined;
-    const shadow = runShadowComparison(
+    const shadow = await runShadowComparisonAsync(
       pool,
       {
         quiz: quizAnswers,
@@ -279,8 +323,12 @@
       },
       configuredMode,
       Math.max(count * 3, 24),
-      reuseHoldout ? { cachedHoldout: lastHoldoutSummary } : {}
+      {
+        ...(reuseHoldout ? { cachedHoldout: lastHoldoutSummary } : {}),
+        isStale: () => cancelled || token !== shadowDrawToken,
+      }
     );
+    if (!shadow) return [];
     if (!reuseHoldout) {
       lastHoldoutFingerprint = holdoutFp;
       lastHoldoutSummary = {
@@ -362,6 +410,8 @@
             if (meta.keywords.length > 0 && !original.keywords?.length) original.keywords = meta.keywords;
             if (meta.genreIds.length > 0 && !original.genreIds?.length) original.genreIds = meta.genreIds;
             if (meta.peopleIds.length > 0 && !original.peopleIds?.length) original.peopleIds = meta.peopleIds;
+            if (meta.directorIds?.length && !original.directorIds?.length) original.directorIds = meta.directorIds;
+            if (meta.actorIds?.length && !original.actorIds?.length) original.actorIds = meta.actorIds;
             if (meta.voteCount > 0 && !original.voteCount) original.voteCount = meta.voteCount;
             if (meta.runtimeMin !== undefined && original.runtimeMin === undefined) original.runtimeMin = meta.runtimeMin;
             if (meta.certification && !original.certification) original.certification = meta.certification;
@@ -412,10 +462,10 @@
   }
 
   async function ensureBatch(count: number): Promise<{ batch: ScoredItem[]; note: string | null }> {
-    let batch = rescore(count);
+    let batch = await rescore(count);
     if (batch.length > 0) return { batch, note: null };
 
-    batch = rescore(count, { ignoreShown: true });
+    batch = await rescore(count, { ignoreShown: true });
     if (batch.length > 0) return { batch, note: null };
 
     while (pageOffset <= MAX_PAGE_OFFSET && !cancelled) {
@@ -425,7 +475,7 @@
         if (more.length === 0) break;
         mergeCandidates(more);
         await enrichTopCandidates();
-        batch = rescore(count, { ignoreShown: true });
+        batch = await rescore(count, { ignoreShown: true });
         if (batch.length > 0) return { batch, note: null };
       } catch {
         // Continue to fallback bands
@@ -434,7 +484,7 @@
     }
 
     if (mode === 'precise') {
-      batch = rescore(count, { ignoreShown: true, ignorePreciseFloor: true });
+      batch = await rescore(count, { ignoreShown: true, ignorePreciseFloor: true });
       if (batch.length > 0) {
         return {
           batch,
@@ -443,7 +493,7 @@
       }
     }
 
-    batch = rescore(count, { ignoreShown: true, ignorePreciseFloor: true });
+    batch = await rescore(count, { ignoreShown: true, ignorePreciseFloor: true });
     return {
       batch,
       note:
@@ -547,25 +597,24 @@
       if (!candidates) {
         // YouTube-style Stage-1 multi-source recall
         const hist = isPersonalizationPaused() ? [] : historyAsCatalogItems();
-        const genreTally = new Map<string, number>();
-        for (const h of hist) {
-          if (h.rating < 4) continue;
-          for (const g of h.item.genres) genreTally.set(g, (genreTally.get(g) ?? 0) + (h.rating - 3));
-        }
-        const topHistoryGenres = [...genreTally.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 2)
-          .map(([g]) => g) as typeof quizAnswers.mood extends infer M ? Exclude<M, undefined>[] : never;
-        const lovedSeeds = [...hist]
-          .filter((h) => h.rating >= 4.5)
-          .sort((a, b) => b.ratedAt - a.ratedAt)
-          .slice(0, 2)
-          .map((h) => ({ id: h.item.id, tmdbType: h.item.tmdbType }));
+        const { topHistoryGenres, lovedSeeds } = extractRecallSeeds(hist);
         candidates = await discoverMultiSourceCandidates(filters(), {
           topHistoryGenres,
           lovedSeeds,
         });
-        if (candidates.length > 0) DISCOVERY_CACHE.set(cacheKey, candidates);
+        if (candidates.length === 0 && streamingOnlyFilter && savedProviderIds.length > 0) {
+          const fallbackFilters = { ...filters() };
+          delete fallbackFilters.providerIds;
+          delete fallbackFilters.watchRegion;
+          candidates = await discoverMultiSourceCandidates(fallbackFilters, {
+            topHistoryGenres,
+            lovedSeeds,
+          });
+          if (candidates.length > 0) {
+            streamingBackfillNote = 'No exact flatrate matches found — showing similar picks (not verified on your selected services).';
+          }
+        }
+        if (candidates.length > 0 && !streamingBackfillNote) DISCOVERY_CACHE.set(cacheKey, candidates);
       }
       if (cancelled) return;
       pageOffset = 3;
@@ -735,8 +784,21 @@
     return describeLlm('✨ Explain with on-device AI');
   });
 
+  const hiddenUnratedTvCount = $derived.by(() => {
+    void metadataTick;
+    if (!familySafeFilter) return 0;
+    const hydrated = currentResults.map((r) => {
+      const orig = itemsByKey.get(keyOf(r));
+      return orig?.certification ? { ...r, certification: orig.certification } : r;
+    });
+    return countUnratedFamilyFiltered(hydrated as unknown as RichCatalogItem[]);
+  });
+
+  const activeAgeTier = $derived(ageTierOf(quizAnswers));
+
   const filteredResults = $derived.by(() => {
     void metadataTick;
+    const hasAgeTier = activeAgeTier !== null && familySafeFilter;
     if (!familySafeFilter && !shortRuntimeFilter && !unwatchedFilter) return currentResults;
     const hydrated = currentResults.map((r) => {
       const orig = itemsByKey.get(keyOf(r));
@@ -757,7 +819,9 @@
         maxRuntimeMin: shortRuntimeFilter ? 120 : undefined,
         watchStatus: unwatchedFilter ? 'unwatched' : 'all',
         ratedKeys: watchedOrRated,
-      }).map((r) => keyOf(r))
+      })
+        .filter((r) => (hasAgeTier && activeAgeTier ? matchesAgeTier(r, activeAgeTier) : true))
+        .map((r) => keyOf(r))
     );
     return hydrated.filter((r) => allowed.has(keyOf(r)));
   });
@@ -1065,12 +1129,63 @@
             >
               Unwatched
             </button>
+            <button
+              type="button"
+              class={['chip chip-btn', streamingOnlyFilter && 'active']}
+              aria-pressed={streamingOnlyFilter ? 'true' : 'false'}
+              data-streaming-filter-chip
+              onclick={() => {
+                savedProviderIds = getSavedProviderIds(getRegion());
+                if (savedProviderIds.length === 0) {
+                  void toggleStreamingPicker();
+                  return;
+                }
+                streamingOnlyFilter = !streamingOnlyFilter;
+                rerunDiscovery();
+              }}
+            >
+              On my services{savedProviderIds.length > 0 ? ` (${savedProviderIds.length})` : ''}
+            </button>
+            <button
+              type="button"
+              class="chip chip-btn"
+              aria-expanded={streamingPickerOpen ? 'true' : 'false'}
+              onclick={() => void toggleStreamingPicker()}
+            >
+              Services
+            </button>
             {#if workspaceState.upNext.length > 0}
               <span class="chip" aria-label="Up Next queue count">
                 Up Next: {workspaceState.upNext.length}
               </span>
             {/if}
           </div>
+          {#if streamingPickerOpen}
+            <div class="chip-row" role="group" aria-label="Pick streaming services">
+              {#if providersLoading}
+                <span class="chip">Loading {getRegion()} services…</span>
+              {:else if regionProviders.length === 0}
+                <span class="chip">No provider list available for {getRegion()}.</span>
+              {:else}
+                {#each regionProviders as prov (prov.providerId)}
+                  <button
+                    type="button"
+                    class={['chip chip-btn', savedProviderIds.includes(prov.providerId) && 'active']}
+                    aria-pressed={savedProviderIds.includes(prov.providerId) ? 'true' : 'false'}
+                    onclick={() => {
+                      savedProviderIds = toggleSavedProvider(getRegion(), prov.providerId);
+                      streamingOnlyFilter = savedProviderIds.length > 0;
+                    }}
+                  >
+                    {prov.name}
+                  </button>
+                {/each}
+                <button type="button" class="btn btn-ghost" onclick={() => { streamingPickerOpen = false; rerunDiscovery(); }}>
+                  Apply
+                </button>
+              {/if}
+            </div>
+          {/if}
         </div>
 
         {#if getAiMode() !== 'lightweight' && v3PromptState === 'prompt'}
@@ -1110,6 +1225,18 @@
         {#if batchNote}
           <p class="results-note stagger-in">
             <Icon svg={ICON.info} size={13} /> {batchNote}
+          </p>
+        {/if}
+
+        {#if streamingBackfillNote}
+          <p class="results-note stagger-in" data-streaming-backfill-note>
+            <Icon svg={ICON.info} size={13} /> {streamingBackfillNote}
+          </p>
+        {/if}
+
+        {#if familySafeFilter && hiddenUnratedTvCount > 0}
+          <p class="results-note stagger-in" data-unrated-tv-note>
+            <Icon svg={ICON.info} size={13} /> {hiddenUnratedTvCount} TV title{hiddenUnratedTvCount === 1 ? '' : 's'} without age ratings {hiddenUnratedTvCount === 1 ? 'was' : 'were'} hidden to stay family-safe.
           </p>
         {/if}
       </div>

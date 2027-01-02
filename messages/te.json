@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "హోమ్",
+  "nav_search": "వెతుకు",
+  "nav_quiz": "క్విజ్",
+  "nav_episodes": "ఎపిసోడ్లు",
+  "nav_settings": "సెట్టింగ్‌లు",
+  "landing_start_quiz": "క్విజ్ ప్రారంభించండి",
+  "landing_repeat_quiz": "చివరి క్విజ్ మళ్ళీ",
+  "quiz_skip": "దాటవేయి",
+  "quiz_use_last": "చివరి సమాధానాలు",
+  "quiz_more_options": "మరిన్ని ఎంపికలు",
+  "quiz_fewer_options": "తక్కువ చూపు",
+  "results_refresh": "వేరే సిఫార్సులు",
+  "results_on_my_services": "నా సేవలలో",
+  "results_family_safe": "కుటుంబానికి సురక్షితం",
+  "share_button": "పంచుకోండి",
+  "share_copied": "లింక్ కాపీ చేయబడింది",
+  "pwa_update_ready": "అప్‌డేట్ సిద్ధంగా ఉంది — రీలోడ్ చేయండి",
+  "locale_label": "భాష",
+  "backfill_unrated_tv": "కుటుంబ భద్రత కోసం వయసు రేటింగ్ లేని {count} టీవీ షోలు దాచబడ్డాయి."
+}

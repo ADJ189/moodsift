@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "Ana Sayfa",
+  "nav_search": "Ara",
+  "nav_quiz": "Test",
+  "nav_episodes": "Bölümler",
+  "nav_settings": "Ayarlar",
+  "landing_start_quiz": "Teste başla",
+  "landing_repeat_quiz": "Son testi tekrarla",
+  "quiz_skip": "Atla",
+  "quiz_use_last": "Son yanıtları kullan",
+  "quiz_more_options": "Daha fazla seçenek",
+  "quiz_fewer_options": "Daha az göster",
+  "results_refresh": "Farklı öneriler",
+  "results_on_my_services": "Servislerimde",
+  "results_family_safe": "Aile dostu",
+  "share_button": "Paylaş",
+  "share_copied": "Bağlantı kopyalandı",
+  "pwa_update_ready": "Güncelleme hazır — yenile",
+  "locale_label": "Dil",
+  "backfill_unrated_tv": "Aile güvenliği için yaş sınırı olmayan {count} dizi gizlendi."
+}

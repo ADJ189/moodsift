@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "Главная",
+  "nav_search": "Поиск",
+  "nav_quiz": "Тест",
+  "nav_episodes": "Серии",
+  "nav_settings": "Настройки",
+  "landing_start_quiz": "Начать тест",
+  "landing_repeat_quiz": "Повторить тест",
+  "quiz_skip": "Пропустить",
+  "quiz_use_last": "Прошлые ответы",
+  "quiz_more_options": "Ещё варианты",
+  "quiz_fewer_options": "Свернуть",
+  "results_refresh": "Другие варианты",
+  "results_on_my_services": "В моих сервисах",
+  "results_family_safe": "Для всей семьи",
+  "share_button": "Поделиться",
+  "share_copied": "Ссылка скопирована",
+  "pwa_update_ready": "Обновление готово — перезагрузить",
+  "locale_label": "Язык",
+  "backfill_unrated_tv": "Скрыто {count} сериалов без возрастного рейтинга для семейной безопасности."
+}

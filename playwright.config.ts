@@ -38,6 +38,11 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
+    // Playwright WebKit bypasses `page.route()` mocks once an app-shell Service Worker
+    // claims the page (even for pass-through `/api/*` requests), causing live TMDB 401s.
+    // `tests/pwa.spec.ts` still validates `/manifest.webmanifest`, `/sw.js`, and offline
+    // watchlist storage directly.
+    serviceWorkers: 'block',
   },
   projects: [
     // Pure Node/JS logic specs (no browser launched).

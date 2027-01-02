@@ -86,7 +86,7 @@ test('Rust WASM ABI v5 parity: zscore, rank_norm, rocchio, multi_interest, mmr m
     moodsift_multi_interest_max_sim(nc: number, nl: number, d: number, cp: number, lp: number, lwp: number, k: number, op: number): void;
     moodsift_mmr_select(n: number, d: number, sp: number, mp: number, lam: number, k: number, op: number): number;
   };
-  assert.equal(ex.moodsift_abi_version(), 5);
+  assert.equal(ex.moodsift_abi_version(), 6);
 
   const vals = new Float64Array([10, 20, 20, 30, Number.NaN]);
   const vp = ex.moodsift_alloc(vals.byteLength);

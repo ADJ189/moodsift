@@ -599,7 +599,8 @@ export async function runV3ShadowEvaluation(
       if (isCancelled()) return null;
       const key = keyOf(item);
       const text = buildEmbeddingText(toSourceItem(item), 600, template);
-      const fingerprint = fingerprintEmbeddingText(text, template);
+      // Current embedding model (bge-small-en-v1.5) is English-only; tag cache fingerprint explicitly.
+      const fingerprint = fingerprintEmbeddingText(text, template, 'en-US');
       const cached = await readCache(key, fingerprint);
       if (isCancelled()) return null;
       if (cached && cached.length === EMBEDDING_MODEL.dims) {
