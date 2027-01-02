@@ -77,7 +77,11 @@ test.describe('core flow', () => {
     // already reflects tab A's saved title (aria-pressed="true").
     const titleA = labelA.replace(/^(?:Save|Remove)\s+/, '').replace(/\s+(?:to|from) watchlist$/i, '');
     await expect(
-      tabB.locator(`.result-card .watchlist-btn:not(.watched-btn)[aria-label*="${titleA.replace(/"/g, '\\"')}"]`).first(),
+      tabB
+        .locator('article')
+        .filter({ has: tabB.getByRole('heading', { name: titleA }) })
+        .getByRole('button', { name: /watchlist/i })
+        .first(),
     ).toHaveAttribute('aria-pressed', 'true');
 
     const btnB = tabB.locator('.result-card .watchlist-btn:not(.watched-btn)[aria-pressed="false"]').first();
