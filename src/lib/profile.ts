@@ -440,6 +440,73 @@ let loadIssue: string | null = null;
 /** Protect the unreadable v2 record for this session if no aside could be saved. */
 let v2WriteBlocked = false;
 const memoryListeners = new Set<() => void>();
+let installedStorageWindow: (typeof window) | null = null;
+
+/** Reloads profile state from a cross-tab `storage` event WITHOUT writing back
+ * to localStorage (preventing infinite ping-pong loops between open tabs) and
+ * WITHOUT touching the unreadable backup key from a passive listener. */
+function reloadProfileFromStorageValue(raw: string | null | undefined): void {
+  if (raw === null || raw === undefined) {
+    cached = freshProfile();
+    v2WriteBlocked = false;
+    lastSizes = null;
+    loadIssue = null;
+    lastWriteOk = storageAccessible();
+    return;
+  }
+  const decoded = decodeProfileRecord(raw);
+  if (decoded.ok) {
+    const profile = parseProfileText(decoded.json);
+    if (profile) {
+      cached = profile;
+      loadIssue = null;
+      v2WriteBlocked = false;
+      lastSizes = { raw: decoded.json.length, stored: raw.length };
+      lastWriteOk = true;
+      return;
+    }
+  }
+  v2WriteBlocked = true;
+  lastWriteOk = false;
+  loadIssue =
+    'Saved taste memory could not be read. Changes are session only until reloaded or erased.';
+}
+
+/** Handles cross-tab `storage` events for the profile and personalization keys. */
+export function handleProfileStorageEvent(e: {
+  key: string | null;
+  newValue?: string | null;
+  storageArea?: unknown;
+}): void {
+  if (e.storageArea) {
+    try {
+      if (e.storageArea !== localStorage) return;
+    } catch {
+      return;
+    }
+  }
+  if (e.key === KEY_V2 || e.key === null) {
+    const raw = e.key === KEY_V2 ? e.newValue : safeGet(KEY_V2);
+    reloadProfileFromStorageValue(raw);
+    if (e.key === null) paused = null;
+    notifyMemory();
+    return;
+  }
+  if (e.key === KEY_MEMORY) {
+    paused = null;
+    notifyMemory();
+  }
+}
+
+function ensureStorageListener(): void {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  if (installedStorageWindow === window) return;
+  if (installedStorageWindow && typeof installedStorageWindow.removeEventListener === 'function') {
+    installedStorageWindow.removeEventListener('storage', handleProfileStorageEvent);
+  }
+  window.addEventListener('storage', handleProfileStorageEvent);
+  installedStorageWindow = window;
+}
 
 /** Notifies taste-memory subscribers, ignoring individual subscriber errors. */
 function notifyMemory(): void {
@@ -487,12 +554,17 @@ export function __resetInMemoryStateForTests(): void {
   lastSizes = null;
   loadIssue = null;
   paused = null;
+  if (installedStorageWindow && typeof installedStorageWindow.removeEventListener === 'function') {
+    installedStorageWindow.removeEventListener('storage', handleProfileStorageEvent);
+  }
+  installedStorageWindow = null;
 }
 
 /** Returns the shared mutable profile, loading or creating it on first access.
  * That first access updates the visit time and attempts to save storage;
  * failed storage writes leave the profile usable for this session. */
 export function getProfile(): LocalProfile {
+  ensureStorageListener();
   if (cached) return cached;
   const loaded = loadStored();
   loadIssue = loaded.issue;
@@ -981,6 +1053,7 @@ let paused: boolean | null = null;
 /** Reads the cached pause setting, defaulting to false for missing, unreadable
  * or unsupported stored settings. */
 function readPaused(): boolean {
+  ensureStorageListener();
   if (paused !== null) return paused;
   const raw = safeGet(KEY_MEMORY);
   try {
@@ -1153,6 +1226,10 @@ export function applyTasteMemoryImport(incoming: LocalProfile, mode: 'replace' |
     if (incomingWatched.length > 0) {
       cur.watched = [...(cur.watched ?? []), ...incomingWatched].slice(-MAX_WATCHED);
     }
+    const mergedDismissed = [
+      ...new Set([...(cur.dismissedKeys ?? []), ...(incoming.dismissedKeys ?? [])]),
+    ].slice(-500);
+    if (mergedDismissed.length > 0) cur.dismissedKeys = mergedDismissed;
     cur.lastVisitAt = Date.now();
   }
   return writeProfile(cached!);
