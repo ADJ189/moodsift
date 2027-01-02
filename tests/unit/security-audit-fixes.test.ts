@@ -286,9 +286,10 @@ test('C-04: OMDb proxy never caches unvalidated HEAD 200 responses while GET Res
   );
   assert.equal(getOk.headers.get('Cache-Control'), 'public, max-age=86400, s-maxage=86400');
 
+  const missUrl = new URL(`${ORIGIN}/api/omdb?t=Nonexistent&y=2098`);
   const getFalse = await handleOmdbProxy(
-    new Request(url.toString()),
-    url,
+    new Request(missUrl.toString()),
+    missUrl,
     { OMDB_KEY: 'dummy' },
     { fetchImpl: async () => new Response('{"Response":"False","Error":"Movie not found!"}', { status: 200 }) },
   );

@@ -212,22 +212,29 @@ export interface VerifiedWasmDeps {
 
 /** Downloads and SHA-256 verifies a pinned pair of ONNX Runtime Web loader
  * (`.mjs`) and binary (`.wasm`) files, returning verified `blob:` URLs.
- * Returns `{ matched: false }` when `wasmPaths` refers to a version not listed
- * in the runtime manifest (e.g. unit-test mocks). Fails closed when the version
- * matches the manifest but verification fails on all mirrors. */
+ * Fails closed when `wasmPaths` refers to a version not listed in the runtime
+ * manifest, when an asset is unpinned, or when verification fails on all mirrors. */
 export async function resolveVerifiedWasmUrls(
   wasmPaths: { mjs: string; wasm: string },
   manifest: RuntimeManifestShape,
   deps: VerifiedWasmDeps,
 ): Promise<
-  | { matched: false }
+  | { matched: false; failures: RuntimeSourceFailure[] }
   | { matched: true; ok: true; mjsUrl: string; wasmUrl: string; sourceHost: string; release: () => void }
   | { matched: true; ok: false; failures: RuntimeSourceFailure[] }
 > {
   const ort = manifest.onnxruntimeWeb;
   const versionToken = `onnxruntime-web@${ort.version}/`;
   if (!wasmPaths.wasm.includes(versionToken) && !wasmPaths.mjs.includes(versionToken)) {
-    return { matched: false };
+    return {
+      matched: false,
+      failures: [
+        {
+          url: wasmPaths.wasm,
+          message: `ONNX Runtime Web version mismatch (expected ${ort.version}).`,
+        },
+      ],
+    };
   }
   const mjsFile = fileBaseName(wasmPaths.mjs);
   const wasmFile = fileBaseName(wasmPaths.wasm);

@@ -5,10 +5,28 @@ import { buildCandidates, MODELS, type ResourceSnapshot } from '../src/lib/ai-po
 import type { ManifestFileShape } from '../src/lib/ai-integrity';
 import type { RuntimeManifestShape } from '../src/lib/ai-runtime-integrity';
 
+const MOCK_ORT_VERSION = '1.26.0-dev.1';
+const MOCK_ORT_MJS = new Uint8Array([1, 2, 3, 4]);
+const MOCK_ORT_WASM = new Uint8Array([0, 97, 115, 109]);
+const MOCK_ORT_FILES = {
+  'ort-wasm-simd-threaded.asyncify.mjs': { size: MOCK_ORT_MJS.byteLength, sha256: createHash('sha256').update(MOCK_ORT_MJS).digest('hex') },
+  'ort-wasm-simd-threaded.asyncify.wasm': { size: MOCK_ORT_WASM.byteLength, sha256: createHash('sha256').update(MOCK_ORT_WASM).digest('hex') },
+  'ort-wasm.mjs': { size: MOCK_ORT_MJS.byteLength, sha256: createHash('sha256').update(MOCK_ORT_MJS).digest('hex') },
+  'ort-wasm.wasm': { size: MOCK_ORT_WASM.byteLength, sha256: createHash('sha256').update(MOCK_ORT_WASM).digest('hex') },
+};
 const MOCK_RUNTIME_MANIFEST: RuntimeManifestShape = {
   schema: 1,
   transformers: { package: '@huggingface/transformers', version: '4.4.0', file: 'dist/transformers.min.js', size: 1, sha256: '0'.repeat(64), urls: [] },
-  onnxruntimeWeb: { package: 'onnxruntime-web', version: '1.31.1', baseUrls: [], files: {} },
+  onnxruntimeWeb: {
+    package: 'onnxruntime-web',
+    version: MOCK_ORT_VERSION,
+    baseUrls: [
+      `https://cdn.jsdelivr.net/npm/onnxruntime-web@${MOCK_ORT_VERSION}/dist/`,
+      `https://fastly.jsdelivr.net/npm/onnxruntime-web@${MOCK_ORT_VERSION}/dist/`,
+      `https://unpkg.com/onnxruntime-web@${MOCK_ORT_VERSION}/dist/`,
+    ],
+    files: MOCK_ORT_FILES,
+  },
 };
 
 const MODEL_HOST = 'https://moodsift.example/models/';
@@ -50,6 +68,9 @@ function harness(opts: { behaviour?: Record<string, Behaviour>; resources?: type
     if (u.includes('/resolve/')) {
       const b = opts.behaviour?.[repoOf(u)];
       return body(b === 'bad-bytes' || b === 'swallow-bad-bytes' ? bad : good);
+    }
+    if (u.includes('onnxruntime-web@')) {
+      return body(u.endsWith('.mjs') ? MOCK_ORT_MJS : MOCK_ORT_WASM);
     }
     return new Response('', { status: 200 });
   };
@@ -239,19 +260,21 @@ test.describe('local AI engine (real decision code, injected environment)', () =
     expect(r.attempts[0]).toMatchObject({ ok: false, stage: 'smoke inference', kind: 'timeout' });
   });
 
-  test('WASM assets: unreachable default host is recorded and a same-version mirror is used', async () => {
+  test('WASM assets: unreachable default host falls back to a SHA-256 verified same-version mirror', async () => {
     const h = harness({ blockedHosts: ['cdn.jsdelivr.net'] });
     const r = result(await h.run(load('balanced')));
-    expect(r.outcome).toBe('passed'); // a mirror worked, so the model still started first try
-    const wasm = r.attempts.find((a) => a.key === 'runtime');
-    expect(wasm).toMatchObject({ ok: false, stage: 'runtime', kind: 'wasm', host: 'cdn.jsdelivr.net' });
-    expect(h.env.backends.onnx.wasm.wasmPaths.wasm).toBe('https://fastly.jsdelivr.net/npm/onnxruntime-web@1.26.0-dev.1/dist/ort-wasm-simd-threaded.asyncify.wasm');
-    expect(h.env.backends.onnx.wasm.wasmPaths.mjs).toContain('onnxruntime-web@1.26.0-dev.1');
+    expect(r.outcome).toBe('passed'); // a verified mirror worked, so the model still started first try
+    expect(h.calls.fetched.some((u) => u.includes('cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0-dev.1/'))).toBe(true);
+    expect(h.calls.fetched.some((u) => u.includes('fastly.jsdelivr.net/npm/onnxruntime-web@1.26.0-dev.1/'))).toBe(true);
+    expect(h.env.backends.onnx.wasm.wasmPaths.wasm).toBe('blob:mock');
+    expect(h.env.backends.onnx.wasm.wasmPaths.mjs).toBe('blob:mock');
   });
 
-  test('WASM assets: nothing reachable is reported with the exact resource, and the run continues', async () => {
+  test('WASM assets: nothing reachable fails closed with the exact resource', async () => {
     const h = harness({ blockedHosts: ['jsdelivr.net', 'unpkg.com'] });
-    const r = result(await h.run(load('balanced')));
+    const out = await h.run(load('balanced'));
+    expect(out.type).toBe('error');
+    const r = result(out);
     expect(r.attempts.filter((a) => a.key === 'runtime')).toHaveLength(3);
     expect(r.attempts.some((a) => a.url?.endsWith('.mjs'))).toBe(true);
   });
@@ -305,7 +328,7 @@ test.describe('local AI engine (real decision code, injected environment)', () =
       const posts: OutMsg[] = [];
       const devices: string[] = [];
       const env = {
-        backends: { onnx: { wasm: { wasmPaths: { mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0/dist/ort-wasm.mjs', wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.26.0/dist/ort-wasm.wasm' } } } },
+        backends: { onnx: { wasm: { wasmPaths: { mjs: `https://cdn.jsdelivr.net/npm/onnxruntime-web@${MOCK_ORT_VERSION}/dist/ort-wasm.mjs`, wasm: `https://cdn.jsdelivr.net/npm/onnxruntime-web@${MOCK_ORT_VERSION}/dist/ort-wasm.wasm` } } } },
         cacheKey: 'transformers-cache',
         fetch: undefined as unknown,
       };
@@ -325,7 +348,13 @@ test.describe('local AI engine (real decision code, injected environment)', () =
             return async () => READY;
           },
         }),
-        baseFetch: async () => new Response('', { status: 200 }),
+        baseFetch: async (input) => {
+          const u = String(input);
+          if (u.includes('onnxruntime-web@')) {
+            return new Response(u.endsWith('.mjs') ? MOCK_ORT_MJS : MOCK_ORT_WASM, { status: 200 });
+          }
+          return new Response('', { status: 200 });
+        },
         cacheStorage: undefined,
         manifest: { schema: 1, generatedAt: null, models: {} } as ManifestFileShape,
         runtimeManifest: MOCK_RUNTIME_MANIFEST,
