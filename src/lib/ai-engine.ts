@@ -144,7 +144,6 @@ export class RuntimeImportError extends Error {
   }
 }
 
-const WASM_PROBE_TIMEOUT_MS = 8_000;
 const SMOKE_TIMEOUT_MS = 30_000;
 
 /** A handful of fixed prompts for the optional format check. */
@@ -205,12 +204,9 @@ export function createEngine(deps: EngineDeps) {
     }
   }
 
-  /** Probes the ONNX Runtime WASM assets (derived from the library's own
-   * version-correct default, never hard-coded) and, if the default host is
-   * unreachable, switches to the first mirror that serves both files. The
-   * generic "NetworkError" a blocked asset produces deep inside ONNX Runtime
-   * otherwise cannot be told apart from a model-download failure. Records
-   * unreachable hosts and continues loading even if every probe fails. */
+  /** Downloads and SHA-256 verifies the pinned ONNX Runtime Web assets against
+   * `deps.runtimeManifest`. Fails closed on any version mismatch, unpinned file,
+   * or mirror verification failure — never falls back to unverified CDN URLs. */
   async function ensureWasmHost(env: any, attempts: AttemptRecord[]): Promise<boolean> {
     const paths = env?.backends?.onnx?.wasm?.wasmPaths;
     if (!paths || typeof paths !== 'object' || typeof paths.mjs !== 'string' || typeof paths.wasm !== 'string') return true;
@@ -236,76 +232,26 @@ export function createEngine(deps: EngineDeps) {
         revokeObjectUrl: deps.revokeObjectUrl,
       },
     );
-    if (verified.matched) {
-      if (verified.ok) {
-        releaseActiveWasmUrls();
-        releaseWasmUrls = verified.release;
-        paths.mjs = verified.mjsUrl;
-        paths.wasm = verified.wasmUrl;
-        return true;
-      }
-      for (const f of verified.failures) {
-        attempts.push({
-          key: 'runtime',
-          label: 'ONNX WASM runtime',
-          ok: false,
-          stage: 'integrity',
-          kind: /sha-256|size|not pinned/i.test(f.message) ? 'integrity' : deps.isOffline() ? 'offline' : 'wasm',
-          url: sanitizeUrl(f.url),
-          host: hostOf(f.url),
-          message: cleanMessage(f.message),
-        });
-      }
-      return false;
+    if (verified.matched && verified.ok) {
+      releaseActiveWasmUrls();
+      releaseWasmUrls = verified.release;
+      paths.mjs = verified.mjsUrl;
+      paths.wasm = verified.wasmUrl;
+      return true;
     }
-    const m = /^(https:\/\/)cdn\.jsdelivr\.net(\/npm\/onnxruntime-web@[^/]+\/dist\/)(.+)$/.exec(paths.wasm);
-    const hosts: { host: string; mjs: string; wasm: string }[] = [{ host: new URL(paths.wasm).host, mjs: paths.mjs, wasm: paths.wasm }];
-    if (m) {
-      const file = (u: string) => u.slice(u.lastIndexOf('/') + 1);
-      for (const base of ['https://fastly.jsdelivr.net/npm/', 'https://unpkg.com/']) {
-        const dir = base === 'https://unpkg.com/' ? m[2]!.replace('/npm/', '/') : m[2]!;
-        const prefix = base === 'https://unpkg.com/' ? `https://unpkg.com${dir}` : `${base.replace(/\/npm\/$/, '')}${dir}`;
-        hosts.push({ host: new URL(prefix).host, mjs: `${prefix}${file(paths.mjs)}`, wasm: `${prefix}${file(paths.wasm)}` });
-      }
-    }
-    for (const [i, h] of hosts.entries()) {
-      const failedUrl = await firstUnreachable([h.mjs, h.wasm]);
-      if (!failedUrl) {
-        if (i > 0) {
-          paths.mjs = h.mjs;
-          paths.wasm = h.wasm;
-        }
-        return true;
-      }
+    for (const f of verified.failures) {
       attempts.push({
         key: 'runtime',
         label: 'ONNX WASM runtime',
         ok: false,
-        stage: 'runtime',
-        kind: deps.isOffline() ? 'offline' : 'wasm',
-        url: sanitizeUrl(failedUrl.url),
-        host: hostOf(failedUrl.url),
-        status: failedUrl.status,
-        message: failedUrl.message,
+        stage: 'integrity',
+        kind: /sha-256|size|not pinned|version mismatch/i.test(f.message) ? 'integrity' : deps.isOffline() ? 'offline' : 'wasm',
+        url: sanitizeUrl(f.url),
+        host: hostOf(f.url),
+        message: cleanMessage(f.message),
       });
     }
-    return true;
-    // Every host failed: carry on. The real attempt will fail with the same
-    // (now recorded) resource named, instead of a bare "NetworkError".
-  }
-
-  /** Returns the first failed HEAD probe, converting request errors and the
-   * eight-second timeout into details, or null if every URL responds successfully. */
-  async function firstUnreachable(urls: string[]): Promise<{ url: string; status?: number; message?: string } | null> {
-    for (const url of urls) {
-      try {
-        const res = await withTimeout(deps.baseFetch(url, { method: 'HEAD' }), WASM_PROBE_TIMEOUT_MS, 'The request');
-        if (!res.ok) return { url, status: res.status };
-      } catch (err) {
-        return { url, message: cleanMessage(err) };
-      }
-    }
-    return null;
+    return false;
   }
 
   /** Posts a ready/error outcome and progress while trying eligible local models.

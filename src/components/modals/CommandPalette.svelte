@@ -317,3 +317,12 @@
     </div>
   </div>
 </div>
+
+<style>
+  @media (max-width: 860px), (pointer: coarse) {
+    .cmd-bar .kbd,
+    .cmd-foot {
+      display: none;
+    }
+  }
+</style>

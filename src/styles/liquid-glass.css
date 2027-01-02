@@ -588,6 +588,22 @@ body {
   }
 }
 
+@media (max-width: 860px) and (max-height: 460px) {
+  .mobile-glass-dock {
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 2px 6px;
+  }
+  .mobile-dock-label {
+    display: none;
+  }
+  .mobile-dock-btn {
+    padding: 4px 10px;
+  }
+  .app-shell-main {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* ── Apple TV Liquid Glass Surfaces & Specular Accents ─────────────── */
 
 .glass-pill {

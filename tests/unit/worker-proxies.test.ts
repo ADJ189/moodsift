@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkCorsOrigin, handleCorsPreflight } from '../../worker/cors.ts';
 import { handleImageProxy, parseImagePath } from '../../worker/image-proxy.ts';
+import { __resetOmdbGuardForTests } from '../../worker/omdb-guard.ts';
 import { handleOmdbProxy } from '../../worker/omdb-proxy.ts';
 import { handleSeriesGraphProxy, parseSeriesGraphRoute } from '../../worker/series-graph-proxy.ts';
 import { handleTmdbProxy, parseTmdbRoute } from '../../worker/tmdb-proxy.ts';
@@ -139,6 +140,7 @@ test('handleTmdbProxy: returns 503 when unconfigured, injects Bearer token, stri
 });
 
 test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns empty HEAD body', async () => {
+  __resetOmdbGuardForTests();
   const badUrl = new URL(`${ORIGIN}/api/omdb?i=not-an-id`);
   assert.equal((await handleOmdbProxy(new Request(badUrl.toString()), badUrl, { OMDB_KEY: 'k' })).status, 400);
 
@@ -177,6 +179,7 @@ test('handleOmdbProxy: validates params, injects OMDB_KEY server-side, returns e
   assert.ok(capturedLegacyOmdb.includes('apikey=legacy-omdb-key'));
 
   let capturedQuotedOmdb = '';
+  __resetOmdbGuardForTests();
   const quotedOmdb = await handleOmdbProxy(
     new Request(url.toString()),
     url,
@@ -258,7 +261,26 @@ test('wrangler.jsonc enables fetch_redirect_error for compatibility dates before
   }
 });
 
+test('wrangler.jsonc mirrors every top-level durable_objects binding in previews', () => {
+  const raw = readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
+  const stripped = raw.replace(/"(?:\\.|[^"\\])*"|\/\/.*$/gm, (match: string) => (match.startsWith('//') ? '' : match));
+  const cfg = JSON.parse(stripped) as {
+    durable_objects?: { bindings?: Array<{ name: string; class_name: string }> };
+    previews?: { durable_objects?: { bindings?: Array<{ name: string; class_name: string }> } };
+  };
+  const prodBindings = cfg.durable_objects?.bindings ?? [];
+  const previewBindings = cfg.previews?.durable_objects?.bindings ?? [];
+  assert.ok(prodBindings.length > 0, 'expected top-level durable_objects bindings');
+  for (const binding of prodBindings) {
+    assert.ok(
+      previewBindings.some((p) => p.name === binding.name && p.class_name === binding.class_name),
+      `previews.durable_objects.bindings is missing ${binding.name} (${binding.class_name})`
+    );
+  }
+});
+
 test('proxy handlers return 502 without leaking upstream error details on fetch rejection', async () => {
+  __resetOmdbGuardForTests();
   const tmdbUrl = new URL(`${ORIGIN}/api/tmdb/discover/movie`);
   const omdbUrl = new URL(`${ORIGIN}/api/omdb?t=Arrival&y=2016`);
   const imgUrl = new URL(`${ORIGIN}/api/img/w500/poster_1.jpg`);
@@ -299,8 +321,8 @@ test('proxy handlers return 502 without leaking upstream error details on fetch 
   assert.deepEqual(JSON.parse(await imgRes.text()), { error: 'image-upstream-failed' });
 });
 
-test('worker/index.ts only exports default handler and SeriesGraphRateLimiter DO class', () => {
-  assert.deepEqual(Object.keys(workerIndex).sort(), ['SeriesGraphRateLimiter', 'default']);
+test('worker/index.ts only exports default handler, OmdbQuotaGuard, and SeriesGraphRateLimiter DO classes', () => {
+  assert.deepEqual(Object.keys(workerIndex).sort(), ['OmdbQuotaGuard', 'SeriesGraphRateLimiter', 'default']);
 });
 
 test('worker blocks .map asset requests, rejects foreign /models Origin, enforces rate limits, and handles thrown errors', async () => {
@@ -615,6 +637,7 @@ test('Series Graph proxy edge cache stores CORS-free ratings only, skips comment
 });
 
 test('worker blocks percent-encoded %2emap, omdb-proxy caps streaming bodies at 64 KiB, and rate-limit ignores x-forwarded-for', async () => {
+  __resetOmdbGuardForTests();
   const assets = { fetch: async () => new Response('ok', { status: 200 }) };
   const encMap = await workerIndex.default.fetch(new Request(`${ORIGIN}/assets/index%2emap`), { ASSETS: assets });
   assert.equal(encMap.status, 404);

@@ -29,13 +29,12 @@ export interface ContentFilterSpec {
   favoriteKeys?: Set<string>;
 }
 
-const MATURE_CERTS = new Set(['R', 'NC-17', 'TV-MA', '18', '18+', 'X']);
+const MATURE_CERTS = new Set(['R', 'NC-17', 'TV-MA', '18', '18+', 'X', 'R18', 'R18+', 'MA15+', 'FSK 18']);
 
 export function isFamilySafe(item: RichCatalogItem): boolean {
-  if (item.certification) {
-    const cert = item.certification.trim().toUpperCase();
-    if (MATURE_CERTS.has(cert)) return false;
-  }
+  // Fail closed: unknown/unloaded certifications must not pass as family-safe.
+  const cert = typeof item.certification === 'string' ? item.certification.trim().toUpperCase() : '';
+  if (!cert || MATURE_CERTS.has(cert)) return false;
   const genres = extractExpandedGenres(item);
   if (genres.includes('horror')) return false;
   return true;
@@ -64,10 +63,14 @@ export function applyContentFilters(
     }
 
     if (typeof spec.minRuntimeMin === 'number' && Number.isFinite(spec.minRuntimeMin)) {
-      if (typeof item.runtimeMin === 'number' && item.runtimeMin < spec.minRuntimeMin) return false;
+      if (typeof item.runtimeMin !== 'number' || !Number.isFinite(item.runtimeMin) || item.runtimeMin <= 0 || item.runtimeMin < spec.minRuntimeMin) {
+        return false;
+      }
     }
     if (typeof spec.maxRuntimeMin === 'number' && Number.isFinite(spec.maxRuntimeMin)) {
-      if (typeof item.runtimeMin === 'number' && item.runtimeMin > spec.maxRuntimeMin) return false;
+      if (typeof item.runtimeMin !== 'number' || !Number.isFinite(item.runtimeMin) || item.runtimeMin <= 0 || item.runtimeMin > spec.maxRuntimeMin) {
+        return false;
+      }
     }
 
     if (spec.familySafeOnly && !isFamilySafe(item)) return false;

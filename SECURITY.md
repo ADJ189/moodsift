@@ -16,8 +16,8 @@ reproduction steps, and any suggested fix.
 
 - **Client-side app:** primary risk surface is XSS via untrusted API responses
   (TMDB/OMDb) rendered into the DOM, and user-supplied files (Letterboxd / IMDb
-  CSV importers and taste-memory backup imports, which enforce a 10 MiB size
-  guard and field-by-field sanitization).
+  CSV importers and taste-memory backup imports, which enforce a 15 MB file-size
+  / 5,000,000-character limit and field-by-field sanitization).
 - **Same-origin Cloudflare Worker relays (`worker/`):**
   - `worker/tmdb-proxy.ts` (`/api/tmdb/*`), `worker/omdb-proxy.ts` (`/api/omdb`),
     `worker/image-proxy.ts` (`/api/img/*`), and `worker/model-proxy.ts`
@@ -28,20 +28,28 @@ reproduction steps, and any suggested fix.
     `observability.redact_query_string: true`, and keeps
     `observability.traces.enabled: false` until outbound fetch-span URL
     query-string redaction is verified.
-  - Every relay enforces route/parameter allowlists, rejects traversal and
-    encoded separators, forwards only `GET`/`HEAD`/`OPTIONS`, applies per-relay
-    rate limits (`worker/rate-limit.ts`), strips upstream cookies, enforces
-    timeouts, and preserves empty `HEAD` and null-body (`101`/`204`/`205`/`304`)
-    responses.
+  - Every relay enforces route/parameter allowlists (TMDB restricts
+    `append_to_response` to `keywords,credits` and forces `include_adult=false`),
+    rejects traversal and encoded separators, forwards only `GET`/`HEAD`/`OPTIONS`,
+    applies per-relay rate limits with IPv6 `/64` prefix bucketing
+    (`worker/rate-limit.ts`) plus Durable Object guards (`SeriesGraphRateLimiter`
+    for global `<= 5 req/s` Series Graph calls and `OmdbQuotaGuard` for
+    server-side caching and a daily UTC upstream cap), strips upstream cookies,
+    enforces timeouts, and preserves empty `HEAD` and null-body
+    (`101`/`204`/`205`/`304`) responses. Pair with Cloudflare WAF Rate Limiting
+    rules at the edge for multi-isolate enforcement against unauthenticated
+    scripted traffic.
   - `worker/cors.ts` allows same-origin unconditionally and cross-origin only
     for exact entries in `ALLOWED_ORIGINS`.
   - `/wasm/*.wasm` serves with `Content-Type: application/wasm`,
     `Cross-Origin-Resource-Policy: same-origin`, immutable caching, and
     SHA-256 verification before instantiation (`src/lib/wasm/verifiedWasm.ts`).
-  - `/models/*` allows only exact repos and 40-char commit SHAs from
-    `src/lib/ai-policy.ts` (`Qwen3-0.6B`, `LFM2.5-350M`) and
-    `src/lib/taste/embeddings.ts` (`bge-small-en-v1.5`), verified against the
-    26-entry committed SHA-256 manifest (`src/data/ai-manifest.json`).
+  - `/models/*` allows only exact repos, 40-char commit SHAs, and manifest-listed
+    files (plus safe optional config/tokenizer metadata probes) from
+    `src/lib/ai-policy.ts` (`Qwen3-0.6B`, `LFM2.5-350M`),
+    `src/lib/taste/embeddings.ts` (`bge-small-en-v1.5`), and the 26-entry
+    committed SHA-256 manifest (`src/data/ai-manifest.json`), served with
+    `Content-Security-Policy: default-src 'none'; sandbox`.
   - Source maps (`*.map`) are blocked publicly with `404` from static assets;
     unknown `/api/*` and `/models` paths return JSON `404`.
   - The former unused `/api/recommend` Workers AI route was removed.

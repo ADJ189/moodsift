@@ -66,6 +66,22 @@ export interface Candidate {
   maxNewTokens: number;
 }
 
+export interface NetworkConnectionLike {
+  saveData?: boolean;
+  effectiveType?: string;
+  type?: string;
+}
+
+/** True when the browser reports Data Saver or a metered/slow cellular link,
+ * so automatic multi-megabyte AI model downloads should be skipped. */
+export function shouldSkipAutomaticAiDownload(connection?: NetworkConnectionLike | null): boolean {
+  if (!connection) return false;
+  if (connection.saveData === true) return true;
+  if (connection.type === 'cellular') return true;
+  const eff = typeof connection.effectiveType === 'string' ? connection.effectiveType.toLowerCase() : '';
+  return eff === 'slow-2g' || eff === '2g' || eff === '3g';
+}
+
 /** Heuristic device signals. None of these is exact available RAM/GPU memory. */
 export interface ResourceSnapshot {
   /** navigator.deviceMemory in GB (Chromium only, capped at 8); undefined = unknown. */

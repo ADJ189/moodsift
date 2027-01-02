@@ -301,6 +301,25 @@
   }
 }
 
+@media (max-width: 520px) {
+  .stg-header {
+    flex-wrap: wrap;
+  }
+  .stg-header-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .stg-close-btn {
+    order: 2;
+    flex: 0 0 auto;
+  }
+  .stg-search-wrap {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+}
+
 @keyframes stg-drill-in {
   from {
     opacity: 0;

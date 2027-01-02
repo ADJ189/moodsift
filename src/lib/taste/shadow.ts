@@ -96,13 +96,27 @@ export function v2ToScoredItem(v2: ScoredV2Item, rankIdx: number, total: number)
   };
 }
 
+export interface ShadowHoldoutSummary {
+  v1Holdout: HoldoutMetrics;
+  v2Holdout: HoldoutMetrics;
+  v2BeatsV1: boolean;
+}
+
+export interface ShadowComparisonOptions {
+  /** Reuse previously computed holdout metrics when ratings have not changed. */
+  cachedHoldout?: ShadowHoldoutSummary;
+  /** Skip expensive holdout cross-validation on this call (defaults to v1). */
+  skipHoldout?: boolean;
+}
+
 /** Runs v1 and v2 side-by-side (with profileCatalog eliminating starvation)
  * and selects the active engine per policy. */
 export function runShadowComparison(
   candidates: readonly CatalogItem[],
   ctx: TasteUserContext,
   mode: EngineMode = 'auto',
-  sliceSize = 24
+  sliceSize = 24,
+  options: ShadowComparisonOptions = {},
 ): ShadowComparison {
   const k = Math.min(10, Math.max(1, sliceSize));
   const richPool = candidates as readonly RichCatalogItem[];
@@ -141,15 +155,36 @@ export function runShadowComparison(
   const v1Set = new Set<string>(v1TopKeys);
   const overlapAtK = v2TopKeys.filter((key) => v1Set.has(key)).length / k;
 
-  const v1Holdout = evaluateV1Holdout(candidates, ctx.ratings, ctx.quiz, k, ctx.profileCatalog);
-  const v2Holdout = evaluateHoldout(richPool, ctx.ratings, ctx.quiz, k, ctx.profileCatalog);
+  let v1Holdout: HoldoutMetrics;
+  let v2Holdout: HoldoutMetrics;
+  let v2BeatsV1: boolean;
+  if (options.cachedHoldout) {
+    v1Holdout = options.cachedHoldout.v1Holdout;
+    v2Holdout = options.cachedHoldout.v2Holdout;
+    v2BeatsV1 = options.cachedHoldout.v2BeatsV1;
+  } else if (options.skipHoldout) {
+    v1Holdout = { evaluatedRatings: 0, precisionAtK: 0, ndcgAtK: 0, mae: 0, k };
+    v2Holdout = { evaluatedRatings: 0, precisionAtK: 0, ndcgAtK: 0, mae: 0, k };
+    v2BeatsV1 = false;
+  } else {
+    // Bound holdout evaluation to the most recent 120 ratings so very large
+    // imported libraries never stall the main thread.
+    const holdoutRatings =
+      ctx.ratings.length > 120
+        ? [...ctx.ratings]
+            .sort((a, b) => (b.timestampMs ?? 0) - (a.timestampMs ?? 0))
+            .slice(0, 120)
+        : ctx.ratings;
+    v1Holdout = evaluateV1Holdout(candidates, holdoutRatings, ctx.quiz, k, ctx.profileCatalog);
+    v2Holdout = evaluateHoldout(richPool, holdoutRatings, ctx.quiz, k, ctx.profileCatalog);
 
-  // Locked auto-promotion gate: require real holdout evidence
-  // (>= 4 evaluated ratings) AND strict NDCG improvement without precision drop.
-  const hasHoldout = v1Holdout.evaluatedRatings >= 4 && v2Holdout.evaluatedRatings >= 4;
-  const v2BeatsV1 = hasHoldout
-    ? v2Holdout.ndcgAtK > v1Holdout.ndcgAtK && v2Holdout.precisionAtK >= v1Holdout.precisionAtK
-    : false;
+    // Locked auto-promotion gate: require real holdout evidence
+    // (>= 4 evaluated ratings) AND strict NDCG improvement without precision drop.
+    const hasHoldout = v1Holdout.evaluatedRatings >= 4 && v2Holdout.evaluatedRatings >= 4;
+    v2BeatsV1 = hasHoldout
+      ? v2Holdout.ndcgAtK > v1Holdout.ndcgAtK && v2Holdout.precisionAtK >= v1Holdout.precisionAtK
+      : false;
+  }
 
   const activeEngine: 'v1' | 'v2' =
     mode === 'v1' ? 'v1' : mode === 'v2' || mode === 'v3' ? 'v2' : v2BeatsV1 ? 'v2' : 'v1';

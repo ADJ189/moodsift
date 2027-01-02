@@ -337,6 +337,32 @@
   }
 }
 
+@media (max-width: 860px) and (max-height: 460px) {
+  .screen.landing {
+    padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+  .landing-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+    gap: 20px;
+    align-items: center;
+  }
+  .landing-content {
+    align-items: flex-start;
+    text-align: left;
+    gap: 10px;
+  }
+  .landing-title {
+    font-size: clamp(1.5rem, 3.8vw, 2.2rem);
+  }
+  .landing-actions {
+    justify-content: flex-start;
+  }
+  .hero-visual {
+    order: 0;
+    width: min(100%, 220px);
+  }
+}
+
 @media (max-width: 520px) {
   /* On phones the primary action must be on the first screen. */
   .hero-visual {

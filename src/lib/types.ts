@@ -63,6 +63,8 @@ export interface CatalogItem {
    * Taste v2/v3 learn from rated titles even outside the current pool. */
   keywords?: string[];
   peopleIds?: number[];
+  runtimeMin?: number;
+  certification?: string;
   externalRatings?: ExternalRatings;
 }
 

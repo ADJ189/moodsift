@@ -3,12 +3,13 @@
 
 const ORIG_DESC = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 
-export function mockLocalStorage(store: Map<string, string>): void {
+export function mockLocalStorage(store: Map<string, string>, onSet?: (key: string, value: string) => void): void {
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => {
+        onSet?.(k, v);
         store.set(k, v);
       },
       removeItem: (k: string) => {

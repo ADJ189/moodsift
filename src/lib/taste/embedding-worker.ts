@@ -214,16 +214,14 @@ async function getExtractor(
               revokeObjectUrl: (url) => URL.revokeObjectURL(url),
             }
           );
-          if (verified.matched) {
-            if (!verified.ok) {
-              releaseActiveWasmUrls();
-              return { ok: false, error: 'integrity-failed', backend: null, shaderF16: false };
-            }
+          if (!verified.matched || !verified.ok) {
             releaseActiveWasmUrls();
-            releaseWasmUrls = verified.release;
-            paths.mjs = verified.mjsUrl;
-            paths.wasm = verified.wasmUrl;
+            return { ok: false, error: 'integrity-failed', backend: null, shaderF16: false };
           }
+          releaseActiveWasmUrls();
+          releaseWasmUrls = verified.release;
+          paths.mjs = verified.mjsUrl;
+          paths.wasm = verified.wasmUrl;
         }
       }
 

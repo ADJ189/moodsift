@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { applyContentFilters } from '../../lib/content-filters';
   import { probeRuntimeHealth } from '../../lib/health';
   import { keyOf } from '../../lib/media-key';
   import { historyAsCatalogItems } from '../../lib/profile';
   import { isPersonalizationPaused } from '../../lib/profile';
   import { parseNaturalQuery, type ParsedSearchChip, type SearchSort } from '../../lib/query-parser';
   import { safeGet, safeSet } from '../../lib/storage';
+  import type { RichCatalogItem } from '../../lib/taste/spec';
   import { showToast } from '../../lib/toast';
   import {
     discoverByFacets,
@@ -19,10 +21,12 @@
     getTitleEnrichment,
     personImageUrl,
     posterUrl,
+    resolveGenreIdsForType,
     searchDirectors,
     searchMulti,
     searchPeople,
     tmdbDetailsUrl,
+    TV_HORROR_KEYWORD_ID,
     type TmdbGenreOption,
   } from '../../lib/tmdb';
   import type { CatalogItem, Credits, PersonDetails, PersonSummary, RatingValue } from '../../lib/types';
@@ -62,7 +66,20 @@
   let selectedDirector = $state<PersonSummary | null>(null);
   let selectedCast = $state<PersonSummary | null>(null);
 
-  let genres = $state<TmdbGenreOption[]>([]);
+  let movieGenres = $state<TmdbGenreOption[]>([]);
+  let tvGenres = $state<TmdbGenreOption[]>([]);
+  let genresReady: Promise<void> | null = null;
+  const genres = $derived.by(() => {
+    const seen = new Set<string>();
+    const out: TmdbGenreOption[] = [];
+    for (const g of [...movieGenres, ...tvGenres]) {
+      const k = g.name.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(g);
+    }
+    return out;
+  });
   let phase = $state<Phase>('idle');
   let errorMessage = $state('');
   let titles = $state<CatalogItem[]>([]);
@@ -272,38 +289,61 @@
         }
       }
 
+      if (genresReady) await genresReady;
+      if (token !== reqToken) return;
+
+      const selectedGenreNames = selectedGenreIds
+        .map((id) => genres.find((g) => g.id === id)?.name.toLowerCase())
+        .filter((n): n is string => Boolean(n));
+      const allIncludeNames = [...new Set([...selectedGenreNames, ...p.includeGenres])];
+      const includeMovieIds = resolveGenreIdsForType(allIncludeNames, movieGenres);
+      const includeTvIds = resolveGenreIdsForType(
+        allIncludeNames.filter((g) => g !== 'horror'),
+        tvGenres
+      );
+      const excludeMovieIds = resolveGenreIdsForType(p.excludeGenres, movieGenres);
+      const excludeTvIds = resolveGenreIdsForType(
+        p.excludeGenres.filter((g) => g !== 'horror'),
+        tvGenres
+      );
+      const tvHorrorRequested = allIncludeNames.includes('horror');
+      const effMaxRuntime = p.maxRuntimeMin ?? (maxRuntimeMin > 0 ? maxRuntimeMin : undefined);
+      const effMinVotes = p.minVotes ?? (minVotes > 0 ? minVotes : undefined);
+      const effFamilySafe = Boolean(p.familySafe);
+
       const useDiscover =
-        Boolean(dirId || castId || selectedGenreIds.length > 0 || p.includeGenres.length > 0 || p.excludeGenres.length > 0 || p.yearFrom || p.yearTo || p.minRating !== undefined || p.minVotes !== undefined || p.maxRuntimeMin || p.language || p.sort || hasActiveFacets) &&
+        Boolean(dirId || castId || selectedGenreIds.length > 0 || p.includeGenres.length > 0 || p.excludeGenres.length > 0 || p.yearFrom || p.yearTo || p.minRating !== undefined || p.minVotes !== undefined || p.maxRuntimeMin || p.language || p.sort || effFamilySafe || hasActiveFacets) &&
         !p.text;
 
       if (useDiscover) {
-        const genreByName = new Map(genres.map((g) => [g.name.toLowerCase(), g.id]));
-        const parsedGenreIds = p.includeGenres
-          .map((g) => genreByName.get(g === 'scifi' ? 'science fiction' : g))
-          .filter((id): id is number => typeof id === 'number');
-        const parsedExcludeIds = p.excludeGenres
-          .map((g) => genreByName.get(g === 'scifi' ? 'science fiction' : g))
-          .filter((id): id is number => typeof id === 'number');
-
-        const results = await discoverByFacets(
+        let results = await discoverByFacets(
           {
             format: p.format ?? format,
-            genreIds: [...new Set([...selectedGenreIds, ...parsedGenreIds])],
+            genreIdsByType: { movie: includeMovieIds, tv: includeTvIds },
             genreMatch,
-            excludeGenreIds: parsedExcludeIds,
+            excludeGenreIdsByType: { movie: excludeMovieIds, tv: excludeTvIds },
+            keywordsByType: tvHorrorRequested ? { tv: [TV_HORROR_KEYWORD_ID] } : undefined,
+            familySafe: effFamilySafe,
             directorId: dirId,
             castId,
             yearFrom: p.yearFrom ?? p.year ?? (yearFrom ? Number(yearFrom) : undefined),
             yearTo: p.yearTo ?? p.year ?? (yearTo ? Number(yearTo) : undefined),
             minRating: p.minRating ?? (minRating > 0 ? minRating : undefined),
-            minVotes: p.minVotes ?? (minVotes > 0 ? minVotes : undefined),
-            maxRuntimeMin: p.maxRuntimeMin ?? (maxRuntimeMin > 0 ? maxRuntimeMin : undefined),
+            minVotes: effMinVotes,
+            maxRuntimeMin: effMaxRuntime,
             language: p.language ?? (language || undefined),
             sort: p.sort ?? sort,
           },
           controller.signal
         );
         if (token !== reqToken) return;
+        if (p.excludeGenres.includes('horror')) {
+          results = results.filter((i) => !i.genres.includes('horror'));
+        }
+        if (effFamilySafe) {
+          results = await enrichAndApplyContentFilters(results, { familySafeOnly: true, maxRuntimeMin: effMaxRuntime }, controller.signal);
+          if (token !== reqToken) return;
+        }
         titles = results;
         people = [];
         phase = results.length > 0 ? 'ready' : 'empty';
@@ -318,12 +358,44 @@
         let filtered = titleRes.filter((item) => activeFormat === 'both' || item.tmdbType === activeFormat);
         const effMinRating = p.minRating ?? (minRating > 0 ? minRating : 0);
         if (effMinRating > 0) filtered = filtered.filter((i) => i.voteAverage >= effMinRating);
+        if (effMinVotes && effMinVotes > 0) filtered = filtered.filter((i) => i.voteCount >= effMinVotes);
         const effFrom = p.yearFrom ?? p.year ?? (yearFrom ? Number(yearFrom) : 0);
         const effTo = p.yearTo ?? p.year ?? (yearTo ? Number(yearTo) : 0);
         if (effFrom > 0) filtered = filtered.filter((i) => !i.year || i.year >= effFrom);
         if (effTo > 0) filtered = filtered.filter((i) => !i.year || i.year <= effTo);
         const effLang = p.language ?? language;
         if (effLang) filtered = filtered.filter((i) => i.language === effLang);
+        if (allIncludeNames.length > 0) {
+          filtered = filtered.filter((i) => {
+            const ids = i.tmdbType === 'tv' ? includeTvIds : includeMovieIds;
+            const have = new Set(i.genreIds);
+            const hasGenreName = (name: string) => i.genres.includes(name as never);
+            if (genreMatch === 'any') {
+              return ids.some((id) => have.has(id)) || allIncludeNames.some(hasGenreName);
+            }
+            return allIncludeNames.every((name) => {
+              const nameIds = resolveGenreIdsForType([name], i.tmdbType === 'tv' ? tvGenres : movieGenres);
+              return nameIds.some((id) => have.has(id)) || hasGenreName(name);
+            });
+          });
+        }
+        if (p.excludeGenres.length > 0) {
+          filtered = filtered.filter((i) => {
+            const ids = i.tmdbType === 'tv' ? excludeTvIds : excludeMovieIds;
+            const have = new Set(i.genreIds);
+            if (ids.some((id) => have.has(id))) return false;
+            if (p.excludeGenres.some((g) => i.genres.includes(g as never))) return false;
+            return true;
+          });
+        }
+        if (effFamilySafe || (effMaxRuntime !== undefined && effMaxRuntime > 0)) {
+          filtered = await enrichAndApplyContentFilters(
+            filtered,
+            { familySafeOnly: effFamilySafe, maxRuntimeMin: effMaxRuntime },
+            controller.signal,
+          );
+          if (token !== reqToken) return;
+        }
         const effSort = p.sort ?? sort;
         if (effSort === 'rating') filtered = [...filtered].sort((a, b) => b.voteAverage - a.voteAverage);
         else if (effSort === 'year') filtered = [...filtered].sort((a, b) => b.year - a.year);
@@ -346,10 +418,36 @@
     }
   }
 
+  async function enrichAndApplyContentFilters(
+    items: CatalogItem[],
+    spec: { familySafeOnly?: boolean; maxRuntimeMin?: number },
+    signal: AbortSignal,
+  ): Promise<CatalogItem[]> {
+    const targets = items.slice(0, 20);
+    let next = 0;
+    const worker = async () => {
+      while (next < targets.length && !signal.aborted) {
+        const entry = targets[next++]!;
+        if (entry.certification && entry.runtimeMin) continue;
+        const meta = await getTitleEnrichment(entry.id, entry.tmdbType, signal).catch(() => null);
+        if (!meta) continue;
+        if (meta.certification && !entry.certification) entry.certification = meta.certification;
+        if (meta.runtimeMin && !entry.runtimeMin) entry.runtimeMin = meta.runtimeMin;
+        if (meta.genreIds.length > 0 && entry.genreIds.length === 0) entry.genreIds = meta.genreIds;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, targets.length) }, worker));
+    const allowed = new Set(
+      applyContentFilters(targets as unknown as RichCatalogItem[], spec).map((r) => keyOf(r))
+    );
+    return targets.filter((i) => allowed.has(keyOf(i)));
+  }
+
   async function openTitle(item: CatalogItem) {
     clearDetail();
     detailTitle = item;
     appState.setActiveSearchTarget({ kind: 'title', tmdbType: item.tmdbType, id: item.id });
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
     const [credits, similar] = await Promise.all([
       getCredits(item.id, item.tmdbType).catch(() => null),
       getSimilarTitles(item.id, item.tmdbType).catch(() => []),
@@ -363,6 +461,7 @@
   async function openPerson(person: PersonSummary) {
     clearDetail();
     appState.setActiveSearchTarget({ kind: 'person', id: person.id });
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
     const [details, directed, best] = await Promise.all([
       getPersonDetails(person.id).catch(() => null),
       getDirectorWork(person.id, 18).catch(() => []),
@@ -378,7 +477,13 @@
   function removeChip(id: string) {
     if (id === 'director-id') selectedDirector = null;
     else if (id === 'cast-id') selectedCast = null;
-    else query = query.replace(/\S+/g, (tok) => (tok.toLowerCase().includes(id.split('-')[0] ?? '') ? '' : tok)).trim();
+    else if (id === 'family') query = query.replace(/\bfamily[- ]?(?:friendly|safe)\b/gi, '').trim();
+    else if (id === 'rt-max') query = query.replace(/\bruntime(?:<=|:|<)\d{1,3}m?\b|\bunder\s+\d{1,3}\s*(?:m|min|mins|h|hr|hrs)\b/gi, '').trim();
+    else if (id.startsWith('ex-')) {
+      const g = id.slice(3);
+      query = query.replace(new RegExp(`-genre:${g}\\b|\\b(?:no|not|without)\\s+${g}\\b`, 'gi'), '').trim();
+    } else query = query.replace(/\S+/g, (tok) => (tok.toLowerCase().includes(id.split('-')[0] ?? '') ? '' : tok)).trim();
+    query = query.replace(/\s+/g, ' ').trim();
     void runSearch();
   }
 
@@ -422,11 +527,14 @@
   });
 
   onMount(() => {
-    void getGenreList('movie')
-      .then((list) => {
-        genres = list;
-      })
-      .catch(() => {});
+    genresReady = Promise.all([
+      getGenreList('movie')
+        .then((list) => { movieGenres = list; })
+        .catch(() => {}),
+      getGenreList('tv')
+        .then((list) => { tvGenres = list; })
+        .catch(() => {}),
+    ]).then(() => undefined);
 
     hydrateFromUrl();
     if (appState.state.pendingSearchTarget) return;
@@ -474,7 +582,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="screen search-stage" aria-label="Search catalog" onkeydown={onStageKeydown}>
+<section class={['screen search-stage', (detailTitle || detailPerson) && 'has-detail']} aria-label="Search catalog" onkeydown={onStageKeydown}>
   <header class="search-stage-head">
     <h1 tabindex="-1">Search</h1>
     <button

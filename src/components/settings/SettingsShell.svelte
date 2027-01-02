@@ -33,6 +33,11 @@
   let drillState = $state<'index' | 'open' | 'exiting'>(uiState.settingsInitial !== 'appearance' ? 'open' : 'index');
   let drillExitTimer: number | null = null;
   let pulseTimer: number | null = null;
+  let showKbdHint = $state(
+    typeof window !== 'undefined' &&
+      !(window.matchMedia?.('(pointer: coarse)').matches ?? false) &&
+      !(window.matchMedia?.('(max-width: 860px)').matches ?? false),
+  );
 
   function motionDisabled(): boolean {
     if (typeof document === 'undefined') return true;
@@ -243,6 +248,14 @@
   }
 
   onMount(() => {
+    const mqCoarse = window.matchMedia?.('(pointer: coarse)');
+    const mqNarrow = window.matchMedia?.('(max-width: 860px)');
+    const syncKbdHint = () => {
+      showKbdHint = !(mqCoarse?.matches ?? false) && !(mqNarrow?.matches ?? false);
+    };
+    syncKbdHint();
+    mqCoarse?.addEventListener('change', syncKbdHint);
+    mqNarrow?.addEventListener('change', syncKbdHint);
     const unsubAi = subscribeAiMode((m) => { aiModeState = m; });
     const unsubTel = subscribeTelemetry((on) => { telemetryState = on; });
     const release = dialogEl
@@ -254,6 +267,8 @@
     return () => {
       if (pulseTimer !== null) window.clearTimeout(pulseTimer);
       if (drillExitTimer !== null) window.clearTimeout(drillExitTimer);
+      mqCoarse?.removeEventListener('change', syncKbdHint);
+      mqNarrow?.removeEventListener('change', syncKbdHint);
       unsubAi();
       unsubTel();
       release();
@@ -292,7 +307,7 @@
           type="search"
           class="stg-search"
           aria-label="Search settings"
-          placeholder="Search settings… (Ctrl+K)"
+          placeholder={showKbdHint ? 'Search settings… (Ctrl+K)' : 'Search settings…'}
           bind:value={searchQuery}
           oninput={() => (searchActiveIdx = 0)}
           onkeydown={onSearchKeydown}

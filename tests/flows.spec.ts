@@ -50,6 +50,79 @@ test.describe('core flow', () => {
     expect(['movie', 'tv']).toContain(wl[0]!.tmdbType);
   });
 
+  test('two open tabs sync watchlist changes without overwriting each other', async ({ context, mock }) => {
+    void mock;
+    const { mockTmdb } = await import('./fixtures');
+    const tabA = await context.newPage();
+    const tabB = await context.newPage();
+    await tabA.emulateMedia({ reducedMotion: 'reduce' });
+    await tabB.emulateMedia({ reducedMotion: 'reduce' });
+    await mockTmdb(tabA);
+    await mockTmdb(tabB);
+
+    await tabA.goto('/');
+    await completeQuiz(tabA);
+    await toResults(tabA);
+
+    await tabB.goto('/');
+    await completeQuiz(tabB);
+    await toResults(tabB);
+
+    // Save first result title in tab A, then a guaranteed-different title in tab B.
+    const btnA = tabA.locator('.result-card .watchlist-btn:not(.watched-btn)').first();
+    const labelA = (await btnA.getAttribute('aria-label')) ?? '';
+    await btnA.click();
+    await expect(tabA.getByRole('status').filter({ hasText: /to your watchlist/ })).toBeVisible();
+    // Wait for cross-tab storage event to settle in tab B, then confirm tab B
+    // already reflects tab A's saved title (aria-pressed="true").
+    const titleA = labelA.replace(/^(?:Save|Remove)\s+/, '').replace(/\s+(?:to|from) watchlist$/i, '');
+    await expect(
+      tabB
+        .locator('article')
+        .filter({ has: tabB.getByRole('heading', { name: titleA }) })
+        .getByRole('button', { name: /watchlist/i })
+        .first(),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    const btnB = tabB.locator('.result-card .watchlist-btn:not(.watched-btn)[aria-pressed="false"]').first();
+    const labelB = (await btnB.getAttribute('aria-label')) ?? '';
+    await btnB.click();
+    await expect(tabB.getByRole('status').filter({ hasText: /to your watchlist/ })).toBeVisible();
+
+    const wl = (await history(tabB)).watchlist;
+    expect(wl, `labelA=${labelA} labelB=${labelB}`).toHaveLength(2);
+    const wlA = (await history(tabA)).watchlist;
+    expect(wlA).toHaveLength(2);
+
+    await tabA.close();
+    await tabB.close();
+  });
+
+  test('search does not retry TMDB 404 or 429 responses', async ({ page, mock }) => {
+    void mock;
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Search for a title' }).click();
+    const counts = new Map<string, number>();
+    await page.route('**/api/tmdb/search/multi**', async (route) => {
+      const q = new URL(route.request().url()).searchParams.get('query') ?? '';
+      counts.set(q, (counts.get(q) ?? 0) + 1);
+      await route.fulfill({ status: q === 'hit429' ? 429 : 404, body: '{}', contentType: 'application/json' });
+    });
+    const input = page.locator('.search-input');
+    const resp429 = page.waitForResponse((r) => r.url().includes('/api/tmdb/search/multi') && r.url().includes('hit429'));
+    await input.fill('hit429');
+    await input.press('Enter');
+    await resp429;
+    await page.waitForTimeout(200);
+    const resp404 = page.waitForResponse((r) => r.url().includes('/api/tmdb/search/multi') && r.url().includes('hit404'));
+    await input.fill('hit404');
+    await input.press('Enter');
+    await resp404;
+    await page.waitForTimeout(200);
+    expect(counts.get('hit429')).toBe(1);
+    expect(counts.get('hit404')).toBe(1);
+  });
+
   test('"Who’s watching" changes what is recommended', async ({ page, mock }) => {
     void mock;
     await page.emulateMedia({ reducedMotion: 'reduce' });

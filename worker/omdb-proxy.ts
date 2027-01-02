@@ -4,6 +4,16 @@
 // Keeps OMDB_KEY strictly server-side as a Worker secret.
 
 import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type CorsEnv } from './cors.ts';
+import {
+  acquireOmdbQuotaSlot,
+  buildOmdbCacheKey,
+  DEFAULT_OMDB_DAILY_LIMIT,
+  OMDB_HIT_TTL_MS,
+  OMDB_MISS_TTL_MS,
+  readOmdbGuardCache,
+  writeOmdbGuardCache,
+  type OmdbGuardNamespace,
+} from './omdb-guard.ts';
 
 export const OMDB_PATH = '/api/omdb';
 const OMDB_ORIGIN = 'https://www.omdbapi.com/';
@@ -47,6 +57,10 @@ export interface OmdbProxyEnv extends CorsEnv {
   OMDB_KEY?: string;
   /** Legacy runtime secret name supported for Workers migrated from Build variables. */
   VITE_OMDB_KEY?: string;
+  /** Single named Durable Object providing OMDb cache + daily UTC quota cap. */
+  OMDB_GUARD?: OmdbGuardNamespace;
+  /** Optional daily UTC upstream quota cap (defaults to 900 for free-tier headroom). */
+  OMDB_DAILY_LIMIT?: string;
 }
 
 function cleanSecret(raw: string | undefined): string {
@@ -61,10 +75,37 @@ export function resolveOmdbKey(env: OmdbProxyEnv): string {
   return cleanSecret(env.OMDB_KEY) || cleanSecret(env.VITE_OMDB_KEY);
 }
 
+export function resolveOmdbDailyLimit(env: OmdbProxyEnv): number {
+  const n = Number.parseInt((env.OMDB_DAILY_LIMIT ?? '').trim(), 10);
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_OMDB_DAILY_LIMIT;
+  return Math.min(100_000, n);
+}
+
 export type OmdbFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface OmdbProxyOptions {
   fetchImpl?: OmdbFetchLike;
+  edgeCache?: Cache;
+  waitUntil?: (promise: Promise<unknown>) => void;
+  nowMs?: number;
+}
+
+function resolveDefaultEdgeCache(explicit?: Cache): Cache | undefined {
+  if (explicit) return explicit;
+  const storage = globalThis.caches as (CacheStorage & { default?: Cache }) | undefined;
+  return storage?.default;
+}
+
+function buildOmdbHeaders(contentType: string, cacheControl: string, request: Request, env: OmdbProxyEnv): Headers {
+  const headers = new Headers({
+    'Content-Type': contentType,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Cache-Control': cacheControl,
+  });
+  applyCorsHeaders(headers, request, env);
+  return headers;
 }
 
 export async function handleOmdbProxy(
@@ -107,6 +148,50 @@ export async function handleOmdbProxy(
     return jsonError(request, 400, 'invalid-type', env);
   }
 
+  const nowMs = options.nowMs ?? Date.now();
+  const cacheKeyStr = buildOmdbCacheKey({ imdbId, title, year, type });
+  const edgeCache = resolveDefaultEdgeCache(options.edgeCache);
+  const edgeCacheReq = edgeCache ? new Request(`${OMDB_ORIGIN}?${cacheKeyStr}`, { method: 'GET' }) : null;
+
+  // 1. Check PoP edge cache (effective on custom domains; no-op on *.workers.dev).
+  if (edgeCache && edgeCacheReq) {
+    try {
+      const hit = await edgeCache.match(edgeCacheReq);
+      if (hit && hit.ok) {
+        const headers = buildOmdbHeaders(
+          hit.headers.get('content-type') ?? 'application/json; charset=utf-8',
+          'public, max-age=86400, s-maxage=86400',
+          request,
+          env,
+        );
+        return new Response(request.method === 'HEAD' ? null : hit.body, {
+          status: hit.status,
+          statusText: hit.statusText,
+          headers,
+        });
+      }
+    } catch {
+      // Cache lookup errors fall through cleanly to the DO cache/quota path.
+    }
+  }
+
+  // 2. Check durable server-side cache (works on *.workers.dev too).
+  const guardHit = await readOmdbGuardCache(env.OMDB_GUARD, cacheKeyStr, nowMs);
+  if (guardHit) {
+    const headers = buildOmdbHeaders(guardHit.contentType, guardHit.cacheControl, request, env);
+    return new Response(request.method === 'HEAD' ? null : guardHit.body, { status: 200, headers });
+  }
+
+  // 3. Enforce daily UTC upstream quota on GET cache misses.
+  if (request.method === 'GET') {
+    const quota = await acquireOmdbQuotaSlot(env.OMDB_GUARD, resolveOmdbDailyLimit(env), nowMs);
+    if (!quota.allowed) {
+      return jsonError(request, 429, 'omdb-daily-quota-exceeded', env, {
+        'Retry-After': String(quota.retryAfterSec),
+      });
+    }
+  }
+
   const upstreamUrl = new URL(OMDB_ORIGIN);
   upstreamUrl.searchParams.set('apikey', key);
   if (imdbId) upstreamUrl.searchParams.set('i', imdbId);
@@ -133,6 +218,7 @@ export async function handleOmdbProxy(
   }
 
   const nullBody = request.method === 'HEAD' || upstream.status === 204 || upstream.status === 304;
+  const contentType = upstream.headers.get('content-type') ?? 'application/json; charset=utf-8';
   let cacheControl = 'no-store';
   let body: BodyInit | null = nullBody ? null : upstream.body;
   if (upstream.ok && !nullBody) {
@@ -143,7 +229,43 @@ export async function handleOmdbProxy(
     body = text;
     try {
       const parsed = JSON.parse(text) as { Response?: string };
-      if (parsed.Response === 'True') cacheControl = 'public, max-age=86400, s-maxage=86400';
+      if (parsed.Response === 'True') {
+        cacheControl = 'public, max-age=86400, s-maxage=86400';
+        const storePromise = writeOmdbGuardCache(
+          env.OMDB_GUARD,
+          cacheKeyStr,
+          { body: text, cacheControl, contentType, ttlMs: OMDB_HIT_TTL_MS },
+          nowMs,
+        );
+        if (options.waitUntil) options.waitUntil(storePromise);
+        else await storePromise;
+
+        if (edgeCache && edgeCacheReq) {
+          const edgeRes = new Response(text, {
+            status: upstream.status,
+            statusText: upstream.statusText,
+            headers: new Headers({
+              'Content-Type': contentType,
+              'Cache-Control': cacheControl,
+              'X-Content-Type-Options': 'nosniff',
+            }),
+          });
+          const putEdge = edgeCache.put(edgeCacheReq, edgeRes).catch(() => {});
+          if (options.waitUntil) options.waitUntil(putEdge);
+          else await putEdge;
+        }
+      } else if (parsed.Response === 'False') {
+        // Cache negative lookups inside the guard for 1h so repeated misses
+        // cannot burn daily quota, while keeping browser Cache-Control no-store.
+        const missPromise = writeOmdbGuardCache(
+          env.OMDB_GUARD,
+          cacheKeyStr,
+          { body: text, cacheControl: 'no-store', contentType, ttlMs: OMDB_MISS_TTL_MS },
+          nowMs,
+        );
+        if (options.waitUntil) options.waitUntil(missPromise);
+        else await missPromise;
+      }
     } catch {
       cacheControl = 'no-store';
     }
@@ -151,15 +273,7 @@ export async function handleOmdbProxy(
   // Never cache unvalidated HEAD/null-body 200 responses: OMDb signals failed
   // lookups with HTTP 200 + {"Response":"False"}, which cannot be inspected without a body.
 
-  const headers = new Headers({
-    'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
-    'Cross-Origin-Resource-Policy': 'same-origin',
-    'Cache-Control': cacheControl,
-  });
-  applyCorsHeaders(headers, request, env);
-
+  const headers = buildOmdbHeaders(contentType, cacheControl, request, env);
   return new Response(body, {
     status: upstream.status,
     statusText: upstream.statusText,

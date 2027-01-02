@@ -1,14 +1,32 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createEngine, type EngineDeps, type InMsg, type OutMsg } from '../src/lib/ai-engine.ts';
 import { buildCandidates, MODELS } from '../src/lib/ai-policy.ts';
 import { detectDevice, type DeviceNavigator } from '../src/lib/ai-worker.ts';
 import type { ManifestFileShape } from '../src/lib/ai-integrity.ts';
 import type { RuntimeManifestShape } from '../src/lib/ai-runtime-integrity.ts';
 
+const MOCK_ORT_VERSION = '1.26.0-dev.1';
+const MOCK_ORT_MJS = new Uint8Array([1, 2, 3, 4]);
+const MOCK_ORT_WASM = new Uint8Array([0, 97, 115, 109]);
 const MOCK_RUNTIME_MANIFEST: RuntimeManifestShape = {
   schema: 1,
   transformers: { package: '@huggingface/transformers', version: '4.4.0', file: 'dist/transformers.min.js', size: 1, sha256: '0'.repeat(64), urls: [] },
-  onnxruntimeWeb: { package: 'onnxruntime-web', version: '1.31.1', baseUrls: [], files: {} },
+  onnxruntimeWeb: {
+    package: 'onnxruntime-web',
+    version: MOCK_ORT_VERSION,
+    baseUrls: [`https://cdn.jsdelivr.net/npm/onnxruntime-web@${MOCK_ORT_VERSION}/dist/`],
+    files: {
+      'ort-wasm-simd-threaded.asyncify.mjs': {
+        size: MOCK_ORT_MJS.byteLength,
+        sha256: createHash('sha256').update(MOCK_ORT_MJS).digest('hex'),
+      },
+      'ort-wasm-simd-threaded.asyncify.wasm': {
+        size: MOCK_ORT_WASM.byteLength,
+        sha256: createHash('sha256').update(MOCK_ORT_WASM).digest('hex'),
+      },
+    },
+  },
 };
 
 // Shared brute-force matrix cases for the decision code: 3 model families ×
@@ -142,6 +160,9 @@ export function harness(profile: ProfileDefinition, options?: HarnessOptions) {
     if (url.includes('/resolve/')) {
       fetched.push(url);
       return new Response(new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }), { status: 200, headers: { 'content-length': String(bytes.length) } });
+    }
+    if (url.includes('onnxruntime-web@')) {
+      return new Response(url.endsWith('.mjs') ? MOCK_ORT_MJS : MOCK_ORT_WASM, { status: 200 });
     }
     return new Response('', { status: 200 });
   };

@@ -316,6 +316,7 @@
   font-size: 0.9375rem;
   line-height: 1.3;
   cursor: pointer;
+  overflow-wrap: anywhere;
   transition: color var(--dur-fast);
 }
 
@@ -719,6 +720,7 @@
   color: inherit;
   line-height: inherit;
   letter-spacing: inherit;
+  overflow-wrap: anywhere;
   transition: color var(--dur-fast);
 }
 .result-title-btn:hover {
@@ -758,7 +760,7 @@
 @media (pointer: coarse) {
   .star {
     position: relative;
-    min-width: 28px;
+    min-width: 22px;
     min-height: var(--hit);
   }
   .modal-card .star {

@@ -48,6 +48,6 @@ mod tests {
         let a = seeded_hash(42, b"movie:123");
         let b = seeded_hash(42, b"movie:123");
         assert_eq!(a, b);
-        assert!(a >= 0.0 && a < 1.0);
+        assert!((0.0..1.0).contains(&a));
     }
 }

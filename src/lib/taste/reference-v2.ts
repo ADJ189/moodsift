@@ -85,6 +85,14 @@ const COMPANY_GENRE_BOOST: Readonly<Record<string, { boost: readonly string[]; p
   solo: { boost: ['drama', 'mystery', 'scifi', 'documentary'], penalty: [] },
 };
 
+const VIBE_GENRE_BOOST: Readonly<Record<string, { boost: readonly string[]; penalty: readonly string[] }>> = {
+  dark: { boost: ['horror', 'thriller', 'crime', 'mystery'], penalty: ['family', 'cartoon', 'sitcom'] },
+  light: { boost: ['comedy', 'sitcom', 'cartoon', 'family'], penalty: ['horror'] },
+  intellectual: { boost: ['drama', 'documentary', 'mystery', 'scifi', 'history'], penalty: [] },
+  feelgood: { boost: ['comedy', 'family', 'romance', 'adventure', 'music'], penalty: ['horror'] },
+  epic: { boost: ['adventure', 'scifi', 'fantasy', 'war', 'action'], penalty: [] },
+};
+
 export function buildSessionVector(quiz: QuizAnswers, spaceIntent?: TasteUserContext['spaceIntent']): Float64Array {
   const vec = new Float64Array(EXPANDED_GENRES.length);
   const add = (genre: string, weight: number) => {
@@ -95,6 +103,11 @@ export function buildSessionVector(quiz: QuizAnswers, spaceIntent?: TasteUserCon
   if (quiz.mood && QUIZ_MOOD_MAP[quiz.mood]) {
     const mapped = QUIZ_MOOD_MAP[quiz.mood]!;
     mapped.forEach((g, i) => add(g, i === 0 ? 1.4 : 0.75));
+  }
+  if (quiz.vibe && VIBE_GENRE_BOOST[quiz.vibe]) {
+    const { boost, penalty } = VIBE_GENRE_BOOST[quiz.vibe]!;
+    for (const g of boost) add(g, 0.5);
+    for (const g of penalty) add(g, -0.55);
   }
   if (quiz.company && COMPANY_GENRE_BOOST[quiz.company]) {
     const { boost, penalty } = COMPANY_GENRE_BOOST[quiz.company]!;
@@ -275,15 +288,21 @@ export function rankCandidatesV2(
     if (ctx.quiz.language === 'english' && item.language && item.language !== 'en') langPenalty = -0.2;
     if (ctx.quiz.language === 'subtitles' && item.language === 'en') langPenalty = -0.1;
 
+    let vibeBonus = 0;
+    if (ctx.quiz.vibe && Array.isArray(item.vibe) && item.vibe.includes(ctx.quiz.vibe)) {
+      vibeBonus = 0.18;
+    }
+
     // Gentle YouTube-style impression fatigue (session-only memory, never persisted/uploaded)
     const shown = shownCounts?.[key] ?? 0;
     const fatiguePenalty = shown >= 2 ? -Math.min(0.18, (shown - 1) * 0.06) : 0;
 
-    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + externalBonus + peopleBonus + formatBonus + langPenalty + fatiguePenalty;
+    const rawScore = sessionScore * 0.55 + longTermScore * 0.35 + qualityBonus + externalBonus + peopleBonus + formatBonus + langPenalty + vibeBonus + fatiguePenalty;
     const matchPct = calibrateMatchV2(rawScore);
 
     const reasons: string[] = [];
     if (sessionScore > 0.25 && primaryGenre) reasons.push(`Matches your ${primaryGenre} mood`);
+    else if (vibeBonus > 0 && ctx.quiz.vibe) reasons.push(`Fits your ${ctx.quiz.vibe} vibe`);
     if (longTermScore > 0.12) reasons.push('Fits your past ratings');
     if (peopleBonus > 0) reasons.push('Features people you liked');
     if (vec.bayesianQuality >= 0.74 && item.voteCount >= 100) reasons.push('Well-rated by viewers');
