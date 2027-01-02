@@ -58,11 +58,11 @@ function eraFromYear(year) {
 
 function parseTitleAndYear(rawTitle, movieId) {
   const clean = String(rawTitle ?? '').trim();
-  const match = clean.match(/^(.*)\s+\((\d{4})\)\s*$/);
-  if (match) {
+  const match = /\((\d{4})\)$/.exec(clean);
+  if (match && match.index > 0 && /\s/.test(clean[match.index - 1])) {
     return {
-      title: match[1].trim() || `Movie ${movieId}`,
-      year: Number.parseInt(match[2], 10),
+      title: clean.slice(0, match.index).trim() || `Movie ${movieId}`,
+      year: Number.parseInt(match[1], 10),
     };
   }
   return { title: clean || `Movie ${movieId}`, year: 2000 };

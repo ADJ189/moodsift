@@ -254,15 +254,7 @@ function contentTypeGenreId(contentType: ContentType | undefined): number | null
  * 4-6 instead of 1-3) so "show me different picks" can pull a genuinely
  * new batch from TMDB instead of re-sorting the same candidates.
  */
-export async function discoverCandidates(
-  filters: DiscoverFilters,
-  pageOffset = 0
-): Promise<CatalogItem[]> {
-  // Sitcom is inherently a TV concept — force series-only regardless of the
-  // quiz's format answer rather than wasting a request on "sitcom movies".
-  // This also resolves the contradictory "movie + sitcom" combination: the
-  // content type wins over the format, so it becomes series-only instead of
-  // producing an empty job list (and a bogus "No matches").
+function resolveDiscoverScope(filters: DiscoverFilters) {
   const sitcomOnly = filters.contentType === 'sitcom';
   const tvOnlyMood = filters.mood === 'reality';
   const miniseriesOnly = filters.format === 'miniseries';
@@ -275,13 +267,68 @@ export async function discoverCandidates(
     filters.language !== 'any_lang'
       ? filters.language
       : null;
+  return { sitcomOnly, tvOnlyMood, miniseriesOnly, wantMovies, wantSeries, resolvedLangCode };
+}
+
+function buildDiscoverParams(
+  filters: DiscoverFilters,
+  tmdbType: 'movie' | 'tv',
+  sortBy: string,
+  voteCountGte: string,
+  watchRegion: string,
+  providerList: readonly number[]
+): { params: Record<string, string>; moodKw: string | undefined } {
+  const params: Record<string, string> = {
+    sort_by: sortBy,
+    'vote_count.gte': voteCountGte,
+    include_adult: 'false',
+  };
+  if (filters.format === 'miniseries' && tmdbType === 'tv') params.with_type = '2';
+  const hasMoodGenre = filters.mood !== undefined && filters.mood !== 'surprise';
+  const genreIds = new Set<number>();
+  const moodKw =
+    hasMoodGenre && filters.mood && filters.mood !== 'surprise'
+      ? (tmdbType === 'movie' ? MOOD_KEYWORD_MOVIE[filters.mood] : MOOD_KEYWORD_TV[filters.mood])
+      : undefined;
+  if (moodKw) {
+    // TMDB treats horror/romance/true_story/standup/superhero on TV via keywords.
+    params.with_keywords = moodKw;
+  } else if (hasMoodGenre && filters.mood && filters.mood !== 'surprise') {
+    genreIds.add(tmdbType === 'movie' ? GENRE_TO_TMDB_MOVIE[filters.mood] : GENRE_TO_TMDB_TV[filters.mood]);
+  }
+  const extraGenreId = contentTypeGenreId(filters.contentType);
+  if (extraGenreId) genreIds.add(extraGenreId);
+  if (genreIds.size) params.with_genres = [...genreIds].join(',');
+  const range = filters.era ? getEraDateRange(filters.era) : null;
+  if (range) {
+    params[tmdbType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte'] = range[0];
+    params[tmdbType === 'movie' ? 'primary_release_date.lte' : 'first_air_date.lte'] = range[1];
+  }
+  const { resolvedLangCode } = resolveDiscoverScope(filters);
+  if (filters.contentType === 'anime') params.with_original_language = 'ja';
+  else if (filters.language === 'english') params.with_original_language = 'en';
+  else if (resolvedLangCode) params.with_original_language = resolvedLangCode;
+  if (providerList.length > 0 && /^[A-Z]{2}$/.test(watchRegion)) {
+    params.with_watch_providers = providerList.join('|');
+    params.watch_region = watchRegion;
+    params.with_watch_monetization_types = 'flatrate';
+  }
+  return { params, moodKw };
+}
+
+export async function discoverCandidates(
+  filters: DiscoverFilters,
+  pageOffset = 0
+): Promise<CatalogItem[]> {
+  // Sitcom is inherently a TV concept — force series-only regardless of the
+  // quiz's format answer rather than wasting a request on "sitcom movies".
+  // This also resolves the contradictory "movie + sitcom" combination: the
+  // content type wins over the format, so it becomes series-only instead of
+  // producing an empty job list (and a bogus "No matches").
+  const { wantMovies, wantSeries } = resolveDiscoverScope(filters);
   const providerList = (filters.providerIds ?? []).filter((id) => Number.isSafeInteger(id) && id > 0);
   const watchRegion = (filters.watchRegion ?? getRegion()).trim().toUpperCase();
-
-  const range = filters.era ? getEraDateRange(filters.era) : null;
-  const extraGenreId = contentTypeGenreId(filters.contentType);
   const vibeKeywords = filters.vibe ? VIBE_KEYWORD_MAP[filters.vibe] : undefined;
-  const hasMoodGenre = filters.mood !== undefined && filters.mood !== 'surprise';
 
   const jobs: Promise<DiscoverPagesResult>[] = [];
   const additiveJobs: Promise<CatalogItem[]>[] = [];
@@ -293,89 +340,23 @@ export async function discoverCandidates(
       )
       .catch(() => []);
 
-  if (wantMovies) {
-    const params: Record<string, string> = {
-      sort_by: 'popularity.desc',
-      'vote_count.gte': '150',
-      include_adult: 'false',
-    };
-    const genreIds = new Set<number>();
-    const movieMoodKw = hasMoodGenre && filters.mood && filters.mood !== 'surprise' ? MOOD_KEYWORD_MOVIE[filters.mood] : undefined;
-    if (movieMoodKw) {
-      params.with_keywords = movieMoodKw;
-    } else if (hasMoodGenre && filters.mood && filters.mood !== 'surprise') {
-      genreIds.add(GENRE_TO_TMDB_MOVIE[filters.mood]);
-    }
-    if (extraGenreId) genreIds.add(extraGenreId);
-    if (genreIds.size) params.with_genres = [...genreIds].join(',');
-
-    if (range) {
-      params['primary_release_date.gte'] = range[0];
-      params['primary_release_date.lte'] = range[1];
-    }
-    if (filters.contentType === 'anime') params.with_original_language = 'ja';
-    else if (filters.language === 'english') params.with_original_language = 'en';
-    else if (resolvedLangCode) params.with_original_language = resolvedLangCode;
-    if (providerList.length > 0 && /^[A-Z]{2}$/.test(watchRegion)) {
-      params.with_watch_providers = providerList.join('|');
-      params.watch_region = watchRegion;
-      params.with_watch_monetization_types = 'flatrate';
-    }
-
-    jobs.push(fetchDiscoverPages('/discover/movie', params, 'movie', pageOffset));
-
-    if (vibeKeywords?.movie.length && !movieMoodKw) {
-      additiveJobs.push(fetchSingleLane('/discover/movie', { ...params, with_keywords: vibeKeywords.movie.join('|') }, 'movie'));
+  const enqueueType = (tmdbType: 'movie' | 'tv', voteFloor: string) => {
+    const path = tmdbType === 'movie' ? '/discover/movie' : '/discover/tv';
+    const { params, moodKw } = buildDiscoverParams(filters, tmdbType, 'popularity.desc', voteFloor, watchRegion, providerList);
+    jobs.push(fetchDiscoverPages(path, params, tmdbType, pageOffset));
+    const vibeList = tmdbType === 'movie' ? vibeKeywords?.movie : vibeKeywords?.tv;
+    if (vibeList?.length && !moodKw) {
+      additiveJobs.push(fetchSingleLane(path, { ...params, with_keywords: vibeList.join('|') }, tmdbType));
     }
     if (filters.language === 'subtitles' && filters.contentType !== 'anime') {
       for (const lang of SUBTITLES_RECALL_LANGUAGES) {
-        additiveJobs.push(fetchSingleLane('/discover/movie', { ...params, with_original_language: lang }, 'movie'));
+        additiveJobs.push(fetchSingleLane(path, { ...params, with_original_language: lang }, tmdbType));
       }
     }
-  }
+  };
 
-  if (wantSeries) {
-    const params: Record<string, string> = {
-      sort_by: 'popularity.desc',
-      'vote_count.gte': '100',
-      include_adult: 'false',
-    };
-    if (miniseriesOnly) params.with_type = '2';
-    const genreIds = new Set<number>();
-    const tvMoodKw = hasMoodGenre && filters.mood && filters.mood !== 'surprise' ? MOOD_KEYWORD_TV[filters.mood] : undefined;
-    if (tvMoodKw) {
-      // TMDB treats horror/romance/true_story/standup/superhero on TV via keywords.
-      params.with_keywords = tvMoodKw;
-    } else if (hasMoodGenre && filters.mood && filters.mood !== 'surprise') {
-      genreIds.add(GENRE_TO_TMDB_TV[filters.mood]);
-    }
-    if (extraGenreId) genreIds.add(extraGenreId);
-    if (genreIds.size) params.with_genres = [...genreIds].join(',');
-
-    if (range) {
-      params['first_air_date.gte'] = range[0];
-      params['first_air_date.lte'] = range[1];
-    }
-    if (filters.contentType === 'anime') params.with_original_language = 'ja';
-    else if (filters.language === 'english') params.with_original_language = 'en';
-    else if (resolvedLangCode) params.with_original_language = resolvedLangCode;
-    if (providerList.length > 0 && /^[A-Z]{2}$/.test(watchRegion)) {
-      params.with_watch_providers = providerList.join('|');
-      params.watch_region = watchRegion;
-      params.with_watch_monetization_types = 'flatrate';
-    }
-
-    jobs.push(fetchDiscoverPages('/discover/tv', params, 'tv', pageOffset));
-
-    if (vibeKeywords?.tv.length && !tvMoodKw) {
-      additiveJobs.push(fetchSingleLane('/discover/tv', { ...params, with_keywords: vibeKeywords.tv.join('|') }, 'tv'));
-    }
-    if (filters.language === 'subtitles' && filters.contentType !== 'anime') {
-      for (const lang of SUBTITLES_RECALL_LANGUAGES) {
-        additiveJobs.push(fetchSingleLane('/discover/tv', { ...params, with_original_language: lang }, 'tv'));
-      }
-    }
-  }
+  if (wantMovies) enqueueType('movie', '150');
+  if (wantSeries) enqueueType('tv', '100');
 
   const [results, extras] = await Promise.all([Promise.all(jobs), Promise.all(additiveJobs)]);
   const failed = results.reduce((n, r) => n + r.failedPages, 0);
@@ -679,18 +660,7 @@ export async function searchMulti(query: string, signal?: AbortSignal): Promise<
 function matchesDiscoverFilters(item: CatalogItem, filters?: DiscoverFilters): boolean {
   if (!filters) return true;
   if (filters.era && filters.era !== 'any' && !yearMatchesEra(item.year, item.era, filters.era)) return false;
-  const sitcomOnly = filters.contentType === 'sitcom';
-  const tvOnlyMood = filters.mood === 'reality';
-  const miniseriesOnly = filters.format === 'miniseries';
-  const wantMovies = filters.format !== 'series' && !miniseriesOnly && !sitcomOnly && !tvOnlyMood;
-  const wantSeries = sitcomOnly || tvOnlyMood || miniseriesOnly || filters.format !== 'movie';
-  const resolvedLangCode =
-    filters.language &&
-    filters.language !== 'english' &&
-    filters.language !== 'subtitles' &&
-    filters.language !== 'any_lang'
-      ? filters.language
-      : null;
+  const { wantMovies, wantSeries, resolvedLangCode } = resolveDiscoverScope(filters);
   if (item.tmdbType === 'movie' && !wantMovies) return false;
   if (item.tmdbType === 'tv' && !wantSeries) return false;
   if (filters.contentType === 'anime') {
@@ -1418,42 +1388,17 @@ export interface MultiSourceRecallOptions {
 }
 
 function buildQualityRecallParams(filters: DiscoverFilters, tmdbType: 'movie' | 'tv'): Record<string, string> {
-  const params: Record<string, string> = {
-    sort_by: 'vote_average.desc',
-    'vote_count.gte': tmdbType === 'movie' ? '500' : '300',
-    include_adult: 'false',
-  };
-  if (filters.format === 'miniseries' && tmdbType === 'tv') params.with_type = '2';
-  const hasMoodGenre = filters.mood !== undefined && filters.mood !== 'surprise';
-  const genreIds = new Set<number>();
-  const moodKw =
-    hasMoodGenre && filters.mood && filters.mood !== 'surprise'
-      ? (tmdbType === 'movie' ? MOOD_KEYWORD_MOVIE[filters.mood] : MOOD_KEYWORD_TV[filters.mood])
-      : undefined;
-  if (moodKw) params.with_keywords = moodKw;
-  else if (hasMoodGenre && filters.mood && filters.mood !== 'surprise') {
-    genreIds.add(tmdbType === 'movie' ? GENRE_TO_TMDB_MOVIE[filters.mood] : GENRE_TO_TMDB_TV[filters.mood]);
-  }
-  const extraGenreId = contentTypeGenreId(filters.contentType);
-  if (extraGenreId) genreIds.add(extraGenreId);
-  if (genreIds.size) params.with_genres = [...genreIds].join(',');
-  const range = filters.era ? getEraDateRange(filters.era) : null;
-  if (range) {
-    params[tmdbType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte'] = range[0];
-    params[tmdbType === 'movie' ? 'primary_release_date.lte' : 'first_air_date.lte'] = range[1];
-  }
-  const resolvedLangCode =
-    filters.language && filters.language !== 'english' && filters.language !== 'subtitles' && filters.language !== 'any_lang'
-      ? filters.language
-      : null;
-  if (filters.contentType === 'anime') params.with_original_language = 'ja';
-  else if (filters.language === 'english') params.with_original_language = 'en';
-  else if (resolvedLangCode) params.with_original_language = resolvedLangCode;
-  if (filters.providerIds?.length && filters.watchRegion && /^[A-Z]{2}$/.test(filters.watchRegion)) {
-    params.with_watch_providers = [...new Set(filters.providerIds.filter((n) => Number.isSafeInteger(n) && n > 0))].join('|');
-    params.watch_region = filters.watchRegion;
-    params.with_watch_monetization_types = 'flatrate';
-  }
+  const providerList = filters.providerIds
+    ? [...new Set(filters.providerIds.filter((n) => Number.isSafeInteger(n) && n > 0))]
+    : [];
+  const { params } = buildDiscoverParams(
+    filters,
+    tmdbType,
+    'vote_average.desc',
+    tmdbType === 'movie' ? '500' : '300',
+    filters.watchRegion ?? '',
+    providerList
+  );
   return params;
 }
 
@@ -1472,11 +1417,7 @@ export async function discoverMultiSourceCandidates(
   const primary = await discoverCandidates(filters, pageOffset);
   const extraJobs: Promise<CatalogItem[]>[] = [];
 
-  const sitcomOnly = filters.contentType === 'sitcom';
-  const tvOnlyMood = filters.mood === 'reality';
-  const miniseriesOnly = filters.format === 'miniseries';
-  const wantMovies = filters.format !== 'series' && !miniseriesOnly && !sitcomOnly && !tvOnlyMood;
-  const wantSeries = sitcomOnly || tvOnlyMood || miniseriesOnly || filters.format !== 'movie';
+  const { wantMovies, wantSeries } = resolveDiscoverScope(filters);
   const qualityFetch = (path: string, params: Record<string, string>, tmdbType: 'movie' | 'tv') =>
     tmdbFetch<{ results?: TmdbRawResult[] }>(path, { ...params, page: String(1 + pageOffset) })
       .then((p) => (p.results ?? []).map((r) => toCatalogItem(r, tmdbType)).filter((i): i is CatalogItem => i !== null))
