@@ -56,98 +56,27 @@ const sanitizeStrList = (v: unknown, max: number): string[] | undefined => {
 const isValidRating = (r: number): r is RatingValue =>
   Number.isFinite(r) && r >= 0.5 && r <= 5 && Math.abs(Math.round(r * 2) - r * 2) < 1e-6;
 
-/** Where an imported rating came from. Imports without this field predate it and are Letterboxd. */
-export type ImportProvider = 'letterboxd-csv' | 'imdb-csv';
-const PROVIDERS: readonly ImportProvider[] = ['letterboxd-csv', 'imdb-csv'];
+import {
+  AVATAR_COLORS,
+  AVATAR_EMOJIS,
+  NAME_ADJECTIVES,
+  NAME_NOUNS,
+  PROVIDERS,
+  type HistoryEntry,
+  type ImportProvider,
+  type LocalProfile,
+  type WatchedEntry,
+  type WatchlistEntry,
+} from './profile/types.ts';
 
-export interface HistoryEntry {
-  id: number;
-  tmdbType: 'movie' | 'tv';
-  title: string;
-  year: number;
-  posterPath: string | null;
-  genres: Genre[];
-  vibe: Vibe[];
-  language: string;
-  era: Era;
-  voteAverage: number;
-  popularity: number;
-  rating: RatingValue;
-  /** Exact 0.5-5 rating when it came from an import (rating is its rounded 1-5 form). */
-  stars?: number;
-  ratedAt: number;
-  watchedAt?: number;
-  source: 'calibration' | 'result' | 'search' | 'import';
-  /** Imports only: which file format produced this rating. */
-  provider?: ImportProvider;
-  /** Imports only: the rating exactly as the source stated it (e.g. 7 on a 10 scale)… */
-  rawRating?: number;
-  /** …and that source's scale maximum, so an export or audit never has to guess. */
-  ratingScaleMax?: 5 | 10;
-  /** Optional bounded semantic metadata for Taste v2/v3 profile catalogs. */
-  genreIds?: number[];
-  overview?: string;
-  keywords?: string[];
-  voteCount?: number;
-  peopleIds?: number[];
-}
-
-export interface WatchedEntry {
-  id: number;
-  tmdbType: 'movie' | 'tv';
-  title: string;
-  year: number;
-  posterPath: string | null;
-  genres: Genre[];
-  vibe: Vibe[];
-  language: string;
-  era: Era;
-  watchedAt: number;
-  voteAverage?: number;
-  popularity?: number;
-  genreIds?: number[];
-  overview?: string;
-  keywords?: string[];
-  voteCount?: number;
-  peopleIds?: number[];
-}
-
-export interface WatchlistEntry {
-  id: number;
-  tmdbType: 'movie' | 'tv';
-  title: string;
-  year: number;
-  posterPath: string | null;
-  addedAt: number;
-}
-
-export interface LocalProfile {
-  version: 1;
-  id: string;
-  displayName: string;
-  avatarColor: string;
-  /** Optional — when unset, the header falls back to the display name's
-   * first letter (the original, simplest avatar). Picking one of
-   * AVATAR_EMOJIS is entirely optional polish, never required. */
-  avatarEmoji?: string;
-  createdAt: number;
-  lastVisitAt: number;
-  history: HistoryEntry[];
-  watchlist: WatchlistEntry[];
-  watched?: WatchedEntry[];
-  dismissedKeys?: string[];
-}
-
-const AVATAR_COLORS = [
-  '#a78bfa', '#22d3ee', '#f472b6', '#fbbf24', '#4ade80', '#f87171', '#60a5fa',
-  '#c084fc', '#2dd4bf', '#fb923c', '#a3e635',
-];
-// A small, deliberately film-themed set rather than generic smileys —
-// keeps the picker feeling like part of this app rather than a bolted-on
-// generic avatar system.
-export const AVATAR_EMOJIS = ['🎬', '🍿', '🎭', '👾', '🐉', '🚀', '🔮', '🕵️', '👻', '🦇', '🧙', '📼'];
-const NAME_ADJECTIVES = ['Curious', 'Late-night', 'Weekend', 'Rainy-day', 'Popcorn', 'Marathon', 'Couch'];
-const NAME_NOUNS = ['Viewer', 'Watcher', 'Cinephile', 'Binger', 'Critic'];
+export {
+  AVATAR_EMOJIS,
+  type HistoryEntry,
+  type ImportProvider,
+  type LocalProfile,
+  type WatchedEntry,
+  type WatchlistEntry,
+};
 
 function randomId(): string {
   try {

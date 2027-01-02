@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "首页",
+  "nav_search": "搜索",
+  "nav_quiz": "测验",
+  "nav_episodes": "剧集",
+  "nav_settings": "设置",
+  "landing_start_quiz": "开始测验",
+  "landing_repeat_quiz": "重复上次测验",
+  "quiz_skip": "跳过",
+  "quiz_use_last": "使用上次答案",
+  "quiz_more_options": "更多选项",
+  "quiz_fewer_options": "收起",
+  "results_refresh": "换一批",
+  "results_on_my_services": "我的订阅平台",
+  "results_family_safe": "合家欢",
+  "share_button": "分享",
+  "share_copied": "已复制链接",
+  "pwa_update_ready": "有可用更新 — 重新加载",
+  "locale_label": "显示语言",
+  "backfill_unrated_tv": "为保持家庭安全，已隐藏 {count} 部没有分级信息的剧集。"
+}

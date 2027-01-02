@@ -663,3 +663,76 @@ test('worker blocks percent-encoded %2emap, omdb-proxy caps streaming bodies at 
   assert.equal(r1.allowed, true);
   assert.equal(r2.allowed, false);
 });
+
+test('TMDB proxy allowlists with_type (0..6 only) and strips invalid with_type values', async () => {
+  const validUrl = new URL(`${ORIGIN}/api/tmdb/discover/tv?with_type=2`);
+  let captured = '';
+  const ok = await handleTmdbProxy(
+    new Request(validUrl.toString()),
+    validUrl,
+    { TMDB_TOKEN: 'tok' },
+    {
+      fetchImpl: async (input) => {
+        captured = String(input);
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(ok.status, 200);
+  assert.ok(captured.includes('with_type=2'), `Expected with_type=2 in ${captured}`);
+
+  const invalidUrl = new URL(`${ORIGIN}/api/tmdb/discover/tv?with_type=99`);
+  let capturedBad = '';
+  const okBad = await handleTmdbProxy(
+    new Request(invalidUrl.toString()),
+    invalidUrl,
+    { TMDB_TOKEN: 'tok' },
+    {
+      fetchImpl: async (input) => {
+        capturedBad = String(input);
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(okBad.status, 200);
+  assert.equal(capturedBad.includes('with_type'), false, `Invalid with_type should be stripped: ${capturedBad}`);
+});
+
+test('TMDB proxy allowlists /watch/providers/{movie|tv} and validated with_watch_monetization_types', async () => {
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/watch/providers/movie'), { ok: true, routePath: '/watch/providers/movie' });
+  assert.deepEqual(parseTmdbRoute('/api/tmdb/watch/providers/tv'), { ok: true, routePath: '/watch/providers/tv' });
+  assert.equal(parseTmdbRoute('/api/tmdb/watch/providers/person').ok, false);
+
+  const validUrl = new URL(`${ORIGIN}/api/tmdb/discover/movie?with_watch_providers=8|337&watch_region=US&with_watch_monetization_types=flatrate`);
+  let captured = '';
+  const ok = await handleTmdbProxy(
+    new Request(validUrl.toString()),
+    validUrl,
+    { TMDB_TOKEN: 'tok' },
+    {
+      fetchImpl: async (input) => {
+        captured = String(input);
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(ok.status, 200);
+  assert.ok(captured.includes('with_watch_monetization_types=flatrate'), captured);
+
+  const badUrl = new URL(`${ORIGIN}/api/tmdb/discover/movie?with_watch_monetization_types=flatrate|pirate`);
+  let capturedBad = '';
+  const okBad = await handleTmdbProxy(
+    new Request(badUrl.toString()),
+    badUrl,
+    { TMDB_TOKEN: 'tok' },
+    {
+      fetchImpl: async (input) => {
+        capturedBad = String(input);
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      },
+    },
+  );
+  assert.equal(okBad.status, 200);
+  assert.ok(capturedBad.includes('with_watch_monetization_types=flatrate'), capturedBad);
+  assert.equal(capturedBad.includes('pirate'), false, capturedBad);
+});

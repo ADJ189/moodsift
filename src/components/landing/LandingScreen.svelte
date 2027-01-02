@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { applyVibe, markVibeHandled, vibeAlreadyHandled, VIBES } from '../../lib/appearance';
+  import { loadLastQuiz } from '../../lib/quiz-storage';
   import { isTmdbConfigured } from '../../lib/tmdb';
   import { appState } from '../../state/app.svelte';
   import { profileState } from '../../state/profile.svelte';
@@ -13,6 +14,7 @@
   let lockedMinHeight = $state<string | undefined>(undefined);
   let useSampleFallback = $state(!isTmdbConfigured);
   let showVibeCard = $state(!vibeAlreadyHandled());
+  const lastQuiz = loadLastQuiz();
 
   const stats = $derived(profileState.stats);
   const p = $derived(profileState.profile);
@@ -98,6 +100,19 @@
         >
           {returning ? 'Get fresh picks' : 'Find my next watch'} →
         </button>
+        {#if lastQuiz}
+          <button
+            class="btn btn-ghost"
+            type="button"
+            data-repeat-last-quiz
+            onclick={() => {
+              appState.setQuizAnswers(lastQuiz);
+              appState.setScreen('rating');
+            }}
+          >
+            Repeat last quiz
+          </button>
+        {/if}
         <button
           class="btn btn-quiet"
           type="button"

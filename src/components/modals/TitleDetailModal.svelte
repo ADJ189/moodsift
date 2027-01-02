@@ -4,6 +4,7 @@
   import { ICON } from '../../lib/icons';
   import { keyOf } from '../../lib/media-key';
   import { dismissTitle } from '../../lib/profile';
+  import { buildTitleSharePayload, shareContent } from '../../lib/share';
   import { showToast } from '../../lib/toast';
   import { backdropUrl, getCredits, posterUrl, tmdbDetailsUrl } from '../../lib/tmdb';
   import type { Credits, RatingValue, ScoredItem } from '../../lib/types';
@@ -101,6 +102,13 @@
     showToast(`Hidden \u201c${item.title}\u201d \u2014 Taste v2/v3 will steer away from similar picks`);
     onDismiss?.();
     close();
+  }
+
+  async function onShare() {
+    const payload = buildTitleSharePayload(item, typeof window !== 'undefined' ? window.location.origin : undefined);
+    const outcome = await shareContent(payload);
+    if (outcome === 'copied') showToast(`Copied share link for \u201c${item.title}\u201d`);
+    else if (outcome === 'unavailable') showToast('Sharing is unavailable on this browser.');
   }
 </script>
 
@@ -237,6 +245,14 @@
           onclick={markNotForMe}
         >
           Not for me
+        </button>
+        <button
+          class="btn btn-ghost modal-share-btn"
+          type="button"
+          data-share-title
+          onclick={() => void onShare()}
+        >
+          Share
         </button>
       </div>
 

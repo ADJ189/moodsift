@@ -81,17 +81,26 @@ node scripts/taste-eval.mjs --mode=dataset --ratings=tests/fixtures/taste-rating
 | Engine | Pairwise Acc | H-NDCG@10 | H-P@10 | MAE (stars) | Diversity (ILD) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `v1-fixed` | 61.3% | 0.655 | 0.463 | 1.573 | 0.692 |
-| `v2-fixed` | 68.7% | 0.698 | 0.500 | 1.001 | 0.728 |
+| `v2-prev` *(pre-ABI v6, no kw/role)* | 68.7% | 0.698 | 0.500 | 1.001 | 0.728 |
+| `v2-abi6` *(keywords + director > actor)* | 72.0% | 0.749 | 0.517 | 1.028 | 0.713 |
+| `v2-abi6-meta` *(+decade/runtime/popularity)* | 72.3% | 0.745 | 0.513 | 1.072 | 0.714 |
 | `v3-pure` *(cosine only)* | 63.0% | 0.665 | 0.480 | 1.094 | 0.494 |
-| `v3-fixed-0.15-z` | 71.2% | 0.731 | 0.517 | 0.973 | 0.703 |
-| `v3-fixed-0.25-z` | 71.8% | 0.738 | 0.513 | 0.967 | 0.692 |
-| `v3-fixed-0.40-z` | 71.0% | 0.748 | 0.530 | 0.965 | 0.664 |
-| **`v3-adaptive-z`** | **73.6%** | **0.763** | **0.533** | **0.934** | **0.680** |
-| **`v3-adaptive-rank`** | **73.2%** | **0.759** | **0.530** | **0.901** | **0.687** |
+| `v3-fixed-0.15-z` | 73.2% | 0.765 | 0.517 | 0.912 | 0.689 |
+| `v3-fixed-0.25-z` | 72.9% | 0.773 | 0.520 | 0.916 | 0.678 |
+| `v3-fixed-0.40-z` | 71.4% | 0.765 | 0.520 | 0.931 | 0.653 |
+| **`v3-adaptive-z`** | **74.3%** | **0.785** | **0.523** | **0.898** | **0.671** |
+| **`v3-adaptive-rank`** | **73.3%** | **0.776** | **0.527** | **0.874** | **0.674** |
 
 - **Determinism:** `PASS` (identical inputs produce identical top-K keys and order).
+- **ABI v6 signal ablation takeaway `[SYNTHETIC]`:** Adding keyword overlap (`0.22`) + role-weighted people (`director 0.28 > actor 0.14`) lifted `v2` from `0.698 → 0.749` H-NDCG@10 (`+0.051`) and `68.7% → 72.0%` PairAcc. Adding `decadeNorm`/`runtimeNorm`/`popularityNorm` (`v2-abi6-meta`) slightly hurt H-NDCG@10 (`0.745`) and MAE (`1.072`), so those metadata weights remain `0` by default in `DEFAULT_V2_WEIGHTS` until real-dataset evidence says otherwise.
 - **Projected IndexedDB cache size / 1,000 titles (384-d `f32`):** ~1,500 KB.
-- **Synthetic promotion gate check (`v3-adaptive-z` vs `v2-fixed`, H-metrics only):** `ΔH-NDCG@10 = +0.065`, `ΔH-P@10 = +0.033`. **This cannot satisfy the real gate** — the pre-registered gate uses full-pool `F-` metrics, real ratings, a 500–1,000 title catalog, bootstrap CI, slice regressions, MAE, and required live checks.
+- **Synthetic promotion gate check (`v3-adaptive-z` vs `v2-abi6`, H-metrics only):** `ΔH-NDCG@10 = +0.036`, `ΔH-P@10 = +0.007`. **This cannot satisfy the real gate** — the pre-registered gate uses full-pool `F-` metrics, real ratings, a 500–1,000 title catalog, bootstrap CI, slice regressions, MAE, and required live checks.
+
+### 2b. Taste v1 Retention Decision (Wave 6 Gate)
+
+- **Decision (2027-01-02): KEEP `src/lib/engine.ts` (`v1-fixed`).**
+- **Reason:** No real-world dataset (`[REAL: MovieLens]` or personal Letterboxd/IMDb CSV with `>= 100` matched ratings and `500–1,000` catalog titles) has been executed in this repo yet. Synthetic personas alone cannot retire Taste v1.
+- **Re-entry trigger:** Download MovieLens `ml-latest-small` locally into `data-private/`, convert with `scripts/prepare-movielens-eval.mjs`, and run `scripts/taste-eval.mjs --mode=dataset --gate`. Only consider removing `src/lib/engine.ts` if `v2-abi6` strictly beats `v1-fixed` on real `F-NDCG@10` with non-negative `F-P@10` and a bootstrap 95% CI consistent with improvement.
 
 ---
 
@@ -188,6 +197,10 @@ node scripts/taste-eval.mjs --mode=personas
 # Frozen fixture catalog with real model vectors (synthetic ratings; gitignored outputs)
 node scripts/taste-embed.mjs --catalog=tests/fixtures/taste-catalog.json --out-dir=data-private/taste-vectors.fixture --templates=full,overview-only,genres-overview,no-title --cache-dir=data-private/model-cache
 node scripts/taste-eval.mjs --mode=dataset --ratings=tests/fixtures/taste-ratings.synthetic.json --catalog=tests/fixtures/taste-catalog.json --vectors-dir=data-private/taste-vectors.fixture --config=tests/fixtures/taste-eval-config.json --json=data-private/reports/fixture-synthetic.json
+
+# Local real-data run via MovieLens (`[REAL: MovieLens]`, gitignored under data-private/)
+node scripts/prepare-movielens-eval.mjs --ratings=data-private/ml-latest-small/ratings.csv --links=data-private/ml-latest-small/links.csv --movies=data-private/ml-latest-small/movies.csv --min-ratings=30 --max-users=20 --out-catalog=data-private/ml-catalog.json --out-ratings=data-private/ml-ratings.json
+node scripts/taste-eval.mjs --mode=dataset --ratings=data-private/ml-ratings.json --catalog=data-private/ml-catalog.json --config=tests/fixtures/taste-eval-config.json --json=data-private/reports/movielens-real.json
 
 # Local real-data run (keep all data and outputs gitignored under data-private/)
 node scripts/taste-embed.mjs --catalog=data-private/catalog.json --out=data-private/vectors.real.json --template=full --cache-dir=data-private/model-cache

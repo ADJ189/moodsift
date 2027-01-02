@@ -35,7 +35,7 @@ export function resolveTmdbAuth(env: TmdbProxyEnv): { token: string; apiKey: str
   return { token, apiKey };
 }
 
-const ALLOWED_ROUTE_PATTERNS: readonly RegExp[] = [
+export const ALLOWED_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/discover\/(?:movie|tv)$/,
   /^\/search\/(?:movie|tv|multi|person)$/,
   /^\/trending\/(?:movie|tv|all)\/(?:day|week)$/,
@@ -43,12 +43,13 @@ const ALLOWED_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/find\/tt\d{5,12}$/,
   /^\/(?:movie|tv)\/\d{1,12}$/,
   /^\/(?:movie|tv)\/\d{1,12}\/(?:credits|recommendations|similar|watch\/providers)$/,
+  /^\/watch\/providers\/(?:movie|tv)$/,
   /^\/tv\/\d{1,12}\/season\/\d{1,4}$/,
   /^\/person\/\d{1,12}$/,
   /^\/person\/\d{1,12}\/combined_credits$/,
 ];
 
-const ALLOWED_QUERY_PARAMS = new Set([
+export const ALLOWED_QUERY_PARAMS = new Set([
   'language',
   'page',
   'query',
@@ -61,7 +62,9 @@ const ALLOWED_QUERY_PARAMS = new Set([
   'with_cast',
   'with_original_language',
   'with_watch_providers',
+  'with_watch_monetization_types',
   'watch_region',
+  'with_type',
   'primary_release_date.gte',
   'primary_release_date.lte',
   'first_air_date.gte',
@@ -81,6 +84,8 @@ const ALLOWED_QUERY_PARAMS = new Set([
   'first_air_date_year',
   'append_to_response',
 ]);
+
+const ALLOWED_MONETIZATION_TYPES = new Set(['flatrate', 'free', 'ads', 'rent', 'buy']);
 
 const ALLOWED_APPEND_TO_RESPONSE = new Set(['keywords', 'credits', 'release_dates', 'content_ratings']);
 
@@ -141,6 +146,27 @@ export async function handleTmdbProxy(
     if (!ALLOWED_QUERY_PARAMS.has(key)) continue;
     if (key === 'include_adult') {
       upstreamUrl.searchParams.set('include_adult', 'false');
+      continue;
+    }
+    if (key === 'with_type') {
+      if (/^[0-6]$/.test(value.trim())) {
+        upstreamUrl.searchParams.set('with_type', value.trim());
+      }
+      continue;
+    }
+    if (key === 'with_watch_monetization_types') {
+      const sep = value.includes('|') ? '|' : ',';
+      const allowed = [
+        ...new Set(
+          value
+            .split(/[|,]/)
+            .map((part) => part.trim().toLowerCase())
+            .filter((part) => ALLOWED_MONETIZATION_TYPES.has(part)),
+        ),
+      ];
+      if (allowed.length > 0) {
+        upstreamUrl.searchParams.set('with_watch_monetization_types', allowed.join(sep));
+      }
       continue;
     }
     if (key === 'append_to_response') {

@@ -275,6 +275,9 @@ async function dispatch(request: Request, env: Env, ctx?: ExecutionContextLike):
   if (isHashedAsset && assetResponse.ok) {
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   }
+  if (url.pathname === '/sw.js') {
+    headers.set('Cache-Control', 'no-store');
+  }
   if (AI_WORKER_SCRIPT_RE.test(url.pathname)) {
     headers.set('Content-Security-Policy', CSP_AI_WORKER_POLICY);
   }

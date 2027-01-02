@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "ホーム",
+  "nav_search": "検索",
+  "nav_quiz": "クイズ",
+  "nav_episodes": "エピソード",
+  "nav_settings": "設定",
+  "landing_start_quiz": "クイズを始める",
+  "landing_repeat_quiz": "前回のクイズを繰り返す",
+  "quiz_skip": "スキップ",
+  "quiz_use_last": "前回の回答を使う",
+  "quiz_more_options": "その他の選択肢",
+  "quiz_fewer_options": "折りたたむ",
+  "results_refresh": "別のおすすめ",
+  "results_on_my_services": "契約中のサービス",
+  "results_family_safe": "ファミリー向け",
+  "share_button": "共有",
+  "share_copied": "リンクをコピーしました",
+  "pwa_update_ready": "更新があります — 再読み込み",
+  "locale_label": "表示言語",
+  "backfill_unrated_tv": "ファミリー設定のため、年齢区分のないテレビ番組 {count} 件を非表示にしました。"
+}

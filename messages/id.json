@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "Beranda",
+  "nav_search": "Cari",
+  "nav_quiz": "Kuis",
+  "nav_episodes": "Episode",
+  "nav_settings": "Pengaturan",
+  "landing_start_quiz": "Mulai kuis",
+  "landing_repeat_quiz": "Ulangi kuis terakhir",
+  "quiz_skip": "Lewati",
+  "quiz_use_last": "Pakai jawaban terakhir",
+  "quiz_more_options": "Opsi lainnya",
+  "quiz_fewer_options": "Tampilkan lebih sedikit",
+  "results_refresh": "Pilihan lain",
+  "results_on_my_services": "Di layanan saya",
+  "results_family_safe": "Ramah keluarga",
+  "share_button": "Bagikan",
+  "share_copied": "Tautan disalin",
+  "pwa_update_ready": "Pembaruan siap — muat ulang",
+  "locale_label": "Bahasa",
+  "backfill_unrated_tv": "{count} acara TV tanpa rating usia disembunyikan agar tetap aman untuk keluarga."
+}

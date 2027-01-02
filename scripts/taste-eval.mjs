@@ -413,7 +413,23 @@ export function runPersonas(opts = {}) {
       for (const r of tr) { const it = byKeyV1.get(r.key); if (it) eng.processResultRating(it, r.value); }
       return eng.getResults(catalog.map(toV1), {}).map((x) => ({ key: keyOf(x), matchPct: x.matchPct }));
     },
-    'v2-fixed': (p, tr) => rankCandidatesV2(catalog, { quiz: { ...p.quiz, era: 'any' }, ratings: tr, nowMs: NOW, sliceSize: catalog.length, explorationCount: 0 }).map((x) => ({ key: x.key, matchPct: x.matchPct })),
+    'v2-prev': (p, tr) => rankCandidatesV2(catalog, {
+      quiz: { ...p.quiz, era: 'any' },
+      ratings: tr,
+      nowMs: NOW,
+      sliceSize: catalog.length,
+      explorationCount: 0,
+      weights: { keywordWeight: 0, directorWeight: 0, actorWeight: 0, decadeWeight: 0, runtimeWeight: 0, popularityWeight: 0 },
+    }).map((x) => ({ key: x.key, matchPct: x.matchPct })),
+    'v2-abi6': (p, tr) => rankCandidatesV2(catalog, { quiz: { ...p.quiz, era: 'any' }, ratings: tr, nowMs: NOW, sliceSize: catalog.length, explorationCount: 0 }).map((x) => ({ key: x.key, matchPct: x.matchPct })),
+    'v2-abi6-meta': (p, tr) => rankCandidatesV2(catalog, {
+      quiz: { ...p.quiz, era: 'any' },
+      ratings: tr,
+      nowMs: NOW,
+      sliceSize: catalog.length,
+      explorationCount: 0,
+      weights: { keywordWeight: 0.22, directorWeight: 0.28, actorWeight: 0.14, decadeWeight: 0.04, runtimeWeight: 0.02, popularityWeight: 0.03 },
+    }).map((x) => ({ key: x.key, matchPct: x.matchPct })),
     'v3-pure': (_p, tr) => rankV3Pure(catalog, vectorsByKey, tr),
     'v3-fixed-0.15-z': (p, tr) => runPsychV3(catalog, vectorsByKey, tr, p.quiz, { adaptive: false, weight: 0.15, norm: 'zscore' }),
     'v3-fixed-0.25-z': (p, tr) => runPsychV3(catalog, vectorsByKey, tr, p.quiz, { adaptive: false, weight: 0.25, norm: 'zscore' }),
@@ -469,12 +485,12 @@ export function runPersonas(opts = {}) {
   console.log(`\n[SYNTHETIC] Determinism: ${deterministic ? 'PASS' : 'FAIL'} | Projected cache / 1,000 titles (${DIMS}-d f32): ~${cacheKb1k} KB`);
   if (!deterministic) process.exit(1);
 
-  const v2Ndcg = stats['v2-fixed'].ndcg / stats['v2-fixed'].n;
+  const v2Ndcg = stats['v2-abi6'].ndcg / stats['v2-abi6'].n;
   const v3Ndcg = stats['v3-adaptive-z'].ndcg / stats['v3-adaptive-z'].n;
-  const v2P10 = stats['v2-fixed'].p10 / stats['v2-fixed'].n;
+  const v2P10 = stats['v2-abi6'].p10 / stats['v2-abi6'].n;
   const v3P10 = stats['v3-adaptive-z'].p10 / stats['v3-adaptive-z'].n;
   const delta = v3Ndcg - v2Ndcg;
-  console.log(`[SYNTHETIC] Promotion gate check (v3-adaptive-z vs v2-fixed): ΔH-NDCG@10=${delta >= 0 ? '+' : ''}${delta.toFixed(3)}, ΔH-P@10=${(v3P10 - v2P10).toFixed(3)} (synthetic fixture cannot satisfy real gate)`);
+  console.log(`[SYNTHETIC] Promotion gate check (v3-adaptive-z vs v2-abi6): ΔH-NDCG@10=${delta >= 0 ? '+' : ''}${delta.toFixed(3)}, ΔH-P@10=${(v3P10 - v2P10).toFixed(3)} (synthetic fixture cannot satisfy real gate)`);
 
   if (opts.jsonPath) {
     const report = {

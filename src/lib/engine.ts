@@ -10,6 +10,7 @@
 //   3. Weighting rating-derived taste signal higher than one-off quiz picks,
 //      since it's a stronger preference signal.
 
+import { yearMatchesEra } from './content-filters.ts';
 import { keyOf, mediaKey } from './media-key.ts';
 import type {
   CatalogItem,
@@ -27,11 +28,23 @@ const VIBES = new Set<string>(['dark', 'light', 'intellectual', 'feelgood', 'epi
 
 const COMPANY_TILT: Record<Company, { genre: Record<string, number>; vibe: Record<string, number> }> = {
   solo: { genre: {}, vibe: {} },
-  date: { genre: { drama: 0.35, comedy: 0.35, horror: -0.4 }, vibe: { feelgood: 0.35, light: 0.2 } },
-  friends: { genre: { comedy: 0.4, horror: 0.25, adventure: 0.3 }, vibe: { light: 0.2 } },
+  date: { genre: { drama: 0.35, comedy: 0.35, romance: 0.5, horror: -0.4 }, vibe: { feelgood: 0.35, light: 0.2 } },
+  friends: { genre: { comedy: 0.4, horror: 0.25, adventure: 0.3, superhero: 0.25 }, vibe: { light: 0.2 } },
   family: {
     genre: { cartoon: 0.6, adventure: 0.5, comedy: 0.3, horror: -1.4, thriller: -0.9 },
     vibe: { feelgood: 0.5, light: 0.4, dark: -1.2 },
+  },
+  young_kids: {
+    genre: { cartoon: 0.9, adventure: 0.4, comedy: 0.4, horror: -2.0, thriller: -1.5, crime: -1.5 },
+    vibe: { feelgood: 0.7, light: 0.6, dark: -1.6 },
+  },
+  teens: {
+    genre: { adventure: 0.45, scifi: 0.4, fantasy: 0.4, superhero: 0.5, comedy: 0.35, horror: -0.5 },
+    vibe: { epic: 0.4, feelgood: 0.3, light: 0.2 },
+  },
+  parents: {
+    genre: { drama: 0.4, comedy: 0.35, true_story: 0.35, crime: 0.25, thriller: 0.2 },
+    vibe: { intellectual: 0.35, feelgood: 0.25 },
   },
 };
 
@@ -44,7 +57,7 @@ export class RecommendationEngine {
 
   processQuiz(answers: QuizAnswers): void {
     this.answers = answers;
-    if (answers.mood) this.genre[answers.mood] = (this.genre[answers.mood] ?? 0) + 1.0;
+    if (answers.mood && answers.mood !== 'surprise') this.genre[answers.mood] = (this.genre[answers.mood] ?? 0) + 1.0;
     if (answers.vibe) this.vibe[answers.vibe] = (this.vibe[answers.vibe] ?? 0) + 1.0;
     // "Who's watching" shifts the weights rather than hard-filtering: a
     // family night leans toward adventure/animation/warm titles and away
@@ -116,6 +129,7 @@ export class RecommendationEngine {
     const { language } = this.answers;
     if (language === 'english') s += item.language === 'en' ? 8 : -14;
     else if (language === 'subtitles') s += item.language !== 'en' ? 4 : 0;
+    else if (language && language !== 'any_lang') s += item.language === language ? 10 : -8;
 
     // Quality is a tiebreaker only — capped so it can never override a
     // genuine genre/vibe mismatch the way the old ±12.5 bonus did.
@@ -146,7 +160,7 @@ export class RecommendationEngine {
 
   private getReasonsFor(item: CatalogItem, signalsBySeedKey: Record<string, string[]>): string[] {
     const out: string[] = [];
-    if (this.answers.mood && item.genres.includes(this.answers.mood)) {
+    if (this.answers.mood && this.answers.mood !== 'surprise' && item.genres.includes(this.answers.mood)) {
       out.push(`Matches your ${this.answers.mood} pick`);
     }
     if (this.answers.vibe && item.vibe.includes(this.answers.vibe)) {
@@ -202,7 +216,7 @@ export class RecommendationEngine {
       const k = keyOf(c);
       if (seen.has(k)) return false;
       seen.add(k);
-      if (era && era !== 'any' && c.era !== era) return false;
+      if (era && era !== 'any' && !yearMatchesEra(c.year, c.era, era)) return false;
       return true;
     });
 

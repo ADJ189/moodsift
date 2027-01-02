@@ -38,7 +38,7 @@
 
   const mood = $derived(appState.state.quizAnswers.mood);
   const subtitle = $derived(
-    mood
+    mood && mood !== 'surprise'
       ? `Mostly ${mood} picks, tuned to what you just told us — rate at least ${MIN_RATINGS_TO_CONTINUE}.`
       : `Rate at least ${MIN_RATINGS_TO_CONTINUE} — this is what actually tunes the engine.`
   );
@@ -52,7 +52,7 @@
   const canContinue = $derived(pendingImports === 0 && ratedCount >= MIN_RATINGS_TO_CONTINUE);
 
   onMount(async () => {
-    const pool = await buildRatingPool(mood);
+    const pool = await buildRatingPool(mood === 'surprise' ? undefined : mood);
     if (cancelled) return;
     seeds = pool.seeds;
     appState.setRatingPool(pool.seeds, pool.signals);

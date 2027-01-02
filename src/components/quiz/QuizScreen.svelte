@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { QUIZ_QUESTIONS } from '../../data/quiz-questions';
   import { prefersReducedMotion } from '../../lib/a11y';
+  import { loadLastQuiz, saveLastQuiz } from '../../lib/quiz-storage';
   import type { QuizAnswers } from '../../lib/types';
   import { appState } from '../../state/app.svelte';
 
@@ -22,6 +23,8 @@
   let exiting = $state<'forward' | 'back' | null>(null);
   let confirmedValue = $state<string | null>(null);
   let answers = $state<QuizAnswers>({ ...appState.state.quizAnswers });
+  let expandedSteps = $state<Record<string, boolean>>({});
+  const lastQuiz = loadLastQuiz();
 
   let timer: number | null = null;
   let advanceTimer: number | null = null;
@@ -31,6 +34,12 @@
   const stageLabel = $derived(STAGE_LABELS[Math.min(step, STAGE_LABELS.length - 1)] ?? '');
   const rawOptions = $derived(
     question.filterOptions ? question.filterOptions(answers, question.options) : question.options
+  );
+  const isExpanded = $derived(Boolean(expandedSteps[question.id]));
+  const visibleLimit = $derived(question.initialVisible ?? rawOptions.length);
+  const hasMoreOptions = $derived(rawOptions.length > visibleLimit);
+  const displayedOptions = $derived(
+    hasMoreOptions && !isExpanded ? rawOptions.slice(0, visibleLimit) : rawOptions
   );
   const selectedValue = $derived((answers as Record<string, string | undefined>)[question.id]);
 
@@ -60,6 +69,7 @@
       () => {
         advanceTimer = null;
         if (last) {
+          saveLastQuiz(answers);
           appState.setQuizAnswers(answers);
           appState.setScreen('rating');
         } else {
@@ -77,6 +87,32 @@
     }
     confirmedValue = null;
     if (step > 0) transition(step - 1, 'back');
+  }
+
+  function skipQuestion() {
+    if (exiting !== null) return;
+    if (advanceTimer !== null) {
+      window.clearTimeout(advanceTimer);
+      advanceTimer = null;
+    }
+    confirmedValue = null;
+    const nextAnswers: QuizAnswers = { ...answers };
+    delete nextAnswers[question.id];
+    answers = nextAnswers;
+    if (step >= total - 1) {
+      saveLastQuiz(answers);
+      appState.setQuizAnswers(answers);
+      appState.setScreen('rating');
+    } else {
+      transition(step + 1, 'forward');
+    }
+  }
+
+  function applyLastQuiz() {
+    if (!lastQuiz) return;
+    answers = { ...lastQuiz };
+    appState.setQuizAnswers(answers);
+    appState.setScreen('rating');
   }
 
   onDestroy(() => {
@@ -109,8 +145,18 @@
       >
         <h2 class="quiz-question" tabindex="-1">{question.question}</h2>
         <p class="quiz-subtitle">{question.subtitle}</p>
+        {#if step === 0 && lastQuiz}
+          <button
+            class="chip chip-btn quiz-last-chip"
+            type="button"
+            data-use-last-quiz
+            onclick={applyLastQuiz}
+          >
+            Use last answers
+          </button>
+        {/if}
         <div class="quiz-options">
-          {#each rawOptions as opt, i (opt.value)}
+          {#each displayedOptions as opt, i (opt.value)}
             <button
               class={["quiz-option", (opt.value === selectedValue) && "selected", (opt.value === confirmedValue) && "confirm"]}
               type="button"
@@ -123,15 +169,37 @@
             </button>
           {/each}
         </div>
+        {#if hasMoreOptions}
+          <button
+            class="btn btn-ghost quiz-more-toggle"
+            type="button"
+            aria-expanded={isExpanded ? 'true' : 'false'}
+            onclick={() => {
+              expandedSteps = { ...expandedSteps, [question.id]: !isExpanded };
+            }}
+          >
+            {isExpanded ? 'Show fewer' : `More options (${rawOptions.length - visibleLimit})`}
+          </button>
+        {/if}
       </div>
     {/key}
 
-    {#if step > 0}
-      <button class="btn btn-ghost quiz-back" type="button" onclick={goBack}>
-        ← Back
+    <div class="quiz-footer-actions">
+      {#if step > 0}
+        <button class="btn btn-ghost quiz-back" type="button" onclick={goBack}>
+          ← Back
+        </button>
+      {:else}
+        <span></span>
+      {/if}
+      <button
+        class="btn btn-ghost quiz-skip"
+        type="button"
+        data-quiz-skip
+        onclick={skipQuestion}
+      >
+        Skip →
       </button>
-    {:else}
-      <span></span>
-    {/if}
+    </div>
   </div>
 </div>

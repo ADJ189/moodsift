@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "होम",
+  "nav_search": "खोजें",
+  "nav_quiz": "क्विज़",
+  "nav_episodes": "एपिसोड",
+  "nav_settings": "सेटिंग्स",
+  "landing_start_quiz": "क्विज़ शुरू करें",
+  "landing_repeat_quiz": "पिछला क्विज़ दोहराएं",
+  "quiz_skip": "छोड़ें",
+  "quiz_use_last": "पिछले उत्तर उपयोग करें",
+  "quiz_more_options": "और विकल्प",
+  "quiz_fewer_options": "कम दिखाएं",
+  "results_refresh": "अलग सुझाव",
+  "results_on_my_services": "मेरी सेवाओं पर",
+  "results_family_safe": "परिवार के अनुकूल",
+  "share_button": "साझा करें",
+  "share_copied": "लिंक कॉपी हो गया",
+  "pwa_update_ready": "अपडेट तैयार — रीलोड करें",
+  "locale_label": "भाषा",
+  "backfill_unrated_tv": "परिवार-सुरक्षित रखने के लिए आयु रेटिंग के बिना {count} टीवी शीर्षक छिपाए गए।"
+}

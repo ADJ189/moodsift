@@ -25,8 +25,13 @@ export function getEmbeddingCacheGeneration(): number {
   return cacheGeneration;
 }
 
-/** Deterministic fingerprint of the effective embedding text and selected template. */
-export function fingerprintEmbeddingText(text: string, template: EmbeddingTextTemplate = 'full'): string {
+/** Deterministic fingerprint of the effective embedding text, template, and text language.
+ * Including `textLang` ensures English and localized vectors can never collide in IndexedDB. */
+export function fingerprintEmbeddingText(
+  text: string,
+  template: EmbeddingTextTemplate = 'full',
+  textLang = 'en-US'
+): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
   for (let i = 0; i < text.length; i++) {
@@ -34,7 +39,7 @@ export function fingerprintEmbeddingText(text: string, template: EmbeddingTextTe
     h1 = Math.imul(h1 ^ code, 0x01000193);
     h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b);
   }
-  return `${template}:${text.length}:${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  return `${textLang}:${template}:${text.length}:${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 interface MetaRecord {

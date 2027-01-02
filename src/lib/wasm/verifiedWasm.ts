@@ -58,9 +58,31 @@ export interface SharedCoreExports {
   moodsift_mmr_select(
     nItems: number, dims: number, scoresPtr: number, matrixPtr: number, lambda: number, selectK: number, outIdxPtr: number
   ): number;
+  moodsift_score_v2_batch(
+    nItems: number,
+    dims: number,
+    matrixPtr: number,
+    sessionPtr: number,
+    profilePtr: number,
+    qualityPtr: number,
+    keywordSimPtr: number,
+    directorHitPtr: number,
+    actorHitPtr: number,
+    decadeNormPtr: number,
+    runtimeNormPtr: number,
+    popularityNormPtr: number,
+    bonusPtr: number,
+    weightsPtr: number,
+    outPtr: number
+  ): void;
+  moodsift_holdout_metrics(
+    n: number, predScoresPtr: number, truthStarsPtr: number, k: number, outPtr: number
+  ): void;
 }
 
-export async function loadMoodsiftCoreAbi5<T extends { moodsift_abi_version(): number }>(
+export const MOODSIFT_WASM_ABI_VERSION = 6;
+
+export async function loadMoodsiftCoreAbi6<T extends { moodsift_abi_version(): number }>(
   url: TrustedWasmUrl,
   requiredFns: readonly (keyof T & string)[],
   requireMemory = false
@@ -69,7 +91,10 @@ export async function loadMoodsiftCoreAbi5<T extends { moodsift_abi_version(): n
   if (!inst) return null;
   const ex = inst.instance.exports as Record<string, unknown>;
   if (requireMemory && !(ex.memory instanceof WebAssembly.Memory)) return null;
-  if (typeof ex.moodsift_abi_version !== 'function' || (ex.moodsift_abi_version as () => number)() !== 5) {
+  if (
+    typeof ex.moodsift_abi_version !== 'function' ||
+    (ex.moodsift_abi_version as () => number)() !== MOODSIFT_WASM_ABI_VERSION
+  ) {
     return null;
   }
   for (const name of requiredFns) {
@@ -83,8 +108,8 @@ export interface CachedWasmLoader<T> {
   getLoaded(): T | null;
 }
 
-/** Cached, retry-on-failure ABI v5 loader (clears failed promises so transient errors can retry, L-06). */
-export function createMoodsiftCoreAbi5Loader<T extends { moodsift_abi_version(): number }>(
+/** Cached, retry-on-failure ABI v6 loader (clears failed promises so transient errors can retry, L-06). */
+export function createMoodsiftCoreAbi6Loader<T extends { moodsift_abi_version(): number }>(
   url: TrustedWasmUrl,
   requiredFns: readonly (keyof T & string)[],
   requireMemory = false
@@ -97,7 +122,7 @@ export function createMoodsiftCoreAbi5Loader<T extends { moodsift_abi_version():
     async load(): Promise<T | null> {
       if (loaded) return loaded;
       if (!promise) {
-        promise = loadMoodsiftCoreAbi5<T>(url, requiredFns, requireMemory)
+        promise = loadMoodsiftCoreAbi6<T>(url, requiredFns, requireMemory)
           .then((ex) => {
             if (ex) loaded = ex;
             return ex;

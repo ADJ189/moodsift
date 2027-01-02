@@ -28,17 +28,21 @@ import './styles/settings/controls.css';
 import './styles/settings/cards.css';
 import './styles/effects.css';
 import './styles/cards.css';
-import './styles/episodes.css';
+import './styles/episodes/heatmap.css';
+import './styles/episodes/shell.css';
 import './styles/touch.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { initAppearance } from './lib/appearance';
 import { initPointerFx } from './lib/fx';
+import { applyLocaleToDocument, getLocale } from './lib/i18n/locale';
+import { registerPwaServiceWorker } from './lib/pwa';
 import { appearanceState } from './state/appearance.svelte';
 import { uiState } from './state/ui.svelte';
 
 initAppearance();
+applyLocaleToDocument(getLocale());
 appearanceState.sync();
 uiState.initShortcuts();
 initPointerFx();
@@ -56,6 +60,7 @@ try {
 // Initialize anonymous crash-only Sentry (no-op if VITE_SENTRY_DSN is unset,
 // on localhost preview, or if opted out via Settings).
 initSentry();
+registerPwaServiceWorker();
 
 dismissBootLoader();
 

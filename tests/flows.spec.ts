@@ -126,6 +126,29 @@ test.describe('core flow', () => {
   test('"Who’s watching" changes what is recommended', async ({ page, mock }) => {
     void mock;
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // Supply certifications for enrichment requests so fail-closed family-safe
+    // filtering genuinely keeps PG/TV-PG titles and drops R/TV-MA ones.
+    await page.route(/\/api\/tmdb\/(movie|tv)\/\d+/, async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.searchParams.has('append_to_response')) return route.fallback();
+      const match = /\/(movie|tv)\/(\d+)$/.exec(url.pathname);
+      const id = match ? Number(match[2]) : 0;
+      const isTv = match?.[1] === 'tv';
+      const cert = id % 2 === 0 ? (isTv ? 'TV-PG' : 'PG') : (isTv ? 'TV-MA' : 'R');
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id,
+          genres: [],
+          credits: { cast: [], crew: [] },
+          keywords: { keywords: [], results: [] },
+          ...(isTv
+            ? { content_ratings: { results: [{ iso_3166_1: 'US', rating: cert }] } }
+            : { release_dates: { results: [{ iso_3166_1: 'US', release_dates: [{ certification: cert, type: 3 }] }] } }),
+        }),
+      });
+    });
     const titlesFor = async (optionIndex: number) => {
       await page.goto('/');
       await page.evaluate(() => localStorage.clear());

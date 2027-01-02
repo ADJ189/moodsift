@@ -1,0 +1,22 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "nav_home": "முகப்பு",
+  "nav_search": "தேடு",
+  "nav_quiz": "வினாடி வினா",
+  "nav_episodes": "பகுதிகள்",
+  "nav_settings": "அமைப்புகள்",
+  "landing_start_quiz": "வினாடி வினாவைத் தொடங்கு",
+  "landing_repeat_quiz": "கடந்த வினாடி வினா",
+  "quiz_skip": "தவிர்",
+  "quiz_use_last": "கடந்த பதில்கள்",
+  "quiz_more_options": "மேலும் விருப்பங்கள்",
+  "quiz_fewer_options": "குறைவாகக் காட்டு",
+  "results_refresh": "வேறு பரிந்துரைகள்",
+  "results_on_my_services": "எனது சேவைகளில்",
+  "results_family_safe": "குடும்பத்திற்கு ஏற்றது",
+  "share_button": "பகிர்",
+  "share_copied": "இணைப்பு நகலெடுக்கப்பட்டது",
+  "pwa_update_ready": "புதுப்பிப்பு தயார் — மீண்டும் ஏற்று",
+  "locale_label": "மொழி",
+  "backfill_unrated_tv": "குடும்பப் பாதுகாப்புக்காக வயது மதிப்பீடு இல்லாத {count} தொலைக்காட்சி நிகழ்ச்சிகள் மறைக்கப்பட்டன."
+}

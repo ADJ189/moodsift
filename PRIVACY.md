@@ -25,8 +25,12 @@ not a server account, just a private identity scoped to one browser:
 - Your rating history (0.5–5 half-star precision) from calibration, Results, **Search**, the **Log watched & rated titles** modal, and CSV imports (Letterboxd or IMDb), with `ratedAt` timestamps for 180-day recency decay, plus optional bounded semantic metadata (`overview`, `keywords`, `genreIds`, `peopleIds`, `voteCount`) saved on logged/rated entries for on-device Taste v2/v3 scoring
 - Your optional `watched[]` list (exposure without requiring a rating), watchlist, and `"Not for me"` dismissals (`dismissedKeys`)
 - Your streaming-region preference (`cinematch-region`, via `storage.ts`)
+- Your display-language preference (`cinematch-locale:v1`, via `storage.ts`, RTL direction for Arabic; embeddings remain English-locked)
 - Your appearance preferences (`cinematch-appearance:v1`), workspace preferences (`cinematch-workspace:v1`), saved looks (`cinematch-looks:v1`), and one-time landing vibe selector state (`cinematch-vibe:v1`)
 - Your recent Search queries (`cinematch-recent-searches:v1`, up to 6 entries, via `storage.ts`)
+- Your last completed quiz answers (`cinematch-last-quiz:v1`, via `storage.ts`) so you can repeat or tweak your last run
+- Your selected streaming services per region (`cinematch-streaming-services:v1`, via `storage.ts`)
+- App-shell static assets cached offline by the scoped Service Worker (`moodsift-shell-v1.15.0`, Cache Storage; never caches `/api/*`, `/models/*`, or `/wasm/*`)
 - Your on-device AI mode (`cinematch-local-ai:v1`), crash-diagnostics opt-out (`cinematch-telemetry:v1`), and one-time telemetry notice dismissal (`cinematch-telemetry-notice:v1`)
 - Your episode-ratings heatmap colour theme (`cinematch-heatmap-theme:v1`) and season trend graph style (`cinematch-episode-graph:v1`)
 - A one-time chunk-reload guard flag (`cinematch.chunk-reload`, via `storage.ts`)

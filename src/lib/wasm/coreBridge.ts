@@ -14,7 +14,7 @@ import {
 } from '../taste/embeddings.ts';
 import { bayesianQuality } from '../taste/features.ts';
 import { calibrateMatchV2 } from '../taste/reference-v2.ts';
-import { createMoodsiftCoreAbi5Loader, type SharedCoreExports } from './verifiedWasm.ts';
+import { createMoodsiftCoreAbi6Loader, type SharedCoreExports } from './verifiedWasm.ts';
 
 interface CoreExports extends SharedCoreExports {
   moodsift_calibrate_match(rawScore: number): number;
@@ -51,7 +51,7 @@ const REQUIRED_CORE_FNS = [
   'moodsift_cosine_batch',
 ] as const satisfies readonly (keyof CoreExports & string)[];
 
-const coreLoader = createMoodsiftCoreAbi5Loader<CoreExports>(
+const coreLoader = createMoodsiftCoreAbi6Loader<CoreExports>(
   '/wasm/moodsift_core.wasm',
   REQUIRED_CORE_FNS
 );
@@ -282,5 +282,140 @@ export async function mmrSelectWasm(
     2500,
     (data) => (data.indices instanceof Uint32Array ? data.indices : undefined),
     () => mmrSelectTs(nItems, dims, scores, matrix, lambda, selectK)
+  );
+}
+
+const finiteOrZero = (v: number): number => (Number.isFinite(v) ? v : 0);
+
+export interface ScoreV2BatchPayload {
+  nItems: number;
+  dims: number;
+  matrix: Float64Array;
+  session: Float64Array;
+  profile: Float64Array;
+  quality: Float64Array;
+  keywordSim: Float64Array;
+  directorHit: Float64Array;
+  actorHit: Float64Array;
+  decadeNorm: Float64Array;
+  runtimeNorm: Float64Array;
+  popularityNorm: Float64Array;
+  bonus: Float64Array;
+  /** Layout: [profileConf, wKeyword, wDirector, wActor, wDecade, wRuntime, wPopularity]. */
+  weights: Float64Array;
+}
+
+/** Pure-TS fallback matching `crates/moodsift-core/src/v2.rs#score_v2_batch`. */
+export function scoreV2BatchTs(p: ScoreV2BatchPayload): Float64Array {
+  const { nItems, dims, matrix, session, profile, quality, keywordSim, directorHit, actorHit, decadeNorm, runtimeNorm, popularityNorm, bonus, weights } = p;
+  const out = new Float64Array(Math.max(0, nItems));
+  if (nItems <= 0 || dims <= 0) return out;
+  const profileConf = Math.max(0, Math.min(1, finiteOrZero(weights[0] ?? 0)));
+  const wKeyword = finiteOrZero(weights[1] ?? 0);
+  const wDirector = finiteOrZero(weights[2] ?? 0);
+  const wActor = finiteOrZero(weights[3] ?? 0);
+  const wDecade = finiteOrZero(weights[4] ?? 0);
+  const wRuntime = finiteOrZero(weights[5] ?? 0);
+  const wPopularity = finiteOrZero(weights[6] ?? 0);
+
+  let sNormSq = 0;
+  let pNormSq = 0;
+  for (let d = 0; d < dims; d++) {
+    const sv = finiteOrZero(session[d] ?? 0);
+    const pv = finiteOrZero(profile[d] ?? 0);
+    sNormSq += sv * sv;
+    pNormSq += pv * pv;
+  }
+  const sNorm = Math.sqrt(sNormSq);
+  const pNorm = Math.sqrt(pNormSq);
+  const useSession = sNorm > 1e-6;
+  const useProfile = pNorm > 1e-6 && profileConf > 0;
+
+  for (let i = 0; i < nItems; i++) {
+    const base = i * dims;
+    let rNormSq = 0;
+    let dotS = 0;
+    let dotP = 0;
+    for (let d = 0; d < dims; d++) {
+      const rv = finiteOrZero(matrix[base + d] ?? 0);
+      rNormSq += rv * rv;
+      dotS += rv * finiteOrZero(session[d] ?? 0);
+      dotP += rv * finiteOrZero(profile[d] ?? 0);
+    }
+    const rNorm = Math.sqrt(rNormSq);
+    const sScore = useSession && rNorm > 0 ? dotS / (rNorm * sNorm) : 0;
+    const pScore = useProfile && rNorm > 0 ? (dotP / (rNorm * pNorm)) * profileConf : 0;
+    const q = (finiteOrZero(quality[i] ?? 0) - 0.5) * 0.7;
+    const kw = finiteOrZero(keywordSim[i] ?? 0) * wKeyword;
+    const role = finiteOrZero(directorHit[i] ?? 0) * wDirector + finiteOrZero(actorHit[i] ?? 0) * wActor;
+    const meta =
+      finiteOrZero(decadeNorm[i] ?? 0) * wDecade +
+      finiteOrZero(runtimeNorm[i] ?? 0) * wRuntime +
+      finiteOrZero(popularityNorm[i] ?? 0) * wPopularity;
+    out[i] = sScore * 0.55 + pScore * 0.35 + q + kw + role + meta + finiteOrZero(bonus[i] ?? 0);
+  }
+  return out;
+}
+
+/** Pure-TS fallback matching `crates/moodsift-core/src/v2.rs#holdout_metrics`. */
+export function holdoutMetricsTs(predScores: Float64Array, truthStars: Float64Array, k: number): Float64Array {
+  const n = Math.min(predScores.length, truthStars.length);
+  const safeK = Math.max(1, Math.min(50, Math.trunc(k)));
+  if (n === 0) return new Float64Array([0, 0, 0]);
+  const order = Array.from({ length: n }, (_, i) => i);
+  order.sort((a, b) => {
+    const sa = finiteOrZero(predScores[a] ?? 0);
+    const sb = finiteOrZero(predScores[b] ?? 0);
+    return Math.abs(sb - sa) > 1e-12 ? sb - sa : a - b;
+  });
+  const topN = Math.min(safeK, n);
+  let relevant = 0;
+  let dcg = 0;
+  for (let rank = 0; rank < topN; rank++) {
+    const actual = finiteOrZero(truthStars[order[rank]!] ?? 0);
+    if (actual >= 3.5) relevant += 1;
+    const rel = Math.max(0, actual - 2.5);
+    dcg += (Math.pow(2, rel) - 1) / Math.log2(rank + 2);
+  }
+  const idealRels = Array.from({ length: n }, (_, i) => Math.max(0, finiteOrZero(truthStars[i] ?? 0) - 2.5))
+    .sort((a, b) => b - a)
+    .slice(0, topN);
+  let idcg = 0;
+  for (let rank = 0; rank < idealRels.length; rank++) {
+    idcg += (Math.pow(2, idealRels[rank]!) - 1) / Math.log2(rank + 2);
+  }
+  let absErrSum = 0;
+  for (const idx of order) {
+    const actual = finiteOrZero(truthStars[idx] ?? 0);
+    const predicted = 1 + (calibrateMatchV2(predScores[idx] ?? 0) / 100) * 4;
+    absErrSum += Math.abs(predicted - actual);
+  }
+  return new Float64Array([relevant / safeK, idcg > 0 ? dcg / idcg : 0, absErrSum / n]);
+}
+
+/** ABI v6 Taste v2 batch scoring via WASM Worker with exact TS fallback. */
+export async function scoreV2BatchWasm(payload: ScoreV2BatchPayload): Promise<Float64Array> {
+  if (payload.nItems <= 0 || payload.dims <= 0) return new Float64Array(0);
+  return callWasmWorker(
+    { kind: 'score-v2-batch', ...payload },
+    2500,
+    (data) => (data.scores instanceof Float64Array && data.scores.length === payload.nItems ? data.scores : undefined),
+    () => scoreV2BatchTs(payload)
+  );
+}
+
+/** ABI v6 holdout metrics `(precision@k, ndcg@k, mae)` via WASM Worker with exact TS fallback. */
+export async function holdoutMetricsWasm(
+  predScores: Float64Array,
+  truthStars: Float64Array,
+  k: number
+): Promise<Float64Array> {
+  const n = Math.min(predScores.length, truthStars.length);
+  if (n <= 0) return new Float64Array([0, 0, 0]);
+  return callWasmWorker(
+    { kind: 'holdout-metrics', predScores, truthStars, k },
+    2000,
+    (data) => (data.metrics instanceof Float64Array && data.metrics.length === 3 ? data.metrics : undefined),
+    () => holdoutMetricsTs(predScores, truthStars, k)
   );
 }

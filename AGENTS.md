@@ -39,14 +39,14 @@ bun run dev                          # Vite dev server on :5173 (mounts worker/d
 bun run typecheck                    # tsc --noEmit --runExternalCode && svelte-check (TS 7.1 + .svelte)
 bun run lint                         # oxlint (Rust, 96 rules; 0 warnings, 0 errors expected)
 bun run build                        # npm run typecheck && vite build → dist/
-bun test tests/unit                  # fast local unit suite (30 files / 189 tests with scripts/bun-preload.ts)
+bun test tests/unit                  # fast local unit suite (31+ files / 214+ tests with scripts/bun-preload.ts)
 npm run taste:eval                   # synthetic 6-persona × 5-seed Taste v1/v2/v3 benchmark (docs/Taste-Engine-Benchmark.md)
 npm run test:logic                   # 8 pure-Node Playwright specs (no browser launched)
-npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v5 single canonical binary + checksums)
+npm run build:wasm                   # pure-Cargo build of crates/moodsift-core (ABI v6 single canonical binary + checksums)
 npm run test:rust                    # cargo test + clippy --target wasm32-unknown-unknown -- -D warnings
 
 # Canonical Node 26 / CI commands
-npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (189 tests)
+npm run test:unit                    # Node 26 native strip-only `node --test tests/unit/*.test.ts` (214+ tests)
 npm run build:e2e                    # dist-e2e/ (set VITE_TMDB_KEY=test-fixture-key)
 npm run build:e2e:nokey              # dist-e2e-nokey/ via scripts/build-e2e-nokey.mjs
 npm run worker:dev                   # run the real Cloudflare Worker locally against dist/
@@ -81,7 +81,7 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 1. `bun run typecheck` — 0 errors (checks `src/`, `worker/`, `tests/`, `vite.config.ts`, `playwright.config.ts`).
 2. `bun run lint` — **0 warnings, 0 errors**.
 3. `bun run build` — succeeds cleanly (`dist/`).
-4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **189/189** across 30 files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
+4. `bun test tests/unit` and `npm run test:unit` — identical pass counts (currently **214/214** across 31+ files). Keep explicit `.ts` extensions on relative runtime imports in pure modules and avoid non-erasable TypeScript syntax so Node 26's native strip-only runner works with zero flags.
 5. `npm run test:logic` — 8 pure-Node specs pass with zero browser launch.
 6. `npm test` (and `npm run test:engines` / affected `--project=webkit-desktop` when touching UI animations, focus, storage, AI, or Worker code).
 7. Never claim a check passed if you could not run it — state explicitly what was skipped or blocked.
@@ -89,7 +89,7 @@ npm run ai:manifest:check            # release gate: committed manifest must mat
 What CI actually runs:
 
 - `ci.yml` (`CI`, `paths-ignore: ['**.md', 'docs/**']` on `push`):
-  - `lint-and-typecheck`: `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, runs `typecheck`, `oxlint`, and `node --test --test-reporter=tap tests/unit/*.test.ts` (`>= 105` passing) in parallel, then builds `dist/`.
+  - `lint-and-typecheck`: `npm ci --ignore-scripts --prefer-offline --no-audit --no-fund`, runs `typecheck`, `oxlint`, and `node --test --test-reporter=tap tests/unit/*.test.ts` (`>= 195` passing) in parallel, then builds `dist/`.
   - `rust-wasm`: PR path-filtered for `crates/`, `scripts/build-wasm.mjs`, `public/wasm/`, `src/lib/wasm/`, `package.json`, and `ci.yml`; runs `npm run test:rust` and `node --test tests/unit/taste-v2.test.ts`.
   - `dependency-audit`: `npm audit --audit-level=high`.
 - `e2e.yml` (`E2E`, `paths-ignore: ['**.md', 'docs/**']` on `push`):
@@ -112,8 +112,8 @@ tsconfig.json                   strict TS 7, allowImportingTsExtensions, noEmit,
 .oxlintrc.json                  oxlint plugins: typescript, unicorn, oxc, import
 lighthouserc.json               Lighthouse CI assertions
 bunfig.toml                     Bun preload configuration (scripts/bun-preload.ts)
-crates/moodsift-core/           pure-Cargo Rust/WASM crate (ABI v5: score, cosine, zscore, rank_norm, rocchio, multi-interest, MMR, fuzzy search)
-public/wasm/                    moodsift_core.wasm (46,609 B / 20,180 B gz; single canonical binary)
+crates/moodsift-core/           pure-Cargo Rust/WASM crate (ABI v6: score, score_v2, holdout_metrics, cosine, zscore, rank_norm, rocchio, multi-interest, MMR, fuzzy search)
+public/wasm/                    moodsift_core.wasm (60,283 B / 23,068 B gz; single canonical binary)
 worker/
   index.ts                      Worker entry: ASSETS + COOP/COEP + enforced CSP + /api/* + /wasm/*.wasm + /models/* + .map block
   cors.ts                       strict CORS origin validator + preflight handler
@@ -149,11 +149,13 @@ src/
     quiz-questions.ts, rating-seeds.ts
     ai-manifest.json            generated SHA-256 + byte sizes (26 files across Qwen3-0.6B, LFM2.5-350M, bge-small-en-v1.5)
     ai-runtime-manifest.json    generated SHA-256 + byte sizes for pinned Transformers.js & ONNX Runtime Web WASM/loader assets
-  styles/                       tokens.css (Cinema Graphite OKLCH), palettes.css (9 palettes), liquid-glass.css, search.css, settings/{cards,controls,index-cards,shell}.css, etc.
+  styles/                       tokens.css (Cinema Graphite OKLCH), palettes.css (9 palettes), liquid-glass.css, search.css, episodes/{heatmap,shell}.css, settings/{cards,controls,index-cards,shell}.css, etc.
   lib/
     # Core state, catalog & privacy
     media-key.ts                composite movie:123 / tv:123 identity (IDs collide across types!)
-    tmdb.ts, omdb.ts            proxied catalog/OMDb clients; genreMatch?: 'any' | 'all'
+    i18n/                       locale.ts (20 locales, RTL for Arabic), messages.ts (lazy Inlang/Paraglide-format loader for 15 language packs)
+    tmdb.ts, tmdb/constants.ts  proxied catalog/OMDb clients + genre/keyword/vibe lookup tables; genreMatch?: 'any' | 'all'
+    results-controller.ts       pure holdout fingerprint & recall seed helpers extracted from ResultsScreen
     health.ts                   /api/health probe
     region.ts                   streaming region (~50 countries), uses storage.ts safeGet/safeSet/safeRemove
     sentry.ts, sentry-privacy.ts  optional crash-only Sentry + strict allowlist & structural IPv4/IPv6 loopback parser
@@ -165,7 +167,7 @@ src/
     wasm/                       verifiedWasm, wasmChecksums, coreBridge, engine-worker (ABI v5)
     # Local persistence & imports
     storage.ts                  safe localStorage wrappers
-    profile.ts                  local profile, HistoryEntry.source ('calibration'|'result'|'search'|'import'), ratedAt, dismissedKeys
+    profile.ts, profile/types.ts  local profile, HistoryEntry.source ('calibration'|'result'|'search'|'import'), ratedAt, dismissedKeys
     profile-codec.ts            MOODPROFILE|3|json|… only (rejects non-v3 records)
     letterboxd.ts, imdb.ts      CSV importers sharing parseCsv()
     # Domain helpers
@@ -238,10 +240,14 @@ no cookies, no accounts. Flag any new outbound request or storage key and update
 | `cinematch-looks:v1` | Saved appearance looks (up to 3) |
 | `cinematch-vibe:v1` | One-time landing vibe selector state |
 | `cinematch-recent-searches:v1` | Recent Search queries (up to 6 entries, via `storage.ts`; not cleared by Erase Taste Memory) |
+| `cinematch-last-quiz:v1` | Most recent completed quiz answers (via `storage.ts`, strictly validated on read) |
+| `cinematch-streaming-services:v1` | Selected streaming provider IDs keyed by region code (via `storage.ts`) |
+| `moodsift-shell-v*` | Cache Storage — strictly scoped app-shell assets for offline open (bypasses `/api/*`, `/models/*`, `/wasm/*`) |
 | `cinematch-local-ai:v1` | On-device AI mode (independent of appearance undo/redo, looks, export, reset) |
 | `cinematch-telemetry:v1` | Anonymous crash-only Sentry opt-out preference |
 | `cinematch-telemetry-notice:v1` | One-time crash-diagnostics notice dismissal |
 | `cinematch-region` | Streaming region override (via `storage.ts`) |
+| `cinematch-locale:v1` | Display language override (20 regional locales, RTL for Arabic; via `storage.ts`) |
 | `cinematch-heatmap-theme:v1` | Episode-ratings heatmap colour theme (`classic` default, 8 themes, via `storage.ts`) |
 | `cinematch-episode-graph:v1` | Episode season trend graph style (`smooth` default, `range`/`line`, via `storage.ts`, independent of appearance resets) |
 | `cinematch.chunk-reload` | One-time dynamic chunk reload guard flag (via `storage.ts`) |

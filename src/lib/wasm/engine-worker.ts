@@ -4,7 +4,7 @@
 // for off-main-thread batch scoring and local fuzzy matching.
 // Falls back cleanly to TS on any instantiation/allocation/timeout failure.
 
-import { createMoodsiftCoreAbi5Loader, type SharedCoreExports } from './verifiedWasm.ts';
+import { createMoodsiftCoreAbi6Loader, type SharedCoreExports } from './verifiedWasm.ts';
 
 const MAX_ALLOC_BYTES = 32 * 1024 * 1024;
 const MAX_BATCH_ITEMS = 50_000;
@@ -142,6 +142,31 @@ type WorkerRequest =
       matrix: Float64Array;
       lambda: number;
       selectK: number;
+    }
+  | {
+      id: number;
+      kind: 'score-v2-batch';
+      nItems: number;
+      dims: number;
+      matrix: Float64Array;
+      session: Float64Array;
+      profile: Float64Array;
+      quality: Float64Array;
+      keywordSim: Float64Array;
+      directorHit: Float64Array;
+      actorHit: Float64Array;
+      decadeNorm: Float64Array;
+      runtimeNorm: Float64Array;
+      popularityNorm: Float64Array;
+      bonus: Float64Array;
+      weights: Float64Array;
+    }
+  | {
+      id: number;
+      kind: 'holdout-metrics';
+      predScores: Float64Array;
+      truthStars: Float64Array;
+      k: number;
     };
 
 const encoder = new TextEncoder();
@@ -163,10 +188,12 @@ const REQUIRED_WORKER_FNS = [
   'moodsift_rocchio_centroid',
   'moodsift_multi_interest_max_sim',
   'moodsift_mmr_select',
+  'moodsift_score_v2_batch',
+  'moodsift_holdout_metrics',
   'moodsift_fuzzy_match',
 ] as const satisfies readonly (keyof WorkerCoreExports & string)[];
 
-const coreLoader = createMoodsiftCoreAbi5Loader<WorkerCoreExports>(
+const coreLoader = createMoodsiftCoreAbi6Loader<WorkerCoreExports>(
   '/wasm/moodsift_core.wasm',
   REQUIRED_WORKER_FNS,
   true
@@ -314,6 +341,68 @@ self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
         const count = core.moodsift_mmr_select(nItems, dims, sp!, mp!, lambda, selectK, op!);
         const indices = new Uint32Array(core.memory.buffer, op!, count).slice();
         workerScope.postMessage({ id: msg.id, ok: true, indices }, [indices.buffer]);
+      });
+      return;
+    }
+
+    if (msg.kind === 'score-v2-batch') {
+      const {
+        nItems, dims, matrix, session, profile, quality, keywordSim,
+        directorHit, actorHit, decadeNorm, runtimeNorm, popularityNorm, bonus, weights,
+      } = msg;
+      if (
+        !isValidMatrix(nItems, dims, matrix) ||
+        !(session instanceof Float64Array) || session.length !== dims ||
+        !(profile instanceof Float64Array) || profile.length !== dims ||
+        !(quality instanceof Float64Array) || quality.length !== nItems ||
+        !(keywordSim instanceof Float64Array) || keywordSim.length !== nItems ||
+        !(directorHit instanceof Float64Array) || directorHit.length !== nItems ||
+        !(actorHit instanceof Float64Array) || actorHit.length !== nItems ||
+        !(decadeNorm instanceof Float64Array) || decadeNorm.length !== nItems ||
+        !(runtimeNorm instanceof Float64Array) || runtimeNorm.length !== nItems ||
+        !(popularityNorm instanceof Float64Array) || popularityNorm.length !== nItems ||
+        !(bonus instanceof Float64Array) || bonus.length !== nItems ||
+        !(weights instanceof Float64Array) || weights.length !== 7
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-score-v2-payload' });
+        return;
+      }
+      runF64Batch(
+        core,
+        msg.id,
+        [matrix, session, profile, quality, keywordSim, directorHit, actorHit, decadeNorm, runtimeNorm, popularityNorm, bonus, weights],
+        nItems,
+        'scores',
+        (ptrs) => {
+          core.moodsift_score_v2_batch(
+            nItems, dims,
+            ptrs[0]!, ptrs[1]!, ptrs[2]!, ptrs[3]!, ptrs[4]!, ptrs[5]!,
+            ptrs[6]!, ptrs[7]!, ptrs[8]!, ptrs[9]!, ptrs[10]!, ptrs[11]!,
+            ptrs[12]!
+          );
+        }
+      );
+      return;
+    }
+
+    if (msg.kind === 'holdout-metrics') {
+      const { predScores, truthStars, k } = msg;
+      if (
+        !(predScores instanceof Float64Array) || !(truthStars instanceof Float64Array) ||
+        predScores.length === 0 || predScores.length > MAX_BATCH_ITEMS ||
+        truthStars.length !== predScores.length ||
+        !isPosSafeInt(k)
+      ) {
+        self.postMessage({ id: msg.id, ok: false, error: 'invalid-holdout-payload' });
+        return;
+      }
+      const n = predScores.length;
+      withWasmAllocs(core, msg.id, [n * 8, n * 8, 3 * 8], ([pp, tp, op]) => {
+        writeF64(core, pp!, predScores);
+        writeF64(core, tp!, truthStars);
+        core.moodsift_holdout_metrics(n, pp!, tp!, k, op!);
+        const metrics = new Float64Array(core.memory.buffer, op!, 3).slice();
+        workerScope.postMessage({ id: msg.id, ok: true, metrics }, [metrics.buffer]);
       });
       return;
     }
