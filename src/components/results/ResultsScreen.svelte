@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { getAiMode, subscribeAiMode } from '../../lib/ai-settings';
+  import { shouldSkipAutomaticAiDownload, type NetworkConnectionLike } from '../../lib/ai-policy';
   import { guardArtworkAccent } from '../../lib/adaptive-theme';
   import { extractArtworkPalette } from '../../lib/artwork';
   import { BoundedCatalogCache } from '../../lib/catalog-cache';
@@ -23,7 +24,7 @@
     recordRating,
   } from '../../lib/profile';
   import { defaultResourceGuard } from '../../lib/resource-guard';
-  import { runShadowComparison, v2ToScoredItem, type EngineMode } from '../../lib/taste/shadow';
+  import { runShadowComparison, v2ToScoredItem, type EngineMode, type ShadowHoldoutSummary } from '../../lib/taste/shadow';
   import type { RatingSignal, RichCatalogItem } from '../../lib/taste/spec';
   import { runV3ShadowEvaluation } from '../../lib/taste/v3-client';
   import {
@@ -73,6 +74,10 @@
   const enrichAbort = new AbortController();
   let tasteDiag = $state<TasteDiagnosticsSnapshot>(getTasteDiagnostics());
   let v3ShadowRan = false;
+  let v3PromptState = $state<'hidden' | 'prompt' | 'dismissed' | 'skipped-network'>('hidden');
+  let metadataTick = $state(0);
+  let lastHoldoutFingerprint = '';
+  let lastHoldoutSummary: ShadowHoldoutSummary | undefined = undefined;
   let lastMatchedRatings = $state(0);
   const shownCounts: Record<string, number> = {};
 
@@ -254,6 +259,8 @@
     const allSignals = buildRatingSignals();
     const profileCatalog = buildProfileCatalog();
     const configuredMode = getConfiguredEngineMode();
+    const holdoutFp = `${configuredMode}:${quizAnswers.mood ?? ''}:${quizAnswers.vibe ?? ''}:${quizAnswers.era ?? ''}:${allSignals.length}:${allSignals.slice(-12).map((s) => `${s.key}=${s.value}`).join(',')}`;
+    const reuseHoldout = holdoutFp === lastHoldoutFingerprint && lastHoldoutSummary !== undefined;
     const shadow = runShadowComparison(
       pool,
       {
@@ -271,8 +278,17 @@
         explorationCount: mode === 'precise' ? 0 : workspaceState.explorationCount,
       },
       configuredMode,
-      Math.max(count * 3, 24)
+      Math.max(count * 3, 24),
+      reuseHoldout ? { cachedHoldout: lastHoldoutSummary } : {}
     );
+    if (!reuseHoldout) {
+      lastHoldoutFingerprint = holdoutFp;
+      lastHoldoutSummary = {
+        v1Holdout: shadow.v1Holdout,
+        v2Holdout: shadow.v2Holdout,
+        v2BeatsV1: shadow.v2BeatsV1,
+      };
+    }
     lastMatchedRatings = shadow.profileCoverage.matchedRatings;
     const { v1Items: _v1, v2Items: _v2, ...compSummary } = shadow;
     void _v1;
@@ -329,9 +345,11 @@
       await Promise.all(Array.from({ length: maxConcurrency }, worker));
     }
 
-    // 2. Bounded TMDB keywords + credits backfill for top 8 candidates so Taste v2
-    // (peopleIds) and Taste v3 (keywords/overview) get real metadata via /api/tmdb/*.
-    const tmdbTargets = top.slice(0, 8).filter((e) => !e.keywords?.length || !e.peopleIds?.length);
+    // 2. Bounded TMDB keywords, credits, runtime & certification backfill so
+    // Taste v2/v3, Family-safe, and ≤ 2h filters operate on real metadata.
+    const tmdbTargets = top
+      .slice(0, familySafeFilter || shortRuntimeFilter ? ENRICH_LIMIT : 12)
+      .filter((e) => !e.certification || e.runtimeMin === undefined || !e.keywords?.length || !e.peopleIds?.length);
     if (tmdbTargets.length > 0 && !cancelled && Date.now() < deadline) {
       let ti = 0;
       const tmdbWorker = async () => {
@@ -345,11 +363,52 @@
             if (meta.genreIds.length > 0 && !original.genreIds?.length) original.genreIds = meta.genreIds;
             if (meta.peopleIds.length > 0 && !original.peopleIds?.length) original.peopleIds = meta.peopleIds;
             if (meta.voteCount > 0 && !original.voteCount) original.voteCount = meta.voteCount;
+            if (meta.runtimeMin !== undefined && original.runtimeMin === undefined) original.runtimeMin = meta.runtimeMin;
+            if (meta.certification && !original.certification) original.certification = meta.certification;
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(3, maxConcurrency) }, tmdbWorker));
+      await Promise.all(Array.from({ length: Math.min(4, maxConcurrency) }, tmdbWorker));
+      if (!cancelled) metadataTick += 1;
     }
+  }
+
+  let filterEnrichRunning = false;
+  function enrichMissingFilterMetadata() {
+    if (cancelled || filterEnrichRunning) return;
+    const missing = currentResults.filter((item) => {
+      const orig = itemsByKey.get(keyOf(item)) ?? item;
+      return (familySafeFilter && !orig.certification) || (shortRuntimeFilter && orig.runtimeMin === undefined);
+    });
+    if (missing.length === 0) return;
+    filterEnrichRunning = true;
+    let idx = 0;
+    const worker = async () => {
+      while (idx < missing.length && !cancelled) {
+        const entry = missing[idx++]!;
+        const meta = await getTitleEnrichment(entry.id, entry.tmdbType, enrichAbort.signal).catch(() => null);
+        const orig = itemsByKey.get(keyOf(entry));
+        if (meta && orig) {
+          if (meta.runtimeMin !== undefined && orig.runtimeMin === undefined) orig.runtimeMin = meta.runtimeMin;
+          if (meta.certification && !orig.certification) orig.certification = meta.certification;
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: 4 }, worker)).finally(() => {
+      filterEnrichRunning = false;
+      if (!cancelled) {
+        currentResults = currentResults.map((r) => {
+          const orig = itemsByKey.get(keyOf(r));
+          if (!orig) return r;
+          return {
+            ...r,
+            ...(orig.certification ? { certification: orig.certification } : {}),
+            ...(orig.runtimeMin !== undefined ? { runtimeMin: orig.runtimeMin } : {}),
+          };
+        });
+        metadataTick += 1;
+      }
+    });
   }
 
   async function ensureBatch(count: number): Promise<{ batch: ScoredItem[]; note: string | null }> {
@@ -418,18 +477,19 @@
     scheduleV3Shadow();
   }
 
-  function scheduleV3Shadow() {
+  function getNetworkConnection(): NetworkConnectionLike | null {
+    if (typeof navigator === 'undefined') return null;
+    const nav = navigator as Navigator & { connection?: NetworkConnectionLike };
+    return nav.connection ?? null;
+  }
+
+  function startV3ShadowNow() {
     if (cancelled || v3ShadowRan || isPersonalizationPaused()) return;
-    if (getAiMode() === 'lightweight') {
-      updateTasteDiagnostics({ state: 'disabled', fallbackReason: 'lightweight' });
-      return;
-    }
+    if (getAiMode() === 'lightweight') return;
     const signals = buildRatingSignals();
-    if (signals.length < 4 || allCandidates.length < 4) {
-      updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
-      return;
-    }
+    if (signals.length < 4 || allCandidates.length < 4) return;
     v3ShadowRan = true;
+    v3PromptState = 'hidden';
     const profileCatalog = buildProfileCatalog();
     void runV3ShadowEvaluation(allCandidates, signals, quizAnswers, {
       signal: enrichAbort.signal,
@@ -438,6 +498,34 @@
       dismissedKeys: getDismissedKeys(),
       shownCounts,
     });
+  }
+
+  function scheduleV3Shadow() {
+    if (cancelled || v3ShadowRan || isPersonalizationPaused()) return;
+    if (getAiMode() === 'lightweight') {
+      v3PromptState = 'hidden';
+      updateTasteDiagnostics({ state: 'disabled', fallbackReason: 'lightweight' });
+      return;
+    }
+    const signals = buildRatingSignals();
+    if (signals.length < 4 || allCandidates.length < 4) {
+      v3PromptState = 'hidden';
+      updateTasteDiagnostics({ state: 'fallback', fallbackReason: 'insufficient-ratings' });
+      return;
+    }
+    if (shouldSkipAutomaticAiDownload(getNetworkConnection())) {
+      v3PromptState = 'skipped-network';
+      return;
+    }
+    // Only auto-start when the user explicitly opted into v3 in Settings;
+    // otherwise ask first before downloading ~34 MB model + runtime assets.
+    if (getConfiguredEngineMode() === 'v3') {
+      startV3ShadowNow();
+      return;
+    }
+    if (v3PromptState === 'hidden') {
+      v3PromptState = 'prompt';
+    }
   }
 
   async function run() {
@@ -648,20 +736,30 @@
   });
 
   const filteredResults = $derived.by(() => {
+    void metadataTick;
     if (!familySafeFilter && !shortRuntimeFilter && !unwatchedFilter) return currentResults;
+    const hydrated = currentResults.map((r) => {
+      const orig = itemsByKey.get(keyOf(r));
+      if (!orig) return r;
+      return {
+        ...r,
+        ...(orig.certification ? { certification: orig.certification } : {}),
+        ...(orig.runtimeMin !== undefined ? { runtimeMin: orig.runtimeMin } : {}),
+      };
+    });
     const watchedOrRated = new Set<string>([
       ...Object.keys(resultRatings),
       ...profileState.watchedKeys,
     ]);
     const allowed = new Set(
-      applyContentFilters(currentResults as unknown as RichCatalogItem[], {
+      applyContentFilters(hydrated as unknown as RichCatalogItem[], {
         familySafeOnly: familySafeFilter,
         maxRuntimeMin: shortRuntimeFilter ? 120 : undefined,
         watchStatus: unwatchedFilter ? 'unwatched' : 'all',
         ratedKeys: watchedOrRated,
       }).map((r) => keyOf(r))
     );
-    return currentResults.filter((r) => allowed.has(keyOf(r)));
+    return hydrated.filter((r) => allowed.has(keyOf(r)));
   });
 
   const grouped = $derived.by(() => {
@@ -941,7 +1039,10 @@
               type="button"
               class={['chip chip-btn', familySafeFilter && 'active']}
               aria-pressed={familySafeFilter ? 'true' : 'false'}
-              onclick={() => (familySafeFilter = !familySafeFilter)}
+              onclick={() => {
+                familySafeFilter = !familySafeFilter;
+                if (familySafeFilter) enrichMissingFilterMetadata();
+              }}
             >
               Family-safe
             </button>
@@ -949,7 +1050,10 @@
               type="button"
               class={['chip chip-btn', shortRuntimeFilter && 'active']}
               aria-pressed={shortRuntimeFilter ? 'true' : 'false'}
-              onclick={() => (shortRuntimeFilter = !shortRuntimeFilter)}
+              onclick={() => {
+                shortRuntimeFilter = !shortRuntimeFilter;
+                if (shortRuntimeFilter) enrichMissingFilterMetadata();
+              }}
             >
               ≤ 2h
             </button>
@@ -969,13 +1073,26 @@
           </div>
         </div>
 
-        {#if getAiMode() !== 'lightweight' && (tasteDiag.state === 'downloading' || tasteDiag.state === 'embedding' || tasteDiag.state === 'ready' || (tasteDiag.state === 'fallback' && tasteDiag.fallbackReason && tasteDiag.fallbackReason !== 'insufficient-ratings'))}
+        {#if getAiMode() !== 'lightweight' && v3PromptState === 'prompt'}
+          <p class="results-note stagger-in" role="status" data-taste-banner="prompt">
+            <Icon svg={ICON.cpu} size={13} />
+            Optional Taste v3 semantic embeddings download ~34 MB model + ~15–30 MB runtime (kept on this device).
+            <button type="button" class="btn-text" onclick={startV3ShadowNow}>Load Taste v3</button>
+            <button type="button" class="btn-text" onclick={() => (v3PromptState = 'dismissed')}>Not now</button>
+          </p>
+        {:else if getAiMode() !== 'lightweight' && v3PromptState === 'skipped-network'}
+          <p class="results-note stagger-in" role="status" data-taste-banner="skipped-network">
+            <Icon svg={ICON.cpu} size={13} />
+            Taste v3 download skipped on Data Saver or cellular connection.
+            <button type="button" class="btn-text" onclick={startV3ShadowNow}>Load anyway</button>
+          </p>
+        {:else if getAiMode() !== 'lightweight' && (tasteDiag.state === 'downloading' || tasteDiag.state === 'embedding' || tasteDiag.state === 'ready' || (tasteDiag.state === 'fallback' && tasteDiag.fallbackReason && tasteDiag.fallbackReason !== 'insufficient-ratings'))}
           <p class="results-note stagger-in" role="status" aria-live="polite" data-taste-banner={tasteDiag.state}>
             <Icon svg={ICON.cpu} size={13} />
             {#if tasteDiag.state === 'downloading'}
               Loading Taste v3 embeddings (~34 MB, MIT, on-device {tasteDiag.backend === 'webgpu' ? 'WebGPU' : 'WASM'})… using Taste v2 meanwhile.
             {:else if tasteDiag.state === 'embedding'}
-              Scoring Taste v3 embeddings locally via Rust/WASM ABI v5…
+              Analyzing semantic similarity locally on this device…
             {:else if tasteDiag.state === 'ready'}
               Taste v3 ready ({tasteDiag.backend === 'webgpu' ? (tasteDiag.shaderF16 ? 'WebGPU f16' : 'WebGPU') : 'WASM'}).
             {:else}

@@ -9,15 +9,15 @@
 // ever shipped inside the client bundle.
 
 import type { CastMember, CatalogItem, Credits, ContentType, CrewMember, Era, Format, Genre, Language, PersonDetails, PersonSummary, Vibe } from './types';
-import { mediaKey } from './media-key';
-import { getRegion } from './region';
+import { mediaKey } from './media-key.ts';
+import { getRegion } from './region.ts';
 
 const API_BASE = '/api/tmdb';
 const IMAGE_BASE = '/api/img/';
 const SIZES = { xs: 'w92', sm: 'w185', md: 'w342', lg: 'w500', xl: 'w780' } as const;
 const REQUEST_TIMEOUT_MS = 9_000;
 
-export const isTmdbConfigured = import.meta.env.VITE_TMDB_DISABLED !== 'true';
+export const isTmdbConfigured = (import.meta as { env?: { VITE_TMDB_DISABLED?: string } }).env?.VITE_TMDB_DISABLED !== 'true';
 
 export function posterUrl(path: string | null, size: keyof typeof SIZES = 'lg'): string | null {
   if (!path) return null;
@@ -95,6 +95,16 @@ async function tmdbFetch<T>(path: string, params: Record<string, string> = {}, s
   return result;
 }
 
+class TmdbHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, url: string) {
+    super(`TMDB ${status}: ${url}`);
+    this.name = 'TmdbHttpError';
+    this.status = status;
+  }
+}
+
 async function tmdbFetchUncached<T>(url: string, signal?: AbortSignal): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -110,12 +120,15 @@ async function tmdbFetchUncached<T>(url: string, signal?: AbortSignal): Promise<
       });
       clearTimeout(timer);
       signal?.removeEventListener('abort', onOuterAbort);
-      if (!res.ok) throw new Error(`TMDB ${res.status}: ${url}`);
+      if (!res.ok) throw new TmdbHttpError(res.status, url);
       return (await res.json()) as T;
     } catch (err) {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onOuterAbort);
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError'); // never retry a cancelled request
+      // Never retry client/rate-limit responses (4xx, including 404 and 429);
+      // only retry network errors, timeouts, and 5xx server failures.
+      if (err instanceof TmdbHttpError && err.status < 500) throw err;
       lastErr = err;
     }
   }
@@ -148,6 +161,8 @@ const TV_GENRE_MAP: Record<number, Genre> = {
 
 const ANIMATION_GENRE_ID = 16;
 const TV_COMEDY_GENRE_ID = 35;
+/** TMDB keyword id for "horror" — TMDB does not have a TV horror genre id (27 is movie-only). */
+export const TV_HORROR_KEYWORD_ID = '315058';
 
 // Reverse lookup for building TMDB `with_genres` discover filters.
 const GENRE_TO_TMDB_MOVIE: Record<Genre, number> = {
@@ -332,7 +347,12 @@ export async function discoverCandidates(
       include_adult: 'false',
     };
     const genreIds = new Set<number>();
-    if (filters.mood) genreIds.add(GENRE_TO_TMDB_TV[filters.mood]);
+    if (filters.mood === 'horror') {
+      // TMDB treats horror on TV as a keyword rather than genre 27.
+      params.with_keywords = TV_HORROR_KEYWORD_ID;
+    } else if (filters.mood) {
+      genreIds.add(GENRE_TO_TMDB_TV[filters.mood]);
+    }
     if (extraGenreId) genreIds.add(extraGenreId);
     if (genreIds.size) params.with_genres = [...genreIds].join(',');
 
@@ -956,11 +976,47 @@ export async function getGenreList(tmdbType: 'movie' | 'tv', signal?: AbortSigna
   return data.genres ?? [];
 }
 
+const GENRE_NAME_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  scifi: ['science fiction', 'sci-fi & fantasy'],
+  adventure: ['adventure', 'action & adventure'],
+  action: ['action', 'action & adventure'],
+  fantasy: ['fantasy', 'sci-fi & fantasy'],
+  war: ['war', 'war & politics'],
+  anime: ['animation'],
+  cartoon: ['animation'],
+  sitcom: ['comedy'],
+};
+
+/** Maps internal/parsed genre names to TMDB genre ids for a specific media type's list. */
+export function resolveGenreIdsForType(
+  names: readonly string[],
+  genreList: readonly TmdbGenreOption[],
+): number[] {
+  const byName = new Map(genreList.map((g) => [g.name.toLowerCase(), g.id]));
+  const ids = new Set<number>();
+  for (const raw of names) {
+    const key = raw.toLowerCase().trim();
+    const candidates = GENRE_NAME_ALIASES[key] ?? [key];
+    for (const candidate of candidates) {
+      const id = byName.get(candidate);
+      if (typeof id === 'number') {
+        ids.add(id);
+        break;
+      }
+    }
+  }
+  return [...ids];
+}
+
 export interface SearchFacetSpec {
   format?: 'movie' | 'tv' | 'both';
   genreIds?: number[];
+  genreIdsByType?: { movie?: number[]; tv?: number[] };
   genreMatch?: 'any' | 'all';
   excludeGenreIds?: number[];
+  excludeGenreIdsByType?: { movie?: number[]; tv?: number[] };
+  keywordsByType?: { movie?: string[]; tv?: string[] };
+  familySafe?: boolean;
   directorId?: number;
   castId?: number;
   yearFrom?: number;
@@ -981,10 +1037,113 @@ const FACET_SORT_MAP: Record<NonNullable<SearchFacetSpec['sort']>, string> = {
   votes: 'vote_count.desc',
 };
 
-/** IMDb-style structured discover query via the same-origin `/api/tmdb/discover/*` proxy. */
+function sortMergedItems(items: CatalogItem[], sort: SearchFacetSpec['sort'] = 'relevance'): CatalogItem[] {
+  const out = [...items];
+  if (sort === 'rating') {
+    out.sort((a, b) => b.voteAverage - a.voteAverage || b.voteCount - a.voteCount);
+  } else if (sort === 'year') {
+    out.sort((a, b) => b.year - a.year || b.popularity - a.popularity);
+  } else if (sort === 'votes') {
+    out.sort((a, b) => b.voteCount - a.voteCount || b.voteAverage - a.voteAverage);
+  } else {
+    out.sort((a, b) => b.popularity - a.popularity || b.voteCount - a.voteCount);
+  }
+  return out;
+}
+
+function matchesFacetFilters(
+  item: CatalogItem,
+  facets: SearchFacetSpec,
+  includeIds: number[],
+  excludeIds: number[],
+): boolean {
+  if (facets.format === 'movie' && item.tmdbType !== 'movie') return false;
+  if (facets.format === 'tv' && item.tmdbType !== 'tv') return false;
+  if (facets.yearFrom && (!item.year || item.year < facets.yearFrom)) return false;
+  if (facets.yearTo && (!item.year || item.year > facets.yearTo)) return false;
+  if (typeof facets.minRating === 'number' && facets.minRating > 0 && item.voteAverage < facets.minRating) return false;
+  const minVotes = typeof facets.minVotes === 'number' && facets.minVotes > 0
+    ? facets.minVotes
+    : facets.sort === 'rating'
+      ? 50
+      : 0;
+  if (minVotes > 0 && item.voteCount < minVotes) return false;
+  if (facets.language && item.language !== facets.language) return false;
+  if (facets.familySafe && item.genres.includes('horror')) return false;
+  if (includeIds.length > 0) {
+    const have = new Set(item.genreIds);
+    const ok = facets.genreMatch === 'any'
+      ? includeIds.some((id) => have.has(id))
+      : includeIds.every((id) => have.has(id));
+    if (!ok) return false;
+  }
+  if (excludeIds.length > 0) {
+    const have = new Set(item.genreIds);
+    if (excludeIds.some((id) => have.has(id))) return false;
+  }
+  return true;
+}
+
+async function fetchPersonCredits(
+  id: number,
+  role: 'director' | 'cast',
+  signal?: AbortSignal,
+): Promise<CatalogItem[]> {
+  const data = await tmdbFetch<{ cast?: TmdbCombinedCreditRaw[]; crew?: TmdbCombinedCreditRaw[] }>(
+    `/person/${id}/combined_credits`,
+    {},
+    signal,
+  );
+  const rawList = role === 'director'
+    ? (data.crew ?? []).filter((r) => r.job === 'Director')
+    : (data.cast ?? []);
+  const seen = new Set<string>();
+  const items: CatalogItem[] = [];
+  for (const raw of rawList) {
+    if (raw.media_type !== 'movie' && raw.media_type !== 'tv') continue;
+    const key = mediaKey(raw.media_type, raw.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const item = toCatalogItem(raw, raw.media_type);
+    if (item) items.push(item);
+  }
+  return items;
+}
+
+/** IMDb-style structured discover query via the same-origin `/api/tmdb/discover/*` proxy.
+ * Uses `/person/{id}/combined_credits` whenever `directorId` is set (strictly
+ * `job === 'Director'`) or when `castId` queries TV (since TMDB `/discover/tv`
+ * ignores `with_cast`/`with_crew`), and always sorts the merged movie+TV list. */
 export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSignal): Promise<CatalogItem[]> {
   const types: ('movie' | 'tv')[] =
     facets.format === 'movie' ? ['movie'] : facets.format === 'tv' ? ['tv'] : ['movie', 'tv'];
+
+  const includeFor = (t: 'movie' | 'tv') => [
+    ...new Set(facets.genreIdsByType?.[t] ?? facets.genreIds ?? []),
+  ];
+  const excludeFor = (t: 'movie' | 'tv') => [
+    ...new Set([
+      ...(facets.excludeGenreIdsByType?.[t] ?? facets.excludeGenreIds ?? []),
+      ...(facets.familySafe && t === 'movie' ? [27] : []),
+    ]),
+  ];
+
+  // Person credits path for director (always strict Director job) or TV cast.
+  if (facets.directorId || (facets.castId && types.includes('tv'))) {
+    const jobs: Promise<CatalogItem[]>[] = [];
+    if (facets.directorId) jobs.push(fetchPersonCredits(facets.directorId, 'director', signal));
+    if (facets.castId) jobs.push(fetchPersonCredits(facets.castId, 'cast', signal));
+    const lists = await Promise.all(jobs);
+    let pool = lists[0] ?? [];
+    if (lists.length === 2) {
+      const castKeys = new Set(lists[1]!.map((i) => mediaKey(i.tmdbType, i.id)));
+      pool = pool.filter((i) => castKeys.has(mediaKey(i.tmdbType, i.id)));
+    }
+    const filtered = pool.filter((item) =>
+      matchesFacetFilters(item, facets, includeFor(item.tmdbType), excludeFor(item.tmdbType)),
+    );
+    return sortMergedItems(filtered, facets.sort);
+  }
 
   const requests = types.map(async (tmdbType) => {
     const params: Record<string, string> = {
@@ -995,14 +1154,23 @@ export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSi
           ? 'first_air_date.desc'
           : FACET_SORT_MAP[facets.sort ?? 'popularity'],
     };
-    if (facets.genreIds && facets.genreIds.length > 0) {
-      params.with_genres = facets.genreIds.join(facets.genreMatch === 'any' ? '|' : ',');
+    const incIds = includeFor(tmdbType);
+    if (incIds.length > 0) {
+      params.with_genres = incIds.join(facets.genreMatch === 'any' ? '|' : ',');
     }
-    if (facets.excludeGenreIds && facets.excludeGenreIds.length > 0) {
-      params.without_genres = facets.excludeGenreIds.join(',');
+    const excIds = excludeFor(tmdbType);
+    if (excIds.length > 0) {
+      params.without_genres = excIds.join(',');
     }
-    if (facets.directorId) params.with_crew = String(facets.directorId);
-    if (facets.castId) params.with_cast = String(facets.castId);
+    const kwIds = facets.keywordsByType?.[tmdbType];
+    if (kwIds && kwIds.length > 0) {
+      params.with_keywords = kwIds.join('|');
+    }
+    if (facets.familySafe && tmdbType === 'movie') {
+      params.certification_country = 'US';
+      params['certification.lte'] = 'PG-13';
+    }
+    if (facets.castId && tmdbType === 'movie') params.with_cast = String(facets.castId);
     if (facets.yearFrom) {
       params[tmdbType === 'tv' ? 'first_air_date.gte' : 'primary_release_date.gte'] = `${facets.yearFrom}-01-01`;
     }
@@ -1039,7 +1207,7 @@ export async function discoverByFacets(facets: SearchFacetSpec, signal?: AbortSi
       combined.push(item);
     }
   }
-  return combined;
+  return sortMergedItems(combined, facets.sort);
 }
 
 export interface TitleEnrichment {
@@ -1048,11 +1216,16 @@ export interface TitleEnrichment {
   genreIds: number[];
   peopleIds: number[];
   voteCount: number;
+  runtimeMin?: number;
+  certification?: string;
 }
 
 interface TmdbEnrichmentRaw {
   overview?: string;
   vote_count?: number;
+  runtime?: number | null;
+  episode_run_time?: number[];
+  last_episode_to_air?: { runtime?: number | null } | null;
   genres?: { id: number; name: string }[];
   keywords?: {
     keywords?: { id: number; name: string }[];
@@ -1063,19 +1236,66 @@ interface TmdbEnrichmentRaw {
     crew?: { id: number; job?: string }[];
   };
   created_by?: { id: number }[];
+  release_dates?: {
+    results?: { iso_3166_1?: string; release_dates?: { certification?: string; type?: number }[] }[];
+  };
+  content_ratings?: {
+    results?: { iso_3166_1?: string; rating?: string }[];
+  };
+}
+
+function extractCertification(raw: TmdbEnrichmentRaw, tmdbType: 'movie' | 'tv'): string | undefined {
+  const region = getRegion().toUpperCase();
+  const pickRegions = region === 'US' ? ['US'] : [region, 'US'];
+
+  if (tmdbType === 'movie') {
+    const groups = raw.release_dates?.results ?? [];
+    for (const code of pickRegions) {
+      const match = groups.find((g) => g.iso_3166_1?.toUpperCase() === code);
+      const dates = (match?.release_dates ?? []).filter((d) => typeof d.certification === 'string' && d.certification.trim().length > 0);
+      if (dates.length === 0) continue;
+      const preferred = dates.find((d) => d.type === 3) ?? dates.find((d) => d.type === 4) ?? dates[0];
+      const cert = preferred?.certification?.trim();
+      if (cert) return cert;
+    }
+    return undefined;
+  }
+
+  const ratings = raw.content_ratings?.results ?? [];
+  for (const code of pickRegions) {
+    const match = ratings.find((r) => r.iso_3166_1?.toUpperCase() === code);
+    const cert = match?.rating?.trim();
+    if (cert) return cert;
+  }
+  return undefined;
+}
+
+function extractRuntimeMin(raw: TmdbEnrichmentRaw, tmdbType: 'movie' | 'tv'): number | undefined {
+  if (tmdbType === 'movie') {
+    return typeof raw.runtime === 'number' && Number.isFinite(raw.runtime) && raw.runtime > 0
+      ? Math.round(raw.runtime)
+      : undefined;
+  }
+  const ep = Array.isArray(raw.episode_run_time)
+    ? raw.episode_run_time.find((m) => typeof m === 'number' && Number.isFinite(m) && m > 0)
+    : undefined;
+  if (ep !== undefined) return Math.round(ep);
+  const last = raw.last_episode_to_air?.runtime;
+  return typeof last === 'number' && Number.isFinite(last) && last > 0 ? Math.round(last) : undefined;
 }
 
 /** Fetches bounded keywords, top cast/director peopleIds, overview, genreIds,
- * and voteCount via already-allowlisted `append_to_response=keywords,credits`. */
+ * voteCount, runtimeMin, and certification via allowlisted `append_to_response`. */
 export async function getTitleEnrichment(
   id: number,
   tmdbType: 'movie' | 'tv',
   signal?: AbortSignal
 ): Promise<TitleEnrichment | null> {
   try {
+    const append = tmdbType === 'tv' ? 'keywords,credits,content_ratings' : 'keywords,credits,release_dates';
     const raw = await tmdbFetch<TmdbEnrichmentRaw>(
       `/${tmdbType}/${id}`,
-      { append_to_response: 'keywords,credits' },
+      { append_to_response: append },
       signal
     );
     const kwList = tmdbType === 'tv' ? (raw.keywords?.results ?? []) : (raw.keywords?.keywords ?? []);
@@ -1090,7 +1310,17 @@ export async function getTitleEnrichment(
       ? raw.overview.replace(/\s+/g, ' ').trim().slice(0, 600)
       : undefined;
     const voteCount = Number.isFinite(raw.vote_count) ? Math.max(0, Math.trunc(raw.vote_count!)) : 0;
-    return { overview, keywords, genreIds, peopleIds, voteCount };
+    const runtimeMin = extractRuntimeMin(raw, tmdbType);
+    const certification = extractCertification(raw, tmdbType);
+    return {
+      overview,
+      keywords,
+      genreIds,
+      peopleIds,
+      voteCount,
+      ...(runtimeMin !== undefined ? { runtimeMin } : {}),
+      ...(certification !== undefined ? { certification } : {}),
+    };
   } catch {
     return null;
   }
