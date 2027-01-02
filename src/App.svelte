@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { navigateToRoute, parseRoute, type AppRoute } from './lib/router';
   import { safeGet, safeSet } from './lib/storage';
+  import { showToast } from './lib/toast';
   import type { Screen } from './lib/types';
   import { appState } from './state/app.svelte';
   import { uiState, type SettingsSection } from './state/ui.svelte';
@@ -40,25 +41,67 @@
   let ShortcutHelpComp = $state<typeof import('./components/modals/ShortcutHelpModal.svelte').default | null>(null);
   let isMobile = $state(typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 860px)').matches ?? false));
 
+  let settingsLoading = false;
+  let commandPaletteLoading = false;
+  let shortcutHelpLoading = false;
+
+  function onOverlayLoadError(label: string, close: () => void) {
+    if (safeGet(CHUNK_RELOAD_KEY) !== '1' && safeSet(CHUNK_RELOAD_KEY, '1')) {
+      window.location.reload();
+      return;
+    }
+    close();
+    showToast(`A new version is available — reload to open ${label}.`, {
+      action: { label: 'Reload', run: () => window.location.reload() },
+    });
+  }
+
   $effect(() => {
-    if (uiState.settingsOpen && !SettingsShellComp) {
-      void import('./components/settings/SettingsShell.svelte').then((m) => {
-        SettingsShellComp = m.default;
-      });
+    if (uiState.settingsOpen && !SettingsShellComp && !settingsLoading) {
+      settingsLoading = true;
+      void import('./components/settings/SettingsShell.svelte')
+        .then((m) => {
+          safeSet(CHUNK_RELOAD_KEY, '0');
+          SettingsShellComp = m.default;
+        })
+        .catch(() => {
+          onOverlayLoadError('Settings', () => uiState.closeAppearancePanel());
+        })
+        .finally(() => {
+          settingsLoading = false;
+        });
     }
   });
   $effect(() => {
-    if (uiState.commandPaletteOpen && !CommandPaletteComp) {
-      void import('./components/modals/CommandPalette.svelte').then((m) => {
-        CommandPaletteComp = m.default;
-      });
+    if (uiState.commandPaletteOpen && !CommandPaletteComp && !commandPaletteLoading) {
+      commandPaletteLoading = true;
+      void import('./components/modals/CommandPalette.svelte')
+        .then((m) => {
+          safeSet(CHUNK_RELOAD_KEY, '0');
+          CommandPaletteComp = m.default;
+        })
+        .catch(() => {
+          onOverlayLoadError('the command menu', () => uiState.closeCommandPalette());
+        })
+        .finally(() => {
+          commandPaletteLoading = false;
+        });
     }
   });
   $effect(() => {
-    if (uiState.shortcutHelpOpen && !ShortcutHelpComp) {
-      void import('./components/modals/ShortcutHelpModal.svelte').then((m) => {
-        ShortcutHelpComp = m.default;
-      });
+    if (uiState.shortcutHelpOpen && !ShortcutHelpComp && !shortcutHelpLoading) {
+      shortcutHelpLoading = true;
+      void import('./components/modals/ShortcutHelpModal.svelte')
+        .then((m) => {
+          safeSet(CHUNK_RELOAD_KEY, '0');
+          ShortcutHelpComp = m.default;
+        })
+        .catch(() => {
+          onOverlayLoadError('keyboard shortcuts', () => uiState.closeShortcutHelp());
+        })
+        .finally(() => {
+          shortcutHelpLoading = false;
+        });
     }
   });
 

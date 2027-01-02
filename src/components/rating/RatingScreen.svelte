@@ -268,6 +268,7 @@
       type="file"
       accept=".csv"
       class="visually-hidden"
+      aria-label="Import ratings CSV file (Letterboxd or IMDb)"
       onchange={onImportFile}
     />
     <p class="import-status" role="status" aria-live="polite">{importStatus}</p>

@@ -47,19 +47,20 @@
   color: var(--text-secondary);
   line-height: 1.3;
   min-height: 2.6em;
+  overflow-wrap: anywhere;
 }
 
 .star-row {
   display: flex;
   gap: 2px;
   max-width: 100%;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .star {
   position: relative;
   flex: 1 1 0;
-  min-width: 24px;
+  min-width: 0;
   padding: 0;
   min-height: 32px;
   text-align: center;
@@ -105,11 +106,11 @@
   align-items: center;
   justify-content: space-between;
   padding: 16px;
-  background: var(--overlay);
+  background: color-mix(in srgb, var(--bg-1) 95%, transparent);
   backdrop-filter: blur(min(var(--profile-blur-px, 12px), 14px));
   -webkit-backdrop-filter: blur(min(var(--profile-blur-px, 12px), 14px));
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
 }
 
 /* Keep the sticky rating CTA above the floating mobile glass dock. */
@@ -123,7 +124,8 @@
 .rating-count {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
-  color: var(--text-muted);
+  color: var(--text-primary);
+  font-weight: 500;
 }
 
 .star-row-sm .star {

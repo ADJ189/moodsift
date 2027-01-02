@@ -1020,3 +1020,15 @@
     transform: none !important;
   }
 }
+
+/* On phones, show direct title/person details immediately instead of burying them below the search form. */
+@media (max-width: 860px) {
+  .search-stage.has-detail .search-stage-head,
+  .search-stage.has-detail .search-hitarea,
+  .search-stage.has-detail .search-recent,
+  .search-stage.has-detail .ssf-line,
+  .search-stage.has-detail .sfb-wrap,
+  .search-stage.has-detail .search-refine-sheet {
+    display: none;
+  }
+}
