@@ -22,8 +22,20 @@
 // development/preview middleware in vite.config.ts, so local testing exercises
 // the same validation and redirect rules as the deployed Worker.
 
+import manifest from '../src/data/ai-manifest.json' with { type: 'json' };
 import { MODELS } from '../src/lib/ai-policy.ts';
 import { EMBEDDING_MODEL } from '../src/lib/taste/embeddings.ts';
+
+/** Optional config/tokenizer metadata files Transformers.js may probe. */
+const OPTIONAL_PROBE_FILES: readonly string[] = [
+  'generation_config.json',
+  'special_tokens_map.json',
+  'added_tokens.json',
+  'chat_template.jinja',
+  'preprocessor_config.json',
+];
+
+const MODEL_CSP = "default-src 'none'; sandbox";
 
 /** Every model request the Worker owns lives under this prefix. */
 export const MODEL_PREFIX = '/models/';
@@ -94,6 +106,21 @@ export function allowedModels(): ReadonlyMap<string, string> {
   const entries: [string, string][] = Object.values(MODELS).map((model) => [model.repo, model.revision]);
   entries.push([EMBEDDING_MODEL.repo, EMBEDDING_MODEL.revision]);
   return new Map(entries);
+}
+
+/** Repository -> allowed file paths (all manifest files plus safe optional probes). */
+export function allowedModelFiles(): ReadonlyMap<string, ReadonlySet<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const entry of Object.values(manifest.models)) {
+    const files = new Set<string>(OPTIONAL_PROBE_FILES);
+    for (const dtype of Object.values(entry.dtypes)) {
+      for (const f of dtype.files) {
+        files.add(f.path);
+      }
+    }
+    map.set(entry.repo, files);
+  }
+  return map;
 }
 
 /** True for HTTPS Hugging Face / HF storage hosts only, with no credentials or
@@ -176,6 +203,11 @@ export function parseModelPath(pathname: string, allowed: ReadonlyMap<string, st
 
   const file = fileParts.join('/');
   if (file.length > MAX_FILE_PATH_CHARS) return { ok: false, status: 400, message: 'Invalid model path.' };
+
+  const filesForRepo = allowedModelFiles().get(repo);
+  if (!filesForRepo || !filesForRepo.has(file)) {
+    return { ok: false, status: 404, message: 'Model file not available.' };
+  }
 
   return { ok: true, route: { repo, revision, file } };
 }
@@ -262,6 +294,7 @@ function responseHeaders(upstream: Response, hasRange: boolean): Headers {
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'no-referrer');
   headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  headers.set('Content-Security-Policy', MODEL_CSP);
 
   const cacheable = (upstream.status >= 200 && upstream.status < 300) || upstream.status === 304;
   if (cacheable) {
@@ -284,6 +317,7 @@ function errorResponse(request: Request, status: number, message: string, extra:
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': MODEL_CSP,
     ...extra,
   });
   // HEAD must never carry a body, including for error responses.

@@ -20,6 +20,7 @@ import { applyCorsHeaders, checkCorsOrigin, handleCorsPreflight, jsonError, type
 import { handleImageProxy, IMAGE_PREFIX } from './image-proxy.ts';
 import { handleModelProxy, MODEL_PREFIX } from './model-proxy.ts';
 import { handleOmdbProxy, OMDB_PATH, resolveOmdbKey, type OmdbProxyEnv } from './omdb-proxy.ts';
+export { OmdbQuotaGuard } from './omdb-guard.ts';
 import { checkRateLimit, RELAY_LIMITS } from './rate-limit.ts';
 import { handleSeriesGraphProxy, resolveSeriesGraphKey, SERIES_GRAPH_PREFIX, type SeriesGraphProxyEnv } from './series-graph-proxy.ts';
 export { SeriesGraphRateLimiter } from './series-graph-limiter.ts';
@@ -179,7 +180,9 @@ async function dispatch(request: Request, env: Env, ctx?: ExecutionContextLike):
   if (url.pathname === OMDB_PATH) {
     const blocked = guardRelayRequest(request, env, RELAY_LIMITS.omdb);
     if (blocked) return blocked;
-    return handleOmdbProxy(request, url, env);
+    return handleOmdbProxy(request, url, env, {
+      waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : undefined,
+    });
   }
 
   if (url.pathname.startsWith(SERIES_GRAPH_PREFIX)) {
@@ -247,8 +250,31 @@ async function dispatch(request: Request, env: Env, ctx?: ExecutionContextLike):
   }
 
   const assetResponse = await env.ASSETS.fetch(request);
+  const contentType = (assetResponse.headers.get('content-type') ?? '').toLowerCase();
+  const isHashedAsset = url.pathname.startsWith('/assets/');
+  const isMissingAsset =
+    isHashedAsset &&
+    !url.pathname.toLowerCase().endsWith('.html') &&
+    (assetResponse.status === 404 || contentType.includes('text/html'));
+  if (isMissingAsset) {
+    await assetResponse.body?.cancel().catch(() => {});
+    const notFoundHeaders = new Headers({
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    applyIsolationHeaders(notFoundHeaders, url);
+    return new Response(request.method === 'HEAD' ? null : 'Not found', {
+      status: 404,
+      headers: notFoundHeaders,
+    });
+  }
+
   const headers = new Headers(assetResponse.headers);
   applyIsolationHeaders(headers, url);
+  if (isHashedAsset && assetResponse.ok) {
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  }
   if (AI_WORKER_SCRIPT_RE.test(url.pathname)) {
     headers.set('Content-Security-Policy', CSP_AI_WORKER_POLICY);
   }

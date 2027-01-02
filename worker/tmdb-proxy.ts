@@ -56,6 +56,7 @@ const ALLOWED_QUERY_PARAMS = new Set([
   'sort_by',
   'with_genres',
   'without_genres',
+  'with_keywords',
   'with_crew',
   'with_cast',
   'with_original_language',
@@ -80,6 +81,8 @@ const ALLOWED_QUERY_PARAMS = new Set([
   'first_air_date_year',
   'append_to_response',
 ]);
+
+const ALLOWED_APPEND_TO_RESPONSE = new Set(['keywords', 'credits', 'release_dates', 'content_ratings']);
 
 export type TmdbFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -136,6 +139,24 @@ export async function handleTmdbProxy(
   const upstreamUrl = new URL(`${TMDB_API_ORIGIN}${parsed.routePath}`);
   for (const [key, value] of url.searchParams) {
     if (!ALLOWED_QUERY_PARAMS.has(key)) continue;
+    if (key === 'include_adult') {
+      upstreamUrl.searchParams.set('include_adult', 'false');
+      continue;
+    }
+    if (key === 'append_to_response') {
+      const allowed = [
+        ...new Set(
+          value
+            .split(',')
+            .map((part) => part.trim())
+            .filter((part) => ALLOWED_APPEND_TO_RESPONSE.has(part)),
+        ),
+      ];
+      if (allowed.length > 0) {
+        upstreamUrl.searchParams.set('append_to_response', allowed.join(','));
+      }
+      continue;
+    }
     upstreamUrl.searchParams.set(key, value.slice(0, 200));
   }
   if (!token && apiKey) {

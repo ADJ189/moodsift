@@ -16,13 +16,42 @@
       {
         "name": "SERIES_GRAPH_LIMITER",
         "class_name": "SeriesGraphRateLimiter"
+      },
+      {
+        "name": "OMDB_GUARD",
+        "class_name": "OmdbQuotaGuard"
       }
     ]
+  },
+  // Worker Previews (`npx wrangler preview`) do not inherit durable_objects
+  // bindings, so both classes are repeated here. Each preview receives its own
+  // isolated DO storage (and therefore independent rate-limit / quota counters);
+  // keep OMDB_KEY and SERIES_GRAPH_KEY unset on previews or use separate keys.
+  // `observability` (incl. redact_query_string and traces.enabled: false),
+  // `assets`, `migrations`, `compatibility_date`, and `compatibility_flags`
+  // stay top-level and are carried over automatically.
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "SERIES_GRAPH_LIMITER",
+          "class_name": "SeriesGraphRateLimiter"
+        },
+        {
+          "name": "OMDB_GUARD",
+          "class_name": "OmdbQuotaGuard"
+        }
+      ]
+    }
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["SeriesGraphRateLimiter"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["OmdbQuotaGuard"]
     }
   ],
   "assets": {
