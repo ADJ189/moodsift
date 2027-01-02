@@ -86,25 +86,29 @@ function makeFakeOmdbGuard(): OmdbGuardNamespace {
   };
 }
 
+async function captureTmdbProxyUrl(pathAndQuery: string): Promise<URL> {
+  let captured = '';
+  const url = new URL(`${ORIGIN}${pathAndQuery}`);
+  const res = await handleTmdbProxy(
+    new Request(url.toString()),
+    url,
+    { TMDB_TOKEN: 'secret' },
+    {
+      fetchImpl: async (input) => {
+        captured = String(input);
+        return new Response('{"results":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    },
+  );
+  assert.equal(res.status, 200);
+  return new URL(captured);
+}
+
 test('Finding 1: cross-tab storage event reloads without writing back and prevents overwriting watchlist', () => {
   const store = new Map<string, string>();
   let writes = 0;
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        writes += 1;
-        store.set(k, v);
-      },
-      removeItem: (k: string) => {
-        store.delete(k);
-      },
-      key: (i: number) => [...store.keys()][i] ?? null,
-      get length() {
-        return store.size;
-      },
-    },
+  mockLocalStorage(store, () => {
+    writes += 1;
   });
 
   // Tab B starts and loads initial profile.
@@ -273,40 +277,15 @@ test('Finding 5: merge restore preserves and deduplicates dismissedKeys', () => 
 });
 
 test('Finding 7: TMDB proxy restricts append_to_response and forces include_adult=false', async () => {
-  let captured = '';
-  const url = new URL(
-    `${ORIGIN}/api/tmdb/movie/550?append_to_response=keywords,reviews,lists,credits,images,videos&include_adult=true`,
+  const parsed = await captureTmdbProxyUrl(
+    '/api/tmdb/movie/550?append_to_response=keywords,reviews,lists,credits,images,videos&include_adult=true',
   );
-  const res = await handleTmdbProxy(
-    new Request(url.toString()),
-    url,
-    { TMDB_TOKEN: 'secret' },
-    {
-      fetchImpl: async (input) => {
-        captured = String(input);
-        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-      },
-    },
-  );
-  assert.equal(res.status, 200);
-  const parsed = new URL(captured);
   assert.equal(parsed.searchParams.get('append_to_response'), 'keywords,credits');
   assert.equal(parsed.searchParams.get('include_adult'), 'false');
 
   // Disallowed-only append_to_response is dropped completely.
-  const badUrl = new URL(`${ORIGIN}/api/tmdb/movie/550?append_to_response=reviews,lists`);
-  await handleTmdbProxy(
-    new Request(badUrl.toString()),
-    badUrl,
-    { TMDB_TOKEN: 'secret' },
-    {
-      fetchImpl: async (input) => {
-        captured = String(input);
-        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-      },
-    },
-  );
-  assert.equal(new URL(captured).searchParams.get('append_to_response'), null);
+  const dropped = await captureTmdbProxyUrl('/api/tmdb/movie/550?append_to_response=reviews,lists');
+  assert.equal(dropped.searchParams.get('append_to_response'), null);
 });
 
 test('Finding 8: model proxy rejects non-manifest files and sets sandbox CSP header', async () => {
@@ -426,39 +405,15 @@ test('Findings 13 & 15: resolveGenreIdsForType maps TV aliases and TMDB proxy al
   assert.deepEqual(resolveGenreIdsForType(['scifi', 'adventure'], tvList), [10765, 10759]);
   assert.equal(TV_HORROR_KEYWORD_ID, '315058');
 
-  let captured = '';
-  const url = new URL(
-    `${ORIGIN}/api/tmdb/discover/tv?with_keywords=315058&include_adult=true`,
-  );
-  const res = await handleTmdbProxy(
-    new Request(url.toString()),
-    url,
-    { TMDB_TOKEN: 'secret' },
-    {
-      fetchImpl: async (input) => {
-        captured = String(input);
-        return new Response('{"results":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-      },
-    },
-  );
-  assert.equal(res.status, 200);
-  assert.equal(new URL(captured).searchParams.get('with_keywords'), '315058');
-  assert.equal(new URL(captured).searchParams.get('include_adult'), 'false');
+  const discoverUrl = await captureTmdbProxyUrl('/api/tmdb/discover/tv?with_keywords=315058&include_adult=true');
+  assert.equal(discoverUrl.searchParams.get('with_keywords'), '315058');
+  assert.equal(discoverUrl.searchParams.get('include_adult'), 'false');
 
   // release_dates / content_ratings are allowlisted while reviews/lists remain blocked.
-  const detailUrl = new URL(`${ORIGIN}/api/tmdb/movie/550?append_to_response=keywords,credits,release_dates,reviews`);
-  await handleTmdbProxy(
-    new Request(detailUrl.toString()),
-    detailUrl,
-    { TMDB_TOKEN: 'secret' },
-    {
-      fetchImpl: async (input) => {
-        captured = String(input);
-        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-      },
-    },
+  const detailUrl = await captureTmdbProxyUrl(
+    '/api/tmdb/movie/550?append_to_response=keywords,credits,release_dates,reviews',
   );
-  assert.equal(new URL(captured).searchParams.get('append_to_response'), 'keywords,credits,release_dates');
+  assert.equal(detailUrl.searchParams.get('append_to_response'), 'keywords,credits,release_dates');
 });
 
 test('Finding 14: discoverByFacets uses combined_credits (Director only) and sorts merged movie + TV list', async () => {
